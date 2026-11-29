@@ -13,6 +13,7 @@ config/.env.*
 !/var/.gitkeep
 !/var/log/
 !/var/log/.gitkeep
+/var/log/communication/
 !/var/cache/
 !/var/cache/.gitkeep
 !/var/cache/feed/
