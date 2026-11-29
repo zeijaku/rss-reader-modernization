@@ -392,6 +392,36 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         with sqlite3.connect(root/"fixture.sqlite") as db:
             check(db.execute("SELECT notification_read_at FROM ig_notification WHERE notification_id=1").fetchone()==(None,),"notification readall crossed owners")
             check(db.execute("SELECT notification_read_at FROM ig_notification WHERE notification_id=2").fetchone()[0] is not None,"owned notification not marked read")
+        # D3-R8-2: camera lifecycle and private configuration, before any outbound fetch.
+        camera={"widget_location":"3","widget_width":"1","widget_height":"1","widget_style":"success",
+                "camera_title":"CAMERA_PRIVATE_42","camera_source_type":"snapshot",
+                "camera_url":"https://example.invalid/camera42.jpg","camera_refresh_seconds":"60"}
+        ca=api(port,"camera.widget.create",a,{**camera,"owner_id":"99","user_id":"99"},201)["data"]["widget_id"]
+        cb=api(port,"camera.widget.create",b,{**camera,"camera_title":"CAMERA_PRIVATE_99",
+               "camera_url":"https://example.invalid/camera99.jpg","owner_id":"42","user_id":"42"},201)["data"]["widget_id"]
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            camera_before=db.execute("SELECT * FROM ig_dashboard_widget WHERE widget_type='camera_video' ORDER BY widget_id").fetchall()
+            check(db.execute("SELECT widget_owner FROM ig_dashboard_widget WHERE widget_id IN (?,?) ORDER BY widget_id",(ca,cb)).fetchall()==[(42,),(99,)],"camera create accepted forged owner")
+        for session,own,foreign in ((a,"42","99"),(b,"99","42")):
+            listed=api(port,"camera.widget.list",session,{"widget_location":"3","owner_id":foreign},200)
+            raw=json.dumps(listed)
+            check("CAMERA_PRIVATE_"+own in raw and "CAMERA_PRIVATE_"+foreign not in raw,"camera list crossed owners")
+        api(port,"camera.widget.update",b,{**camera,"widget_id":str(ca),"owner_id":"42"},404,"not_found")
+        api(port,"camera.widget.delete",b,{"widget_id":str(ca),"owner_id":"42"},404,"not_found")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT * FROM ig_dashboard_widget WHERE widget_type='camera_video' ORDER BY widget_id").fetchall()==camera_before,"foreign camera mutation")
+        api(port,"camera.widget.update",b,{**camera,"widget_id":str(cb),"camera_title":"Owned camera"},200)
+        api(port,"camera.widget.delete",b,{"widget_id":str(cb)},200)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT * FROM ig_dashboard_widget WHERE widget_id=?",(ca,)).fetchone()==camera_before[0],"owned camera lifecycle changed foreign row")
+        # Information endpoints must reject foreign widget before cache/provider access.
+        for action,family in (("weather.forecast","weather"),("sunmoon.current","sunmoon"),
+                ("airquality.current","airquality"),("earthquake.latest","earthquake"),
+                ("x.timeline.fetch","x"),("blindspot.fetch","blindspot")):
+            idx=100+list(families).index(family)
+            api(port,action,b,{"widget_id":str(idx),"owner_id":"42"},404,"not_found")
+        api(port,"calendar.month.list",b,{"widget_id":str(100+list(families).index("calendar")),
+            "calendar_year":"2026","calendar_month":"11","owner_id":"42"},404,"not_found")
         # Configured GPT owner cannot read the other account's row either.
         api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
         for action,field,marker in (("mail.account.list","accounts","MAIL_PRIVATE_"),("remote.connection.list","connections","REMOTE_PRIVATE_")):
