@@ -203,6 +203,7 @@
             var after = header(xhr, 'Retry-After');
             if (job.attempts !== 1 || textStatus === 'abort' || !xhr) { return null; }
             var preHandler = xhr.status === 429 && code === 'rate_limited' &&
+                header(xhr, 'X-Dashboard-Retry-Safe') === 'pre-dispatch' &&
                 typeof ref === 'string' && /^[a-f0-9]{24}$/.test(ref) &&
                 typeof after === 'string' && /^[0-9]{1,2}$/.test(after);
             // The single verified side-effect-free computation may also repeat

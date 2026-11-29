@@ -41,7 +41,7 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
                         await sleep(isRead?120:5);
                         if(action==='feed.fetch'){
                             if(id==='1'&&counts.get(key)===1){
-                                status=429;headers['Retry-After']='1';body={ok:false,error:{code:'rate_limited',message:'Wait'}};
+                                status=429;headers['Retry-After']='1';headers['X-Dashboard-Retry-Safe']='pre-dispatch';body={ok:false,error:{code:'rate_limited',message:'Wait'}};
                             }else if(id==='2'&&counts.get(key)===1){
                                 status=503;body={ok:false,error:{code:'rss_temporarily_unavailable',message:'Unavailable'}};
                             }else{

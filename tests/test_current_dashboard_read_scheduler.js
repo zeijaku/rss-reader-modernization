@@ -53,7 +53,7 @@ function fixture() {
         csrf(v){csrf=v;},now:()=>now};
 }
 const ref='a'.repeat(24);
-const rateHeaders={'Retry-After':'1','X-Request-ID':ref};
+const rateHeaders={'Retry-After':'1','X-Request-ID':ref,'X-Dashboard-Retry-Safe':'pre-dispatch'};
 {
     const f=fixture(), c=f.core, cards=Array.from({length:8},f.card);
     let finished=0;
@@ -115,8 +115,9 @@ for(const [action,status,code,headers,text] of [
     ['feed.fetch',504,null,{},'error'],['feed.fetch',200,null,{},'parsererror'],
     ['feed.fetch',0,null,{},'timeout'],['feed.fetch',401,'unauthenticated',{},'error'],
     ['feed.fetch',403,'csrf_invalid',{},'error'],['feed.fetch',422,'validation_error',{},'error'],
-    ['feed.fetch',429,'rate_limited',{'Retry-After':'60','X-Request-ID':ref},'error'],
+    ['feed.fetch',429,'rate_limited',{'Retry-After':'60','X-Request-ID':ref,'X-Dashboard-Retry-Safe':'pre-dispatch'},'error'],
     ['feed.fetch',429,'rate_limited',{'Retry-After':'1'},'error'],
+    ['feed.fetch',429,'rate_limited',{'Retry-After':'1','X-Request-ID':ref},'error'],
     ['feed.fetch',429,'x_rate_or_usage_limited',rateHeaders,'error'],
     ['sunmoon.current',503,'sun_moon_unavailable',{},'error'],
     ['sunmoon.current',503,null,{'Retry-After':'60'},'error'],

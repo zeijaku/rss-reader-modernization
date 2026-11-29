@@ -164,6 +164,8 @@ try {
     $rateLimit = api_rate_limit_consume($userId, $action);
     if (!$rateLimit['allowed']) {
         header('Retry-After: ' . (string) $rateLimit['retry_after']);
+        // This response is emitted before the action handler can perform side effects.
+        header('X-Dashboard-Retry-Safe: pre-dispatch');
         api_emit(api_error('rate_limited', 'Too many requests. Please try again later.', 429));
     }
 

@@ -81,6 +81,7 @@ try:
     data = json.loads(body)
     check(status == 429 and data['error']['code'] == 'rate_limited', 'network bucket returns HTTP 429 JSON')
     check(1 <= int(headers['retry-after']) <= 60, '429 has bounded Retry-After')
+    check(headers.get('x-dashboard-retry-safe') == 'pre-dispatch', '429 explicitly marks rejection before action handler')
     check('no-store' in headers.get('cache-control', ''), '429 is non-cacheable')
     check(bool(headers.get('x-csrf-token')), '429 keeps CSRF sync header')
 
