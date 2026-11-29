@@ -203,7 +203,71 @@
             });
     }
 
+
+    // Metadata-only page-local RSS observations. No network call, persistent
+    // storage, card ID, URL, article, request body or user identity.
+    var feedObservationStates = typeof WeakMap === 'function' ? new WeakMap() : null;
+    var feedObservationCounts = {initial_started:0, initial_success:0, initial_failure:0,
+        initial_cancelled:0, initial_pending:0, recovered:0, attempts:0, success:0,
+        failure:0, cancelled:0, partial:0, timeout:0, http_502:0, http_503:0,
+        http_504:0, http_429:0, invalid_response:0};
+
+    function beginFeedObservation($card, initial) {
+        try {
+            var card = $card && $card[0];
+            if (!feedObservationStates || !card || typeof card !== 'object') { return function () {}; }
+            var state = feedObservationStates.get(card);
+            if (!state) {
+                state = {initial: false, failed: false, recovered: false};
+                feedObservationStates.set(card, state);
+            }
+            var first = initial === true && !state.initial;
+            if (first) {
+                state.initial = true;
+                feedObservationCounts.initial_started++;
+                feedObservationCounts.initial_pending++;
+            }
+            feedObservationCounts.attempts++;
+            var ended = false;
+            return function (outcome, xhr, textStatus, partial) {
+                if (ended) { return; }
+                ended = true;
+                try {
+                    var kind = outcome === 'success' ? 'success' :
+                        (textStatus === 'abort' ? 'cancelled' : 'failure');
+                    feedObservationCounts[kind]++;
+                    if (partial === true && kind === 'success') { feedObservationCounts.partial++; }
+                    if (kind === 'failure') {
+                        if (textStatus === 'timeout') { feedObservationCounts.timeout++; }
+                        if (outcome === 'invalid' || textStatus === 'parsererror') { feedObservationCounts.invalid_response++; }
+                        var status = xhr && xhr.status;
+                        if ([429,502,503,504].indexOf(status) !== -1) { feedObservationCounts['http_' + status]++; }
+                    }
+                    if (first) {
+                        feedObservationCounts.initial_pending--;
+                        feedObservationCounts['initial_' + kind]++;
+                        state.failed = kind === 'failure';
+                    } else if (kind === 'success' && state.failed && !state.recovered) {
+                        state.recovered = true;
+                        feedObservationCounts.recovered++;
+                    }
+                } catch (ignore) { /* observation cannot change rendering */ }
+            };
+        } catch (ignore) { return function () {}; }
+    }
+
+    function feedObservationSnapshot() {
+        var result = Object.assign({}, feedObservationCounts);
+        var terminal = result.initial_success + result.initial_failure;
+        result.first_pass_rate = terminal ? result.initial_success / terminal : null;
+        result.recovery_rate = result.initial_failure ? result.recovered / result.initial_failure : null;
+        result.eventual_rate = terminal ? (result.initial_success + result.recovered) / terminal : null;
+        return result;
+    }
+
     window.IGuguruDashboardCore = {
+        beginFeedObservation: beginFeedObservation,
+        feedObservationSnapshot: feedObservationSnapshot,
         appCsrfToken: appCsrfToken,
         initCsrfSessionSync: initCsrfSessionSync,
         apiErrorMessage: apiErrorMessage,
