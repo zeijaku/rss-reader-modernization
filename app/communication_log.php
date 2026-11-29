@@ -1,0 +1,257 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * D1 metadata-only API observations. No request bodies, URLs, identity, headers,
+ * exception messages or arbitrary action/error strings are written.
+ * Independent from the security audit log; telemetry must not affect responses.
+ */
+final class AppCommunicationLog
+{
+    private static ?array $request = null;
+    private static int $start = 0;
+
+    public static function start(): void
+    {
+        try {
+            self::$start = hrtime(true);
+            self::$request = [
+                'schema' => 1,
+                'request_id' => bin2hex(random_bytes(12)),
+                'action' => 'unclassified',
+                'outcome' => 'unclassified',
+                'error' => 'none',
+                'cache' => 'unknown',
+                'upstream_status' => 0,
+            ];
+            register_shutdown_function([self::class, 'finish']);
+            if (!headers_sent()) {
+                header('X-Request-ID: ' . self::$request['request_id']);
+            }
+        } catch (Throwable) {
+            self::$request = null;
+        }
+    }
+
+    public static function action(string $action): void
+    {
+        if (self::$request === null) {
+            return;
+        }
+        // Exact high-volume read categories; all other actions map to fixed families.
+        if (in_array($action, [
+            'feed.fetch', 'feed.reader', 'feed.reader.fulltext',
+            'widget.search.fetch', 'widget.allrss.fetch', 'widget.infoboard.fetch',
+            'weather.forecast', 'sunmoon.current', 'airquality.current',
+            'earthquake.latest', 'x.timeline.fetch', 'blindspot.fetch',
+            'widget.openai.send', 'widget.openai.article',
+        ], true)) {
+            self::$request['action'] = $action;
+            return;
+        }
+        foreach (['account.', 'mail.', 'remote.', 'widget.', 'feed.', 'calendar.',
+            'stock.', 'content.', 'notification.', 'rss.', 'opml.', 'task.', 'link.',
+            'camera.', 'settings.', 'tabs.', 'x.'] as $prefix) {
+            if (str_starts_with($action, $prefix)) {
+                self::$request['action'] = rtrim($prefix, '.') . '.other';
+                return;
+            }
+        }
+        self::$request['action'] = 'other';
+    }
+
+    public static function response(int $status, array $body): void
+    {
+        if (self::$request === null) {
+            return;
+        }
+        $code = is_array($body['error'] ?? null) ? ($body['error']['code'] ?? null) : null;
+        self::$request['outcome'] = $status >= 200 && $status < 300 && ($body['ok'] ?? false) === true
+            ? 'success' : 'failure';
+        self::$request['error'] = self::$request['outcome'] === 'success' ? 'none' : (
+            in_array($code, ['unauthenticated', 'csrf_invalid', 'invalid_request', 'unknown_action',
+                'validation_error', 'method_not_allowed', 'request_too_large', 'not_found',
+                'rate_limited', 'internal_error', 'upstream_blocked', 'rss_connection_failed',
+                'rss_temporarily_unavailable', 'rss_http_error', 'invalid_feed',
+                'rss_server_unavailable'], true) ? $code : 'other');
+    }
+
+    public static function feed(array $result): void
+    {
+        if (self::$request === null) {
+            return;
+        }
+        $cache = $result['cache_status'] ?? null;
+        self::$request['cache'] = in_array($cache, ['hit', 'miss', 'revalidated', 'stale', 'disabled', 'bypass'], true)
+            ? $cache : 'unknown';
+        $status = is_array($result['fetch'] ?? null) ? ($result['fetch']['status'] ?? 0) : 0;
+        self::$request['upstream_status'] = is_int($status) && $status >= 100 && $status <= 599 ? $status : 0;
+    }
+
+    public static function reference(string $reference): void
+    {
+        if (self::$request !== null && preg_match('/\A[a-f0-9]{12}\z/D', $reference) === 1) {
+            self::$request['error_ref'] = $reference;
+        }
+    }
+
+    public static function finish(): void
+    {
+        if (self::$request === null) {
+            return;
+        }
+        $event = self::$request;
+        self::$request = null; // exactly one terminal event, including shutdown fallback
+        try {
+            // Opt-in until deployment is authorized. Read normal private configuration.
+            $enabled = function_exists('app_env_bool')
+                ? app_env_bool('APP_COMM_LOG_ENABLED', false)
+                : filter_var(getenv('APP_COMM_LOG_ENABLED'), FILTER_VALIDATE_BOOL);
+            if (!$enabled) {
+                return;
+            }
+            $last = error_get_last();
+            $fatal = is_array($last) && in_array($last['type'], [E_ERROR, E_PARSE, E_CORE_ERROR,
+                E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR], true);
+            $status = http_response_code();
+            $event['status'] = $fatal ? 500 : (is_int($status) && $status >= 100 && $status <= 599 ? $status : 0);
+            if ($fatal) {
+                $event['outcome'] = 'failure';
+                $event['error'] = 'fatal';
+            } elseif ($event['outcome'] === 'unclassified' && $event['status'] >= 400) {
+                $event['outcome'] = 'failure';
+                $event['error'] = 'unclassified';
+            }
+            $event['elapsed_ms'] = max(0, (int) round((hrtime(true) - self::$start) / 1000000));
+            $event['time'] = gmdate('Y-m-d\TH:i:s\Z');
+            $line = json_encode($event, JSON_THROW_ON_ERROR) . "\n";
+            $max = function_exists('app_env') ? (int) app_env('APP_COMM_LOG_MAX_BYTES', '10485760') : 10485760;
+            $days = function_exists('app_env') ? (int) app_env('APP_COMM_LOG_RETENTION_DAYS', '7') : 7;
+            self::append(dirname(__DIR__) . '/var/log/communication', $line,
+                max(1024, min(10485760, $max)), max(1, min(7, $days)));
+        } catch (Throwable) {
+            // Do not recursively log a logging failure or modify the response.
+        }
+    }
+
+    /** Internal writer. All callers must supply already sanitized, bounded JSONL. */
+    public static function append(string $directory, string $line, int $maxBytes, int $days): bool
+    {
+        if (strlen($line) > 1024 || strlen($line) > $maxBytes || $maxBytes < 1 || $days < 1
+            || !str_ends_with($line, "\n") || substr_count($line, "\n") !== 1) {
+            return false;
+        }
+        $lock = null;
+        $handle = null;
+        $oldUmask = umask(0077);
+        try {
+            $parent = dirname($directory);
+            if (is_link(dirname($parent)) || is_link($parent) || is_link($directory) || !is_dir($parent)) {
+                return false;
+            }
+            if (!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory)) {
+                return false;
+            }
+            if (is_link($directory) || !@chmod($directory, 0700)) {
+                return false;
+            }
+            $lock = self::openRegular($directory . '/writer.lock');
+            if ($lock === null || !@flock($lock, LOCK_EX | LOCK_NB)) {
+                return false; // bounded latency: skip observation under contention
+            }
+            $paths = [];
+            for ($i = 0; $i < 7; $i++) {
+                $paths[] = $directory . '/requests-' . $i . '.log';
+            }
+            foreach ($paths as $path) {
+                clearstatcache(true, $path);
+                if (is_link($path)) {
+                    return false;
+                }
+                $stat = @lstat($path);
+                if ($stat !== false) {
+                    if (!self::regular($stat)) {
+                        return false;
+                    }
+                    if ($stat['mtime'] < time() - $days * 86400 || $stat['size'] > $maxBytes) {
+                        if (!@unlink($path)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            $handle = self::openRegular($paths[0]);
+            if ($handle === null) {
+                return false;
+            }
+            $stat = fstat($handle);
+            if ($stat === false) {
+                return false;
+            }
+            if ($stat['size'] + strlen($line) > $maxBytes) {
+                fclose($handle);
+                $handle = null;
+                if (file_exists($paths[6]) && !@unlink($paths[6])) {
+                    return false;
+                }
+                for ($i = 5; $i >= 0; $i--) {
+                    if (file_exists($paths[$i]) && !@rename($paths[$i], $paths[$i + 1])) {
+                        return false;
+                    }
+                }
+                $handle = self::openRegular($paths[0]);
+                if ($handle === null) {
+                    return false;
+                }
+            }
+            if (fseek($handle, 0, SEEK_END) !== 0 || ($offset = ftell($handle)) === false) {
+                return false;
+            }
+            if (@fwrite($handle, $line) !== strlen($line) || !@fflush($handle)) {
+                @ftruncate($handle, $offset);
+                return false;
+            }
+            return true;
+        } catch (Throwable) {
+            return false;
+        } finally {
+            if (is_resource($handle)) {
+                fclose($handle);
+            }
+            if (is_resource($lock)) {
+                @flock($lock, LOCK_UN);
+                fclose($lock);
+            }
+            umask($oldUmask);
+        }
+    }
+
+    private static function regular(array $stat): bool
+    {
+        return ($stat['mode'] & 0170000) === 0100000 && $stat['nlink'] === 1;
+    }
+
+    private static function openRegular(string $path)
+    {
+        clearstatcache(true, $path);
+        $before = @lstat($path);
+        if ($before !== false && !self::regular($before)) {
+            return null;
+        }
+        $handle = @fopen($path, 'c+b');
+        if ($handle === false) {
+            return null;
+        }
+        clearstatcache(true, $path);
+        $after = @lstat($path);
+        $opened = fstat($handle);
+        if ($after === false || $opened === false || !self::regular($after) || !self::regular($opened)
+            || $after['ino'] !== $opened['ino'] || $after['dev'] !== $opened['dev']
+            || !@chmod($path, 0600)) {
+            fclose($handle);
+            return null;
+        }
+        return $handle;
+    }
+}
