@@ -72,7 +72,7 @@ final class AppCommunicationLog
         self::$request['error'] = self::$request['outcome'] === 'success' ? 'none' : (
             in_array($code, ['unauthenticated', 'csrf_invalid', 'invalid_request', 'unknown_action',
                 'validation_error', 'method_not_allowed', 'request_too_large', 'not_found',
-                'rate_limited', 'internal_error', 'upstream_blocked', 'rss_connection_failed',
+                'rate_limited', 'internal_error', 'response_encoding', 'upstream_blocked', 'rss_connection_failed',
                 'rss_temporarily_unavailable', 'rss_http_error', 'invalid_feed',
                 'rss_server_unavailable'], true) ? $code : 'other');
     }
@@ -174,7 +174,8 @@ final class AppCommunicationLog
                     if (!self::regular($stat)) {
                         return false;
                     }
-                    if ($stat['mtime'] < time() - $days * 86400 || $stat['size'] > $maxBytes) {
+                    if (gmdate('Y-m-d', $stat['mtime']) < gmdate('Y-m-d', time() - ($days - 1) * 86400)
+                        || $stat['size'] > $maxBytes) {
                         if (!@unlink($path)) {
                             return false;
                         }
@@ -189,7 +190,8 @@ final class AppCommunicationLog
             if ($stat === false) {
                 return false;
             }
-            if ($stat['size'] + strlen($line) > $maxBytes) {
+            if ($stat['size'] + strlen($line) > $maxBytes
+                || ($stat['size'] > 0 && gmdate('Y-m-d', $stat['mtime']) !== gmdate('Y-m-d'))) {
                 fclose($handle);
                 $handle = null;
                 if (file_exists($paths[6]) && !@unlink($paths[6])) {
