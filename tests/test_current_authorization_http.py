@@ -70,6 +70,14 @@ def seed(db):
                 mail_account_enabled=1,mail_account_display_name="MAIL_PRIVATE_"+str(owner),
                 mail_account_host="example.invalid",mail_account_port=993,mail_account_encryption="ssl",
                 mail_account_username="fixture",mail_account_auth_type="password",mail_account_smtp_enabled=0)
+        add("task",task_id=1,task_owner=42,task_flag=0,task_title="TASK_PRIVATE_42",task_widget_id=1)
+        add("link_item",link_id=1,link_owner=42,link_flag=0,link_title="LINK_PRIVATE_42",link_widget_id=1)
+        add("rss_rule",rule_id=1,rule_owner=42,rule_flag=0,rule_name="RULE_PRIVATE_42")
+        add("stock_tag",tag_id=1,tag_owner=42,tag_flag=0,tag_name="TAG_PRIVATE_42")
+        add("notification",notification_id=1,notification_owner=42,notification_title="NOTICE_PRIVATE_42",
+            notification_due_at="2020-01-01 00:00:00")
+        add("calendar_source",calendar_source_id=1,calendar_source_owner=42,calendar_source_flag=0,
+            calendar_source_name="CALENDAR_PRIVATE_42",calendar_source_color="blue",calendar_source_default=0)
         conn.commit()
 
 def call(port, method, path, fields=None, cookie="", json_body=False):
@@ -176,6 +184,9 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             ("content.update",{"content_id":"1","content_value":"https://example.invalid/changed","content_style":"success"}),
             ("content.delete",{"content_id":"1"}),("feed.fetch",{"content_id":"1"}),
             ("stock.delete",{"stock_id":"1"}),("widget.memo.delete",{"widget_id":"1"}),
+            ("task.item.delete",{"task_id":"1"}),("link.item.delete",{"link_id":"1"}),
+            ("rss.rule.delete",{"rule_id":"1"}),("stock.tag.delete",{"tag_id":"1"}),
+            ("notification.read",{"notification_id":"1"}),("notification.hide",{"notification_id":"1"}),
             ("remote.connection.delete",{"remote_connection_id":"1"}),
             ("remote.file.list",{"remote_connection_id":"1","path":"/"}),
             ("mail.account.delete",{"mail_account_id":"1"}),
@@ -183,6 +194,8 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             ("widget.openai.get",{"widget_id":"21"}),
         ]:
             api(port,action,b,{**fields,"user_id":"42","owner_id":"42"},404)
+        api(port,"calendar.source.delete",b,{"calendar_source_id":"1"},404,"not_found",
+            endpoint="/calendar_source_api.php")
         # Configured GPT owner cannot read the other account's row either.
         api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
         for action,field,marker in (("mail.account.list","accounts","MAIL_PRIVATE_"),("remote.connection.list","connections","REMOTE_PRIVATE_")):
@@ -198,16 +211,33 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             session_id=db.execute("SELECT auth_session_id FROM ig_auth_session WHERE auth_session_user_id=42 ORDER BY auth_session_id DESC LIMIT 1").fetchone()[0]
         api(port,"account.session.revoke",b,{"session_id":str(session_id)},404,"session_not_found")
         api(port,"x.config.status",a,expected=200)
+        other_a=login(port,"a")
+        api(port,"account.session.revoke_others",a,expected=200)
+        api(port,"x.config.status",other_a,expected=401,code="unauthenticated")
+        api(port,"x.config.status",a,expected=200)
+        api(port,"x.config.status",b,expected=200)
         # Disabled account with a previously valid session must be rejected on next request.
         with sqlite3.connect(root/"fixture.sqlite") as db:
             db.execute("UPDATE ig_user_info SET user_flag=1 WHERE user_id=99")
             for table,flag,key in (("content","content_flag","content_id"),("content_stock","stock_flag","stock_id"),
                 ("dashboard_widget","widget_flag","widget_id"),("remote_connection","remote_connection_flag","remote_connection_id"),
-                ("mail_account","mail_account_flag","mail_account_id")):
+                ("mail_account","mail_account_flag","mail_account_id"),("task","task_flag","task_id"),
+                ("link_item","link_flag","link_id"),("rss_rule","rule_flag","rule_id"),
+                ("stock_tag","tag_flag","tag_id"),("calendar_source","calendar_source_flag","calendar_source_id")):
                 check(db.execute(f"SELECT {flag} FROM ig_{table} WHERE {key}=1").fetchone()[0]==0,("foreign mutation",table))
+            check(db.execute("SELECT notification_read_at,notification_hidden_at FROM ig_notification WHERE notification_id=1").fetchone()==(None,None),"foreign notification changed")
         api(port,"x.config.status",b,expected=401,code="unauthenticated")
         check(call(port,"GET","/expire",cookie=a[0])[0]==200,"expire fixture")
         api(port,"x.config.status",a,expected=401,code="unauthenticated")
         print("PASS: D3 allowed features retain owner checks, foreign writes unchanged, disabled/expired sessions rejected")
     finally: stop(proc)
+    with sqlite3.connect(root/"fixture.sqlite") as db:
+        db.execute("UPDATE ig_user_info SET user_flag=0 WHERE user_id=99")
+    for policy,allowed in (("none",False),("",False),("42,bad",False),("42,99",True)):
+        proc,port=start(root,policy)
+        try:
+            a=login(port,"a")
+            for action in ("mail.account.list","remote.connection.list"):
+                api(port,action,a,expected=200 if allowed else 403,code=None if allowed else "feature_forbidden")
+        finally: stop(proc)
 print("D3_AUTHORIZATION "+json.dumps({"action_rows":len(ROWS),**COUNTS},sort_keys=True))
