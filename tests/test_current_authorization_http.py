@@ -499,6 +499,24 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         check([row["content_id"] for row in health]==[2],"feed health list crossed owners")
         widgets=api(port,"widget.list",b,{**forged,"widget_location":"0"},200)["data"]["widgets"]
         check(any(w["widget_id"]==2 for w in widgets) and all(w["widget_id"]!=1 for w in widgets),"widget list crossed owners")
+        # Final D3 calendar reads: same-month recurring events, forged owner selectors.
+        import datetime
+        today=datetime.date.today()
+        day=today.isoformat()
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            db.execute("UPDATE ig_calendar_event SET calendar_event_start_date=?,calendar_event_end_date=?,calendar_event_repeat_type='daily' WHERE calendar_event_id=?",(day,day,event))
+            db.execute("UPDATE ig_calendar_event SET calendar_event_repeat_until=? WHERE calendar_event_id=?",(day,event))
+            foreign=db.execute("SELECT calendar_event_id FROM ig_calendar_event WHERE calendar_event_owner=42 AND calendar_event_flag=0 LIMIT 1").fetchone()[0]
+            db.execute("UPDATE ig_calendar_event SET calendar_event_start_date=?,calendar_event_end_date=?,calendar_event_repeat_type='daily',calendar_event_repeat_until=? WHERE calendar_event_id=?",(day,day,day,foreign))
+        for action,endpoint,key in (
+            ("calendar.color.list","/calendar_color_api.php","colors"),
+            ("calendar.event.meta.list","/calendar_color_api.php","events"),
+            ("calendar.recurrence.list","/calendar_recurrence_api.php","events"),
+            ("calendar.upcoming.list","/calendar_recurrence_api.php","events"),
+        ):
+            result=api(port,action,b,{**forged,"calendar_year":str(today.year),"calendar_month":str(today.month)},200,endpoint=endpoint)["data"][key]
+            ids={row["event_id"] for row in result}
+            check(event in ids and foreign not in ids,("calendar list owner isolation",action,ids))
         # Configured GPT owner cannot read the other account's row either.
         api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
         for action,field,marker in (("mail.account.list","accounts","MAIL_PRIVATE_"),("remote.connection.list","connections","REMOTE_PRIVATE_")):
