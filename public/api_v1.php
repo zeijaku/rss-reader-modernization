@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 define('APP_RESPONSE_FORMAT', 'json');
 
+require_once dirname(__DIR__) . '/app/communication_log.php';
+AppCommunicationLog::start();
+
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/api.php';
@@ -43,6 +46,7 @@ function api_emit(array $response): never
         : ['ok' => false, 'error' => ['code' => 'internal_error', 'message' => 'Internal server error.']];
 
     http_response_code($status);
+    AppCommunicationLog::response($status, $body);
     header('Content-Type: application/json; charset=UTF-8');
     if (app_session_is_authenticated()) {
         $csrfToken = app_csrf_current_token();
@@ -132,6 +136,7 @@ if ($action === '' || strlen($action) > 64 || preg_match('/^[a-z]+(?:\.[a-z]+)+$
     api_emit(api_error('invalid_request', 'A valid action is required.', 400));
 }
 
+AppCommunicationLog::action($action);
 $contentLength = api_request_content_length();
 $contentType = isset($_SERVER['CONTENT_TYPE']) && is_string($_SERVER['CONTENT_TYPE'])
     ? strtolower(trim($_SERVER['CONTENT_TYPE']))
@@ -220,6 +225,7 @@ try {
         $reference = substr(hash('sha256', uniqid('', true)), 0, 12);
     }
 
+    AppCommunicationLog::reference($reference);
     // Never log arbitrary exception messages or filesystem paths: outbound
     // libraries may embed URLs, auth tokens, credentials, or user file names.
     error_log(sprintf(
