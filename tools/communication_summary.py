@@ -26,7 +26,10 @@ ACTIONS |= {"http." + label for label in (
     "remote_preview", "remote_upload", "mail_oauth", "reader_image", "logout",
 )}
 OUTCOMES = {"success", "failure", "unclassified", "http_success", "http_failure"}
-CACHE = {"unknown", "hit", "miss", "revalidated", "stale", "disabled", "bypass"}
+CACHE = {"unknown", "hit", "miss", "revalidated", "stale", "disabled", "bypass", "mixed"}
+FEED_METRICS = ("feed_samples", "feed_failed", "feed_cache_hit", "feed_cache_stale", "feed_cache_miss",
+                "feed_parse_failed", "feed_ms_total", "transport_count", "transport_ms_total",
+                "transport_429", "transport_5xx")
 ERRORS = {
     "none", "other", "unclassified", "fatal", "unauthenticated", "csrf_invalid",
     "invalid_request", "unknown_action", "validation_error", "method_not_allowed",
@@ -51,7 +54,8 @@ def percentile(values, q):
 def summarize(directory):
     groups = defaultdict(lambda: {"outcomes": Counter(), "cache": Counter(),
                                   "errors": Counter(), "status": Counter(),
-                                  "upstream_status": Counter(), "times": []})
+                                  "upstream_status": Counter(), "times": [], "feed_metrics": Counter(),
+                                  "feed_max": [], "transport_max": []})
     malformed = 0
     skipped_files = 0
     files = 0
@@ -105,10 +109,20 @@ def summarize(directory):
                 group["status"][status(event.get("status"))] += 1
                 group["upstream_status"][status(event.get("upstream_status"))] += 1
                 group["times"].append(elapsed)
+                for metric in FEED_METRICS:
+                    value = event.get(metric)
+                    if type(value) is int and 0 <= value <= 86400000:
+                        group["feed_metrics"][metric] += value
+                for field, target in (("feed_ms_max", "feed_max"), ("transport_ms_max", "transport_max")):
+                    value = event.get(field)
+                    if type(value) is int and 0 <= value <= 86400000:
+                        group[target].append(value)
     results = {}
     for action, group in sorted(groups.items()):
         times = sorted(group.pop("times"))
         outcomes = group["outcomes"]
+        feed_max = sorted(group.pop("feed_max"))
+        transport_max = sorted(group.pop("transport_max"))
         classified = outcomes["success"] + outcomes["failure"]
         results[action] = {
             "samples": len(times),
@@ -117,6 +131,8 @@ def summarize(directory):
                                   if outcomes["http_success"] + outcomes["http_failure"] else None),
             "p50_ms": percentile(times, 0.5),
             "p95_ms": percentile(times, 0.95),
+            "feed_request_max_p95_ms": percentile(feed_max, 0.95),
+            "transport_request_max_p95_ms": percentile(transport_max, 0.95),
             **{key: dict(value) for key, value in group.items()},
         }
     return {"files_read": files, "files_skipped": skipped_files, "malformed": malformed,

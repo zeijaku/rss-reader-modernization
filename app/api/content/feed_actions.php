@@ -85,9 +85,6 @@ function api_feed_fetch(int $userId, array $input): array
     try {
         $service = FeedFetchService::fromRuntimeConfiguration();
         $loaded = $service->load($source);
-        if (class_exists('AppCommunicationLog', false)) {
-            AppCommunicationLog::feed($loaded);
-        }
     } catch (Throwable $exception) {
         return api_feed_internal_failure('feed.fetch', $userId, $contentId, $exception);
     }

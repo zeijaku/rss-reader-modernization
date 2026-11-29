@@ -125,16 +125,53 @@ final class AppCommunicationLog
                 'rss_server_unavailable'], true) ? $code : 'other');
     }
 
-    public static function feed(array $result): void
+    public static function active(): bool
+    {
+        return self::$request !== null;
+    }
+
+    private static function addMetric(string $name, int $value): void
+    {
+        self::$request[$name] = min(86400000, (self::$request[$name] ?? 0) + max(0, $value));
+    }
+
+    public static function feed(array $result, int $elapsedMs = 0): void
     {
         if (self::$request === null) {
             return;
         }
         $cache = $result['cache_status'] ?? null;
-        self::$request['cache'] = in_array($cache, ['hit', 'miss', 'revalidated', 'stale', 'disabled', 'bypass'], true)
+        $cache = in_array($cache, ['hit', 'miss', 'revalidated', 'stale', 'disabled', 'bypass'], true)
             ? $cache : 'unknown';
         $status = is_array($result['fetch'] ?? null) ? ($result['fetch']['status'] ?? 0) : 0;
-        self::$request['upstream_status'] = is_int($status) && $status >= 100 && $status <= 599 ? $status : 0;
+        $status = is_int($status) && $status >= 100 && $status <= 599 ? $status : 0;
+        $first = (self::$request['feed_samples'] ?? 0) === 0;
+        self::$request['cache'] = $first || self::$request['cache'] === $cache ? $cache : 'mixed';
+        self::$request['upstream_status'] = $first ? $status : 0;
+        self::addMetric('feed_samples', 1);
+        self::addMetric('feed_failed', ($result['ok'] ?? false) === true ? 0 : 1);
+        self::addMetric('feed_cache_hit', $cache === 'hit' ? 1 : 0);
+        self::addMetric('feed_cache_stale', $cache === 'stale' ? 1 : 0);
+        self::addMetric('feed_cache_miss', $cache === 'miss' ? 1 : 0);
+        self::addMetric('feed_parse_failed', ($result['error_type'] ?? null) === 'parse' ? 1 : 0);
+        self::addMetric('feed_ms_total', $elapsedMs);
+        self::$request['feed_ms_max'] = max(self::$request['feed_ms_max'] ?? 0, min(86400000, max(0, $elapsedMs)));
+        if (self::$request['action'] === 'feed.fetch' && !headers_sent()) {
+            header('X-RSS-Cache-Status: ' . self::$request['cache']);
+        }
+    }
+
+    /** Real RSS transport elapsed time, excluding subsequent cache/parse work. */
+    public static function transport(int $elapsedMs, int $status): void
+    {
+        if (self::$request === null) {
+            return;
+        }
+        self::addMetric('transport_count', 1);
+        self::addMetric('transport_ms_total', $elapsedMs);
+        self::$request['transport_ms_max'] = max(self::$request['transport_ms_max'] ?? 0, min(86400000, max(0, $elapsedMs)));
+        self::addMetric('transport_429', $status === 429 ? 1 : 0);
+        self::addMetric('transport_5xx', $status >= 500 && $status <= 599 ? 1 : 0);
     }
 
     public static function reference(string $reference): void

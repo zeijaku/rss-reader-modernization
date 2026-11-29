@@ -73,7 +73,6 @@ if (!$ok) {
 http_response_code($status);
 header('Content-Type: application/json');
 if (!$prime) {
-    AppCommunicationLog::feed($loaded);
     AppCommunicationLog::response($status, $body);
 }
 echo json_encode($body, JSON_THROW_ON_ERROR);

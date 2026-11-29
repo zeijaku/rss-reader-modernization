@@ -58,6 +58,25 @@ final class FeedFetchService
     /** @return array<string,mixed> */
     public function load(FeedSource $source): array
     {
+        if (!class_exists('AppCommunicationLog', false) || !AppCommunicationLog::active()) {
+            return $this->loadInternal($source);
+        }
+        $started = hrtime(true);
+        $result = [];
+        try {
+            $result = $this->loadInternal($source);
+            return $result;
+        } finally {
+            try {
+                AppCommunicationLog::feed($result, (int) round((hrtime(true) - $started) / 1000000));
+            } catch (Throwable) {
+                // Observation must not affect the original result or exception.
+            }
+        }
+    }
+
+    private function loadInternal(FeedSource $source): array
+    {
         if (!$this->cacheEnabled || $this->cache === null) {
             return $this->fetchAndParse($source, self::CACHE_DISABLED, false, null, false);
         }

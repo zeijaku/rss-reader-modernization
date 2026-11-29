@@ -210,12 +210,15 @@
     var feedObservationCounts = {initial_started:0, initial_success:0, initial_failure:0,
         initial_cancelled:0, initial_pending:0, recovered:0, attempts:0, success:0,
         failure:0, cancelled:0, partial:0, timeout:0, http_502:0, http_503:0,
-        http_504:0, http_429:0, invalid_response:0};
+        http_504:0, http_429:0, invalid_response:0, uncorrelated:0,
+        uncorrelated_5xx:0, stale_success:0, initial_stale_success:0};
 
     var feedObservationExpected = null;
     var feedObservationInitTime = null;
     var feedObservationCompleteTime = null;
     var feedObservationInitialDurations = [];
+    var feedObservationDetailsRing = [];
+    var feedObservationSlots = 0;
 
     function feedObservationNow() {
         return window.performance && typeof window.performance.now === 'function'
@@ -235,7 +238,7 @@
             if (!feedObservationStates || !card || typeof card !== 'object') { return function () {}; }
             var state = feedObservationStates.get(card);
             if (!state) {
-                state = {initial: false, failed: false, recovered: false};
+                state = {initial: false, failed: false, recovered: false, slot: ++feedObservationSlots, attempt: 0};
                 feedObservationStates.set(card, state);
             }
             var first = initial === true && !state.initial;
@@ -245,6 +248,7 @@
                 feedObservationCounts.initial_pending++;
             }
             feedObservationCounts.attempts++;
+            var attempt = ++state.attempt;
             var startedAt = feedObservationNow();
             var ended = false;
             return function (outcome, xhr, textStatus, partial) {
@@ -254,11 +258,33 @@
                     var kind = outcome === 'success' ? 'success' :
                         (textStatus === 'abort' ? 'cancelled' : 'failure');
                     feedObservationCounts[kind]++;
+                    var requestId = null, cache = 'unknown';
+                    try {
+                        if (xhr && typeof xhr.getResponseHeader === 'function') {
+                            var candidate = xhr.getResponseHeader('X-Request-ID');
+                            if (typeof candidate === 'string' && /^[a-f0-9]{24}$/.test(candidate)) { requestId = candidate; }
+                            candidate = xhr.getResponseHeader('X-RSS-Cache-Status');
+                            if (['hit','miss','revalidated','stale','disabled','bypass','mixed'].indexOf(candidate) !== -1) { cache = candidate; }
+                        }
+                    } catch (ignore) { /* a missing header is not an application failure */ }
+                    var status = xhr && xhr.status;
+                    status = Number.isInteger(status) && status >= 100 && status <= 599 ? status : 0;
+                    if (!requestId && kind !== 'cancelled') {
+                        feedObservationCounts.uncorrelated++;
+                        if ([502,503,504].indexOf(status) !== -1) { feedObservationCounts.uncorrelated_5xx++; }
+                    }
+                    if (kind === 'success' && cache === 'stale') {
+                        feedObservationCounts.stale_success++;
+                        if (first) { feedObservationCounts.initial_stale_success++; }
+                    }
+                    if (feedObservationDetailsRing.length === 256) { feedObservationDetailsRing.shift(); }
+                    feedObservationDetailsRing.push({slot:state.slot, attempt:attempt, initial:first,
+                        request_id:requestId, status:status, cache:cache, outcome:kind,
+                        elapsed_ms:Math.max(0, Math.round(feedObservationNow() - startedAt)), partial:partial === true});
                     if (partial === true && kind === 'success') { feedObservationCounts.partial++; }
                     if (kind === 'failure') {
                         if (textStatus === 'timeout') { feedObservationCounts.timeout++; }
                         if (outcome === 'invalid' || textStatus === 'parsererror') { feedObservationCounts.invalid_response++; }
-                        var status = xhr && xhr.status;
                         if ([429,502,503,504].indexOf(status) !== -1) { feedObservationCounts['http_' + status]++; }
                     }
                     if (first) {
@@ -279,6 +305,10 @@
                 } catch (ignore) { /* observation cannot change rendering */ }
             };
         } catch (ignore) { return function () {}; }
+    }
+
+    function feedObservationDetails() {
+        return feedObservationDetailsRing.map(function (entry) { return Object.assign({}, entry); });
     }
 
     function feedObservationSnapshot() {
@@ -304,6 +334,7 @@
         markFeedObservationInit: markFeedObservationInit,
         beginFeedObservation: beginFeedObservation,
         feedObservationSnapshot: feedObservationSnapshot,
+        feedObservationDetails: feedObservationDetails,
         appCsrfToken: appCsrfToken,
         initCsrfSessionSync: initCsrfSessionSync,
         apiErrorMessage: apiErrorMessage,

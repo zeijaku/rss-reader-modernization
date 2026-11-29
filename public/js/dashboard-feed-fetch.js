@@ -85,9 +85,9 @@
         var observe = typeof core.beginFeedObservation === 'function'
             ? core.beginFeedObservation($card, settings.initial === true) : function () {};
         apiRequest('feed.fetch', {'content_id': content_id}, 25000)
-            .done(function (data) {
+            .done(function (data, textStatus, xhr) {
                 if (!data || data.ok !== true || !data.data || !data.data.result_feed) {
-                    observe('invalid');
+                    observe('invalid', xhr, textStatus);
                     if (preserve) {
                         keepFeedAfterRefreshError($card, 'フィードの応答形式を確認出来ませんでした');
                     } else {
@@ -96,7 +96,7 @@
                     return;
                 }
                 if (!feedResultIsValid(data.data.result_feed)) {
-                    observe('invalid');
+                    observe('invalid', xhr, textStatus);
                     if (preserve) {
                         keepFeedAfterRefreshError($card, 'フィードの応答形式を確認出来ませんでした');
                     } else {
@@ -105,7 +105,7 @@
                     return;
                 }
                 renderFeed($card, data.data.result_feed);
-                observe('success');
+                observe('success', xhr, textStatus);
                 if (settings.announce === true) {
                     showNotice('RSSを更新しました', 'success', 2200);
                 }
