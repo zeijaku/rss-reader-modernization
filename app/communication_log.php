@@ -120,7 +120,7 @@ final class AppCommunicationLog
         self::$request['error'] = self::$request['outcome'] === 'success' ? 'none' : (
             in_array($code, ['unauthenticated', 'csrf_invalid', 'invalid_request', 'unknown_action',
                 'validation_error', 'method_not_allowed', 'request_too_large', 'not_found',
-                'rate_limited', 'internal_error', 'response_encoding', 'upstream_blocked', 'rss_connection_failed',
+                'rate_limited', 'feature_forbidden', 'internal_error', 'response_encoding', 'upstream_blocked', 'rss_connection_failed',
                 'rss_temporarily_unavailable', 'rss_http_error', 'invalid_feed',
                 'rss_server_unavailable'], true) ? $code : 'other');
     }

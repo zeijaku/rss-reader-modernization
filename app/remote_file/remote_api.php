@@ -315,6 +315,9 @@ function remote_api_file_export(int $userId, array $input): array
 /** @return array{status:int,body:array<string,mixed>} */
 function remote_api_dispatch(string $action, int $userId, array $input): array
 {
+    if (!app_capability_allowed($userId, 'remote')) {
+        return api_error('feature_forbidden', 'This feature is not enabled for this account.', 403);
+    }
     return match ($action) {
         'remote.connection.list' => remote_api_connection_list($userId, $input),
         'remote.connection.create' => remote_api_connection_create($userId, $input),

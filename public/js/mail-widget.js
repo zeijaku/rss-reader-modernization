@@ -1583,6 +1583,7 @@
     }
 
     function init() {
+        if ($('meta[name="app-capability-mail"]').attr('content') === '0') { return; }
         currentLocation = detectLocation();
         if (currentLocation === null) { return; }
         loadAssets();

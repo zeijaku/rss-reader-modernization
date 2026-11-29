@@ -173,6 +173,7 @@ $uploadMaxLabel = user_file_library_format_bytes(APP_FILE_UPLOAD_MAX_BYTES);
     <title>File Library - iGuguru</title>
     <link rel="icon" type="image/png" href="<?php echo app_html(app_asset_url('favicon.png')); ?>">
     <meta name="csrf-token" content="<?php echo app_html(app_csrf_token()); ?>">
+    <?php echo app_capability_meta($currentUserId); ?>
     <link rel="stylesheet" href="<?php echo app_html(app_asset_url('css/' . resolve_theme_stylesheet($ui['conf_style'] ?? null))); ?>">
     <link rel="stylesheet" href="<?php echo app_html(app_asset_url('css/all.css')); ?>">
     <link rel="stylesheet" href="<?php echo app_html(app_asset_url('css/dashboard.css')); ?>">

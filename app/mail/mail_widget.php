@@ -865,6 +865,9 @@ function mail_widget_fetch_message_text(int $ownerId, int $widgetId, int $uid, ?
 /** @return array{status:int,body:array<string,mixed>} */
 function api_mail_widget_dispatch(string $action, int $userId, array $input): array
 {
+    if (!app_capability_allowed($userId, 'mail')) {
+        return api_error('feature_forbidden', 'This feature is not enabled for this account.', 403);
+    }
     try {
         if ($action === 'mail.widget.list') {
             $location = dashboard_widget_validate_location($input['widget_location'] ?? null);
