@@ -23,7 +23,7 @@ function api_widget_all_rss_recent_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('All RSS Recent Widget create failed: ' . $exception->getMessage());
+        error_log('All RSS Recent Widget create failed: ' . $exception::class);
         return api_error('all_rss_recent_unavailable', 'All RSS Recent Widget could not be created.', 503);
     }
 
@@ -51,7 +51,7 @@ function api_widget_all_rss_recent_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('All RSS Recent Widget update failed: ' . $exception->getMessage());
+        error_log('All RSS Recent Widget update failed: ' . $exception::class);
         return api_error('all_rss_recent_unavailable', 'All RSS Recent Widget could not be updated.', 503);
     }
 
@@ -71,7 +71,7 @@ function api_widget_all_rss_recent_delete(int $userId, array $input): array
             return api_error('not_found', 'All RSS Recent Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('All RSS Recent Widget delete failed: ' . $exception->getMessage());
+        error_log('All RSS Recent Widget delete failed: ' . $exception::class);
         return api_error('all_rss_recent_unavailable', 'All RSS Recent Widget could not be deleted.', 503);
     }
 
@@ -89,7 +89,7 @@ function api_widget_all_rss_recent_fetch(int $userId, array $input): array
     try {
         $result = all_rss_recent_execute($userId, $widgetId);
     } catch (PDOException $exception) {
-        error_log('All RSS Recent Widget read failed: ' . $exception->getMessage());
+        error_log('All RSS Recent Widget read failed: ' . $exception::class);
         return api_error('all_rss_recent_unavailable', 'All RSS Recent Widget could not be read.', 503);
     }
     if (($result['ok'] ?? false) !== true) {
