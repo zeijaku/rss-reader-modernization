@@ -213,6 +213,9 @@ final class AppCommunicationLog
                 $event['outcome'] = 'failure';
                 $event['error'] = 'unclassified';
             }
+            if (str_starts_with($event['action'], 'http.') && $event['outcome'] === 'failure') {
+                $event['outcome'] = 'http_failure';
+            }
             $event['elapsed_ms'] = max(0, (int) round((hrtime(true) - self::$start) / 1000000));
             $event['time'] = gmdate('Y-m-d\TH:i:s\Z');
             $line = json_encode($event, JSON_THROW_ON_ERROR) . "\n";

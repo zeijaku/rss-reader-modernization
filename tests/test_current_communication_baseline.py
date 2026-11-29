@@ -121,6 +121,7 @@ def run_mode(root, enabled, repetitions):
                     g = groups[key]
                     assert row["outcome"] == "success" and row["status"] == 200
                     assert row["cache"] == ("hit" if key.endswith("warm") else "miss")
+                    assert row["feed_samples"] == 1 and row["feed_failed"] == 0
                     g["log_samples"] += 1
                     g["api_ms"].append(row["elapsed_ms"])
                 else:
