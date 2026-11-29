@@ -86,7 +86,8 @@ check('class="nav-link disabled"' not in index, 'configured navbar links are no 
 stock_match = re.search(r'function api_stock_create\b.*?(?=\nfunction \w+|\Z)', api_content, re.S)
 stock_body = stock_match.group(0) if stock_match else ''
 check(bool(stock_body) and 'app_safe_http_fetch' not in stock_body and 'preg_match' not in stock_body, 'Stock title save does not refetch/scrape article page')
-check("$_SERVER['HTTP_USER_AGENT'] ?? '-'" in common_func, 'missing HTTP_USER_AGENT is handled without warning in access log')
+check("$_SERVER['HTTP_USER_AGENT']" not in common_func and "$userAgent = '-';" in common_func,
+      'legacy access log omits User-Agent entirely and tolerates missing metadata')
 
 # SB-12-01/02: signatures/runtime settings.
 check('function update_setting(' in common_db, 'update_setting exists in PDO layer')
