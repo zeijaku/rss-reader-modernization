@@ -16,7 +16,14 @@ function app_capability_allowed(int $userId, string $capability): bool
     };
     if ($key === null) { return false; }
     // Unset preserves existing deployments. Explicit "none" denies all.
-    $value = trim((string) app_env($key, '*'));
+    // An explicitly empty/invalid value is not an implicit wildcard.
+    $raw = getenv($key);
+    if ($raw === false) {
+        $local = app_local_config();
+        $raw = array_key_exists($key, $local) ? $local[$key] : '*';
+    }
+    if (!is_string($raw)) { return false; }
+    $value = trim($raw);
     if ($value === '*') { return true; }
     if ($value === 'none' || $value === '' || strlen($value) > 8192) { return false; }
     $allowed = false;

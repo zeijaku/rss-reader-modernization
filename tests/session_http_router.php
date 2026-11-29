@@ -26,6 +26,10 @@ require $root . '/app/bootstrap.php';
 // built-in server's separate HTTP requests. This keeps the production
 // Session Registry path active instead of bypassing it in the test.
 $pdo = conn_db();
+$pdo->exec('CREATE TABLE IF NOT EXISTS ' . db_table_identifier('user_info')
+    . ' (user_id INTEGER PRIMARY KEY, user_flag INTEGER NOT NULL DEFAULT 0, user_date TEXT, user_email TEXT, user_password TEXT)');
+$pdo->exec('INSERT OR IGNORE INTO ' . db_table_identifier('user_info')
+    . " (user_id, user_flag, user_date, user_email, user_password) VALUES (42,0,'2026-01-01','fixture42','fixture')");
 $pdo->exec(
     'CREATE TABLE IF NOT EXISTS ' . db_table_identifier('auth_session') . ' ('
     . 'auth_session_id INTEGER PRIMARY KEY AUTOINCREMENT,'

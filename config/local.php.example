@@ -85,6 +85,9 @@ return [
 
     // V1.34/V1.35 Mail credentials and Gmail OAuth2.
     // Generate the credential key with: php -r "echo base64_encode(random_bytes(32)), PHP_EOL;"
+    // D3: '*' preserves existing users; 'none' disables; or comma-separated IDs.
+    'APP_MAIL_ALLOWED_USER_IDS' => '*',
+    'APP_REMOTE_ALLOWED_USER_IDS' => '*',
     'APP_MAIL_CREDENTIAL_KEY_ID' => 'primary',
     'APP_MAIL_CREDENTIAL_KEY_B64' => 'replace-with-base64-encoded-32-byte-key',
     'APP_MAIL_IMAP_TIMEOUT_SECONDS' => '5',

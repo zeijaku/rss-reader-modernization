@@ -54,6 +54,7 @@ function app_session_start(): void { if (session_status() !== PHP_SESSION_ACTIVE
 function app_send_private_no_store_headers(): void {}
 function app_session_user_id(): ?int { return (($_SERVER['HTTP_X_TEST_AUTH'] ?? '') === 'yes') ? 1 : null; }
 function app_session_is_authenticated(): bool { return app_session_user_id() !== null; }
+function app_capability_allowed(int $userId, string $feature): bool { return $userId === 1 && $feature === 'remote'; }
 function app_csrf_current_token(): ?string { return 'csrf-next'; }
 function app_send_no_store_headers(): void { header('Cache-Control: no-store'); }
 function app_csrf_is_valid(?string $value): bool { return $value === 'csrf-good'; }
