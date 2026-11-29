@@ -307,6 +307,21 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         api(port,"x.config.status",other_a,expected=401,code="unauthenticated")
         api(port,"x.config.status",a,expected=200)
         api(port,"x.config.status",b,expected=200)
+        # Account operations must ignore forged owner selectors and reject invalid credentials.
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            account_before=db.execute("SELECT * FROM ig_user_info ORDER BY user_id").fetchall()
+        forged={"user_id":"42","owner_id":"42"}
+        api(port,"account.email.update",b,{**forged,"new_email":"changed@example.invalid","current_password":"wrong-fixture-password"},403,"current_password_invalid")
+        api(port,"account.password.update",b,{**forged,"current_password":"wrong-fixture-password","new_password":"New-fixture-password-2026!","new_password_confirmation":"New-fixture-password-2026!"},403,"current_password_invalid")
+        api(port,"account.security.totp.disable",b,forged,403,"step_up_required")
+        api(port,"account.totp.provisioning",b,forged,409,"totp_not_pending")
+        api(port,"account.totp.confirm",b,{**forged,"code":"123456"},409,"totp_not_pending")
+        api(port,"account.totp.recovery.generate",b,{**forged,"code":"123456"},409,"totp_not_enabled")
+        api(port,"account.security.stepup.verify",b,{**forged,"current_password":"wrong-fixture-password","factor_type":"totp","factor_code":"123456"},409,"totp_not_enabled")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT * FROM ig_user_info ORDER BY user_id").fetchall()==account_before,"rejected account requests changed user records")
+            check(db.execute("SELECT COUNT(*) FROM ig_auth_totp").fetchone()[0]==0,"rejected account requests created TOTP state")
+            check(db.execute("SELECT COUNT(*) FROM ig_auth_recovery_code").fetchone()[0]==0,"rejected account requests created recovery state")
         # Disabled account with a previously valid session must be rejected on next request.
         with sqlite3.connect(root/"fixture.sqlite") as db:
             db.execute("UPDATE ig_user_info SET user_flag=1 WHERE user_id=99")
