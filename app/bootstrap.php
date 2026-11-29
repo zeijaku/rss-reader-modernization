@@ -16,6 +16,11 @@ set_exception_handler(static function (Throwable $exception): void {
         $reference = substr(hash('sha256', uniqid('', true)), 0, 12);
     }
 
+    if (class_exists('AppCommunicationLog', false)) {
+        AppCommunicationLog::reference($reference);
+        AppCommunicationLog::response(500, ['ok' => false, 'error' => ['code' => 'internal_error']]);
+    }
+
     // Exception messages/paths may include credentials, URLs or private paths.
     // Keep only a correlation reference and class in the server-side log.
     error_log(sprintf(
