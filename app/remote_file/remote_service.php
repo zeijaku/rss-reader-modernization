@@ -195,6 +195,8 @@ function remote_service_temp_path(): string
 
 function remote_service_download_temp(int $ownerId, int $connectionId, string $relativePath, int $maxBytes): string
 {
+    // Ownership precedes temp-file allocation, even for previews and import.
+    remote_service_owned_connection($ownerId, $connectionId);
     $path = remote_service_temp_path();
     $stream = @fopen($path, 'w+b');
     if (!is_resource($stream)) {

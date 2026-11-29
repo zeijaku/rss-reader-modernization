@@ -54,7 +54,7 @@ def seed(db):
             add("content_stock",stock_id=idx,stock_owner=owner,stock_flag=0)
             add("memo",memo_id=idx,memo_owner=owner,memo_flag=0,memo_title="owner"+str(owner),
                 memo_body="MEMO_PRIVATE_"+str(owner),memo_format="text")
-            for widget,type_,reference in ((idx,"memo",idx),(idx+10,"mail",None),(idx+20,"openai_chat",None)):
+            for widget,type_,reference in ((idx,"memo",idx),(idx+10,"mail",idx),(idx+20,"openai_chat",None)):
                 add("dashboard_widget",widget_id=widget,widget_owner=owner,widget_type=type_,
                     widget_location=0,widget_reference_id=reference,widget_flag=0,widget_width=1,
                     widget_height=1,widget_style="success",widget_sort_order=widget*10,
@@ -78,6 +78,8 @@ def seed(db):
             notification_due_at="2020-01-01 00:00:00")
         add("calendar_source",calendar_source_id=1,calendar_source_owner=42,calendar_source_flag=0,
             calendar_source_name="CALENDAR_PRIVATE_42",calendar_source_color="blue",calendar_source_default=0)
+        add("calendar_source",calendar_source_id=2,calendar_source_owner=99,calendar_source_flag=0,
+            calendar_source_name="CALENDAR_PRIVATE_99",calendar_source_color="blue",calendar_source_default=1)
         conn.commit()
 
 def call(port, method, path, fields=None, cookie="", json_body=False):
@@ -196,6 +198,48 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             api(port,action,b,{**fields,"user_id":"42","owner_id":"42"},404)
         api(port,"calendar.source.delete",b,{"calendar_source_id":"1"},404,"not_found",
             endpoint="/calendar_source_api.php")
+        # Mail MIME part requests must check both the Widget and its referenced account.
+        mail={"widget_id":"11","mail_uid":"1","mail_folder":"INBOX","part_id":"1"}
+        api(port,"mail.message.attachments",b,mail,404,"not_found")
+        direct(port,b,"POST","/api_v1.php",404,{"action":"mail.message.attachment.download","csrf_token":b[1],**mail})
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            db.execute("UPDATE ig_dashboard_widget SET widget_reference_id=1 WHERE widget_id=12")
+        try:
+            mail["widget_id"]="12"
+            api(port,"mail.message.attachments",b,mail,404,"not_found")
+            direct(port,b,"POST","/api_v1.php",404,{"action":"mail.message.attachment.download","csrf_token":b[1],**mail})
+        finally:
+            with sqlite3.connect(root/"fixture.sqlite") as db:
+                db.execute("UPDATE ig_dashboard_widget SET widget_reference_id=2 WHERE widget_id=12")
+        # Mixed owned/foreign IDs must not partially update even the owned row.
+        api(port,"stock.state.list",b,{"stock_ids[]":["1","2"]},404,"not_found")
+        api(port,"stock.state.bulk",b,{"stock_ids[]":["1","2"],"state":"important","value":"1"},404,"not_found")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT stock_important FROM ig_content_stock ORDER BY stock_id").fetchall()==[(0,),(0,)],"mixed bulk changed rows")
+        api(port,"stock.state.bulk",b,{"stock_ids[]":["2"],"state":"important","value":"1"},200)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT stock_important FROM ig_content_stock ORDER BY stock_id").fetchall()==[(0,),(1,)],"owned bulk changed foreign row")
+        # Remote transfer crosses both connection and File Library boundaries.
+        api(port,"remote.file.import",b,{"remote_connection_id":"1","path":"/secret.txt"},404,"not_found")
+        api(port,"remote.file.export",b,{"remote_connection_id":"2","file_id":"1","path":"/secret.txt"},404,"not_found")
+        direct(port,b,"POST","/remote_file_bulk_zip.php",404,{"csrf_token":b[1],"remote_connection_id":"1","path":"/","names[]":["secret.txt"]})
+        # OPML export ignores forged owner and contains only the session owner's feed.
+        opml=api(port,"opml.export",b,{"owner_id":"42"},200)["data"]["content"]
+        check("example.invalid/99" in opml and "example.invalid/42" not in opml,"OPML leaked another owner's feed")
+        api(port,"calendar.transfer.export",b,{"scope":"single","source_id":"1"},404,"not_found")
+        exported=api(port,"calendar.transfer.export",b,{"scope":"single","source_id":"2"},200)["data"]["ics"]
+        check("CALENDAR_PRIVATE_99" in exported and "CALENDAR_PRIVATE_42" not in exported,"ICS leaked another owner's calendar")
+        ics="BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:d3-ownership\r\nDTSTART;VALUE=DATE:20261128\r\nDTEND;VALUE=DATE:20261129\r\nSUMMARY:D3 fixture\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        options={"ics":ics,"target":"existing","source_id":"1","mode":"add"}
+        api(port,"calendar.transfer.preview",b,options,404,"not_found")
+        # An A-issued preview cannot be applied by B even for a new calendar.
+        options={"ics":ics,"target":"new","name":"D3 fixture","color":"blue","mode":"add"}
+        token=api(port,"calendar.transfer.preview",a,options,200)["data"]["preview_token"]
+        api(port,"calendar.transfer.import",b,{**options,"preview_token":token},409,"calendar_import_stale")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT COUNT(*) FROM ig_calendar_event").fetchone()[0]==0,"foreign ICS token changed events")
+            check(db.execute("SELECT COUNT(*) FROM ig_calendar_source").fetchone()[0]==2,"foreign ICS token created calendar")
+        print("PASS: D3 attachment ownership, mixed bulk atomicity, remote transfer and export/import isolation")
         # Configured GPT owner cannot read the other account's row either.
         api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
         for action,field,marker in (("mail.account.list","accounts","MAIL_PRIVATE_"),("remote.connection.list","connections","REMOTE_PRIVATE_")):

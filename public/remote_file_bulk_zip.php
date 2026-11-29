@@ -47,6 +47,15 @@ foreach ($names as $name) {
 if (count(array_unique($names)) !== count($names)) {
     remote_zip_fail(422, 'Duplicate selection.');
 }
+// Reject foreign or disabled connections before allocating ZIP resources.
+try {
+    remote_service_owned_connection($userId, $connectionId);
+} catch (AppRemoteTransportException $exception) {
+    remote_zip_fail($exception->errorCode === 'not_found' ? 404 : 409, 'Remote connection not found or unavailable.');
+} catch (Throwable $exception) {
+    error_log('Remote ZIP ownership check failed: ' . $exception::class);
+    remote_zip_fail(503, 'Remote connection unavailable.');
+}
 if (!class_exists('ZipArchive')) {
     remote_zip_fail(503, 'ZIP extension is unavailable.');
 }
