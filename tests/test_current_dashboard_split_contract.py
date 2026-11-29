@@ -259,7 +259,7 @@ check(search_tag in index and category_tag in index
       and index.index(feed_fetch_tag) < index.index(search_tag) < index.index(dashboard_tag)
       < index.index(category_tag),
       'Search Feed loads after Fetch and before Dashboard and Category bridge')
-check("IGuguruDashboardSearchFeed.fetchSearchFeed($card, preserve)" in dashboard
+check("IGuguruDashboardSearchFeed.fetchSearchFeed($card, preserve, initial)" in dashboard
       and "IGuguruDashboardSearchFeed.addSearchFeed($form)" in dashboard,
       'Dashboard delegates Search Feed calls without changing existing event bindings')
 check("widget.search.fetch" in search_feed and "widget.search.create" in search_feed
