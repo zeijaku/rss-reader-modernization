@@ -422,6 +422,49 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             api(port,action,b,{"widget_id":str(idx),"owner_id":"42"},404,"not_found")
         api(port,"calendar.month.list",b,{"widget_id":str(100+list(families).index("calendar")),
             "calendar_year":"2026","calendar_month":"11","owner_id":"42"},404,"not_found")
+        # R8-2 continuation: valid-shaped widget changes and owner-bound creates.
+        base={"widget_location":"3","widget_style":"success","widget_width":"1","widget_height":"1","owner_id":"42","user_id":"42"}
+        configs={
+            "clock":{"clock_title":"D3 clock","clock_hour_format":"24","clock_show_seconds":"1","clock_show_date":"1"},
+            "calculator":{}, "blindspot":{}, "earthquake":{}, "healthprobe":{},
+            "calendar":{"calendar_title":"D3 calendar","calendar_show_completed_tasks":"0"},
+            "task":{"task_widget_title":"D3 task"}, "links":{"links_title":"D3 links"},
+            "memo":{"memo_title":"D3 memo","memo_body":"D3 body","memo_format":"text"},
+            "search":{"search_query":"fixture","search_scope":"owned","search_condition":"and","search_limit":"5"},
+            "allrss":{"recent_limit":"5","recent_category_filter":"all"},
+            "infoboard":{"info_board_feed_mode":"all","info_board_limit":"5","info_board_speed":"normal","info_board_show_summary":"0","info_board_summary_max":"100"},
+            "weather":{"weather_title":"D3 weather","weather_location":"Tokyo","weather_forecast_days":"3"},
+            "sunmoon":{"sun_moon_title":"D3 sun","sun_moon_location":"Tokyo"},
+            "airquality":{"air_quality_title":"D3 air","air_quality_location":"Tokyo"},
+            "x":{"x_title":"D3 X","x_username":"fixture","x_display_count":"5","x_show_replies":"0","x_show_reposts":"0"},
+        }
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            tables=("dashboard_widget","memo","task","link_item")
+            before={t:db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall() for t in tables}
+        for family,config in configs.items():
+            idx=1 if family=="memo" else 33 if family in ("allrss","infoboard") else 100+list(families).index(family)
+            api(port,"widget."+family+".update",b,{**base,**config,"widget_id":str(idx)},404,"not_found")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            for t,rows in before.items():
+                check(db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall()==rows,("foreign widget update changed",t))
+        for family,config in configs.items():
+            if family in ("weather","sunmoon","airquality","x"):
+                continue # Creation may require external provider configuration or lookup.
+            created=api(port,"widget."+family+".create",b,{**base,**config},201)["data"]
+            wid=created["widget_id"]
+            with sqlite3.connect(root/"fixture.sqlite") as db:
+                check(db.execute("SELECT widget_owner FROM ig_dashboard_widget WHERE widget_id=?",(wid,)).fetchone()==(99,),("forged widget owner",family))
+                if family=="memo":
+                    check(db.execute("SELECT m.memo_owner FROM ig_memo m JOIN ig_dashboard_widget w ON w.widget_reference_id=m.memo_id WHERE w.widget_id=?",(wid,)).fetchone()==(99,),"forged memo owner")
+        api(port,"feed.keyword.create",b,{"keyword_value":"D3 R8 keyword","owner_id":"42","user_id":"42"},201)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT keyword_owner FROM ig_feed_keyword WHERE keyword_value='D3 R8 keyword'").fetchall()==[(99,)],"keyword create accepted forged owner")
+            db.execute("INSERT INTO ig_user_conf (user_id,conf_style_tabname1) VALUES (42,'Private A'),(99,'Private B')")
+            conf_before=db.execute("SELECT * FROM ig_user_conf WHERE user_id=42").fetchall()
+        api(port,"tabs.update",b,{"owner_id":"42","user_id":"42",**{"conf_style_tabname"+str(i):"Tab "+str(i) for i in range(1,5)}},200)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT * FROM ig_user_conf WHERE user_id=42").fetchall()==conf_before,"tabs update crossed owners")
+            check(db.execute("SELECT conf_style_tabname1 FROM ig_user_conf WHERE user_id=99").fetchone()==("Tab 1",),"owned tabs not updated")
         # Configured GPT owner cannot read the other account's row either.
         api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
         for action,field,marker in (("mail.account.list","accounts","MAIL_PRIVATE_"),("remote.connection.list","connections","REMOTE_PRIVATE_")):
