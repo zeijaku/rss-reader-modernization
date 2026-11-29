@@ -49,6 +49,7 @@ node "$SCRIPT_DIR/test_current_dashboard_read_scheduler.js"
 # Use the supported deployment PHP for the full baseline; compatibility jobs run smoke matrix.
 if [ "$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;')" = "8.3" ]; then
     python3 "$SCRIPT_DIR/test_current_communication_baseline.py" --repetitions 30
+    python3 "$SCRIPT_DIR/test_current_communication_baseline.py" --repetitions 30 --compare-scheduler
 else
     python3 "$SCRIPT_DIR/test_current_communication_baseline.py" --repetitions 3
 fi

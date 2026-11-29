@@ -2,7 +2,7 @@
 """D1 reproducible synthetic HTTP/feed-engine baseline. No external network or production DB."""
 import argparse
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 import http.client
 import json
 import math
@@ -38,7 +38,7 @@ def request(port, fields=None):
         conn.close()
 
 
-def run_mode(root, enabled, repetitions):
+def run_mode(root, enabled, repetitions, max_per_user=0, card_counts=(1, 5, 10, 20)):
     (root / "var/log").mkdir(parents=True)
     (root / "var/cache/feed").mkdir(parents=True)
     shutil.copytree(ROOT / "app", root / "app")
@@ -67,11 +67,11 @@ def run_mode(root, enabled, repetitions):
             raise AssertionError("fixture server did not start")
         with ThreadPoolExecutor(max_workers=60) as pool:
             for users in (1, 3):
-                for cards in (1, 5, 10, 20):
+                for cards in card_counts:
                     for cache in ("cold", "warm"):
                         key = f"u{users}-c{cards}-{cache}"
                         g = groups[key] = {"requests":0,"success":0,"http_ms":[],"dashboard_ms":[],
-                                           "cache":Counter(),"log_samples":0,"api_ms":[]}
+                                           "cache":Counter(),"log_samples":0,"api_ms":[],"peak_in_flight":0}
                         pairs = [(owner, card) for owner in range(1,users+1) for card in range(1,cards+1)]
                         def fields(owner, card, run):
                             return {"key":key if cache == "warm" else f"{key}-{run}",
@@ -82,10 +82,25 @@ def run_mode(root, enabled, repetitions):
                                 assert status == 200 and body["cache"] == "miss", ("prime",status,body)
                         for run in range(repetitions):
                             started = time.perf_counter()
-                            futures = {pool.submit(request, port, fields(owner, card, run)):owner for owner,card in pairs}
                             remaining = Counter(owner for owner,_ in pairs)
-                            for f in as_completed(futures):
-                                owner = futures[f]
+                            cap = max_per_user or cards
+                            cursors = {owner: 1 for owner in range(1,users+1)}
+                            futures = {}
+                            def submit_next(owner):
+                                card = cursors[owner]
+                                if card <= cards:
+                                    cursors[owner] += 1
+                                    futures[pool.submit(request,port,fields(owner,card,run))] = owner
+                            for owner in cursors:
+                                for _ in range(min(cap,cards)):
+                                    submit_next(owner)
+                            g["peak_in_flight"] = max(g["peak_in_flight"],len(futures))
+                            # Rolling per-owner dispatch, not batches; the production JS
+                            # scheduler is separately tested in the deterministic model.
+                            while futures:
+                                done, _ = wait(futures, return_when=FIRST_COMPLETED)
+                                f = next(iter(done))
+                                owner = futures.pop(f)
                                 status, ref, body, elapsed = f.result()
                                 g["requests"] += 1
                                 g["http_ms"].append(elapsed)
@@ -99,6 +114,9 @@ def run_mode(root, enabled, repetitions):
                                 remaining[owner] -= 1
                                 if not remaining[owner]:
                                     g["dashboard_ms"].append((time.perf_counter()-started)*1000)
+                                else:
+                                    submit_next(owner)
+                                g["peak_in_flight"] = max(g["peak_in_flight"],len(futures))
             for mode, code in (("upstream","rss_http_error"),("parse","invalid_feed")):
                 status,ref,body,_ = request(port,{"key":mode,"owner":1,"card":1,"mode":mode})
                 assert status == 502 and body["error"]["code"] == code, (mode,status,body)
@@ -140,7 +158,7 @@ def run_mode(root, enabled, repetitions):
                         "http_p50_ms":pct(g["http_ms"],.5),"http_p95_ms":pct(g["http_ms"],.95),
                         "dashboard_p50_ms":pct(g["dashboard_ms"],.5),"dashboard_p95_ms":pct(g["dashboard_ms"],.95),
                         "log_samples":g["log_samples"],"log_dropped":g["requests"]-g["log_samples"] if enabled else None,
-                        "api_p95_ms":pct(g["api_ms"],.95),"cache":dict(g["cache"])}
+                        "api_p95_ms":pct(g["api_ms"],.95),"cache":dict(g["cache"]),"peak_in_flight":g["peak_in_flight"]}
         return out
     finally:
         os.killpg(proc.pid, signal.SIGTERM)
@@ -154,7 +172,19 @@ def run_mode(root, enabled, repetitions):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--repetitions",type=int,default=30,choices=range(1,31),metavar="1..30")
+    p.add_argument("--compare-scheduler",action="store_true",help="D2 healthy loopback HTTP comparison, 20-card cases")
     args=p.parse_args()
+    if args.compare_scheduler:
+        with tempfile.TemporaryDirectory(prefix="rss-d2-baseline-") as tmp:
+            for cap in (0,2,3,4,6):
+                result=run_mode(Path(tmp)/f"limit-{cap}",True,args.repetitions,cap,(20,))
+                for key,g in result.items():
+                    users=int(key[1])
+                    assert g["success"] == g["requests"]
+                    assert g["peak_in_flight"] <= users*(cap or 20)
+                    print("D2_HTTP "+json.dumps({"limit":cap or "unbounded","cell":key,**g},sort_keys=True),flush=True)
+        print("PASS: D2 loopback HTTP candidate matrix")
+        return
     with tempfile.TemporaryDirectory(prefix="rss-d1-baseline-") as tmp:
         root = Path(tmp)
         off=run_mode(root/"off",False,args.repetitions)
