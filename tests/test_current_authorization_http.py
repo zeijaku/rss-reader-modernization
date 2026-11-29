@@ -240,6 +240,51 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             check(db.execute("SELECT COUNT(*) FROM ig_calendar_event").fetchone()[0]==0,"foreign ICS token changed events")
             check(db.execute("SELECT COUNT(*) FROM ig_calendar_source").fetchone()[0]==2,"foreign ICS token created calendar")
         print("PASS: D3 attachment ownership, mixed bulk atomicity, remote transfer and export/import isolation")
+        # Additional D3: valid-shaped requests with forged owner or parent references.
+        # Snapshot all targeted tables before and after rejected mutations.
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            db.execute("INSERT INTO ig_dashboard_widget (widget_id,widget_owner,widget_type,widget_location,widget_flag,widget_width,widget_height,widget_style,widget_sort_order,widget_config) VALUES (31,42,'task',1,0,1,1,'success',10,'{}'),(32,42,'links',1,0,1,1,'success',20,'{}'),(33,42,'search',1,0,1,1,'success',30,'{}')")
+            db.execute("INSERT INTO ig_calendar_event (calendar_event_id,calendar_event_owner,calendar_event_flag,calendar_event_source_id,calendar_event_title,calendar_event_start_date,calendar_event_end_date,calendar_event_note,calendar_event_color,calendar_event_all_day,calendar_event_repeat_type) VALUES (1,42,0,1,'CALENDAR_EVENT_PRIVATE_42','2026-11-28','2026-11-28','','blue',1,'none'),(2,99,0,2,'CALENDAR_EVENT_PRIVATE_99','2026-11-28','2026-11-28','','blue',1,'none')")
+            tables=("content","content_stock","dashboard_widget","memo","task","link_item","rss_rule","stock_tag_map","calendar_event","calendar_event_exception")
+            before={t:db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall() for t in tables}
+        identity="m1i:v1:"+"a"*64
+        for action,fields,code in [
+            ("feed.reader",{"content_id":"1","item_identity":identity},"not_found"),
+            ("feed.reader.fulltext",{"content_id":"1","item_identity":identity},"not_found"),
+            ("feed.reader",{"search_widget_id":"33","common_source_key":"a"*64,"item_identity":identity},"not_found"),
+            ("feed.new.clear",{"content_id":"1"},"not_found"),
+            ("feed.health.get",{"content_id":"1"},"not_found"),
+            ("feed.health.recheck",{"content_id":"1"},"not_found"),
+            ("feed.category.set",{"content_id":"1","category_path":"Changed"},"feed_not_found"),
+            ("widget.memo.body.update",{"widget_id":"1","memo_body":"Changed","expected_sha256":"a"*64},"not_found"),
+            ("widget.memo.duplicate",{"widget_id":"1","expected_revision":"a"*64},"not_found"),
+            ("task.item.create",{"widget_id":"31","task_title":"Changed","task_priority":"normal"},"not_found"),
+            ("task.item.update",{"task_id":"1","task_title":"Changed","task_priority":"normal"},"not_found"),
+            ("task.item.toggle",{"task_id":"1","task_completed":"1"},"not_found"),
+            ("link.item.create",{"widget_id":"32","link_title":"Changed","link_url":"https://example.invalid/"},"not_found"),
+            ("link.item.update",{"link_id":"1","link_title":"Changed","link_url":"https://example.invalid/"},"not_found"),
+            ("stock.tag.attach",{"stock_id":"2","tag_id":"1"},"not_found"),
+            ("stock.tag.attach",{"stock_id":"1","tag_name":"Changed"},"not_found"),
+            ("rss.rule.toggle",{"rule_id":"1","enabled":"1"},"not_found"),
+            ("widget.search.fetch",{"widget_id":"33"},"not_found"),
+            ("mail.message.reply.context",{"widget_id":"11","mail_uid":"1","mail_folder":"INBOX"},"not_found"),
+            ("mail.widget.folders",{"widget_id":"11"},"not_found"),
+        ]:
+            api(port,action,b,{**fields,"owner_id":"42","user_id":"42"},404,code)
+        api(port,"rss.rule.create",b,{"rule_name":"Changed","match_mode":"all","rule_action":"hide","scope_content_id":"1","conditions_json":'[{"field":"title","operator":"contains","value":"fixture"}]'},422,"validation_error")
+        event={"calendar_event_title":"Changed","calendar_event_start_date":"2026-11-28","calendar_event_end_date":"2026-11-28","calendar_event_color":"blue","calendar_event_all_day":"1"}
+        api(port,"calendar.event.update",b,{**event,"event_id":"1"},404,"not_found")
+        api(port,"calendar.event.delete",b,{"event_id":"1"},404,"not_found")
+        for prefix,endpoint in (("calendar.color","/calendar_color_api.php"),("calendar.recurrence","/calendar_recurrence_api.php")):
+            api(port,prefix+".update",b,{**event,"event_id":"1"},404,"not_found",endpoint=endpoint)
+            api(port,prefix+".create",b,{**event,"calendar_source_id":"1"},422,"validation_error",endpoint=endpoint)
+            api(port,prefix+".update",b,{**event,"event_id":"2","calendar_source_id":"1"},422,"validation_error",endpoint=endpoint)
+        for action in ("calendar.occurrence.cancel","calendar.occurrence.restore","calendar.occurrence.update"):
+            api(port,action,b,{**event,"event_id":"1","original_occurrence_start_date":"2026-11-28","occurrence_revision":"a"*64},404,"not_found",endpoint="/calendar_recurrence_api.php")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            for table,rows in before.items():
+                check(db.execute("SELECT * FROM ig_"+table+" ORDER BY 1").fetchall()==rows,("rejected action modified table",table))
+        print("PASS: D3 valid-shaped foreign resource, parent and recurrence requests; rejected writes leave complete table snapshots unchanged")
         # Configured GPT owner cannot read the other account's row either.
         api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
         for action,field,marker in (("mail.account.list","accounts","MAIL_PRIVATE_"),("remote.connection.list","connections","REMOTE_PRIVATE_")):
