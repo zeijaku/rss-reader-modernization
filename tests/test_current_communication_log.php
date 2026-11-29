@@ -47,7 +47,9 @@ try {
     $lock = fopen($directory . '/writer.lock', 'c+b');
     comm_check($lock !== false && flock($lock, LOCK_EX), 'hold writer lock');
     try {
-        comm_check(!AppCommunicationLog::append($directory, $line, 1024, 7), 'contention drops telemetry, not request');
+        $started = hrtime(true);
+        comm_check(!AppCommunicationLog::append($directory, $line, 1024, 7), 'contention budget expires without blocking request');
+        comm_check(hrtime(true) - $started < 100000000, 'held lock does not cause indefinite wait');
     } finally {
         flock($lock, LOCK_UN);
         fclose($lock);

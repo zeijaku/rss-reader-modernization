@@ -7,6 +7,7 @@ $files = 0;
 $counts = ['error_log'=>0,'syslog'=>0,'trigger_error'=>0,'file_put_contents'=>0,'fwrite'=>0];
 $raw = [];
 $direct = [];
+$otherWrites = [];
 foreach (['app','public'] as $area) {
     $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/' . $area,
         FilesystemIterator::SKIP_DOTS));
@@ -37,6 +38,7 @@ foreach (['app','public'] as $area) {
             }
             $counts[$name]++;
             if (!in_array($name, ['error_log','syslog','trigger_error'], true)) {
+                $otherWrites[$relative][$name] = ($otherWrites[$relative][$name] ?? 0) + 1;
                 continue;
             }
             $depth = 1;
@@ -59,8 +61,13 @@ foreach (['app','public'] as $area) {
     }
 }
 ksort($direct);
+ksort($otherWrites);
 usort($raw, static fn(array $a,array $b): int => [$a['file'],$a['line']] <=> [$b['file'],$b['line']]);
 echo 'D1_LOG_AUDIT ' . json_encode(['first_party_php_files'=>$files,'sink_counts'=>$counts,
-    'explicit_error_sink_files'=>$direct,'direct_raw_candidates'=>$raw], JSON_THROW_ON_ERROR) . PHP_EOL;
+    'explicit_error_sink_files'=>$direct,'other_write_files'=>$otherWrites,'direct_raw_candidates'=>$raw], JSON_THROW_ON_ERROR) . PHP_EOL;
+// Reject direct raw messages/superglobals in first-party explicit diagnostic calls.
+if ($raw !== []) {
+    throw new RuntimeException('Raw exception or request superglobal in explicit log sink.');
+}
 // This inventory is lexical, not a proof that indirect variables or host logs are safe.
 echo "PASS: D1 first-party source log inventory generated\n";

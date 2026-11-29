@@ -165,6 +165,10 @@ def main():
         print("D1_BASELINE_TOTAL " + json.dumps({"repetitions":args.repetitions,"requests_per_mode":total,
               "success_per_mode":sum(g["success"] for g in on.values()),"logged":total-dropped,
               "dropped":dropped,"worker_setting":4,"fixture_delay_ms":5}))
+        # The 30-repeat baseline is an explicit measurement gate; small smoke
+        # samples are too noisy for a percentage threshold.
+        if args.repetitions == 30:
+            assert dropped / total <= 0.01, ("telemetry drop exceeds 1% in healthy fixture", dropped, total)
     print("PASS: D1 synthetic feed HTTP baseline (not production or browser performance)")
 
 

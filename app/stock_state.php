@@ -203,7 +203,7 @@ function api_stock_state_list(int $userId, array $input): array
     try {
         $stocks = stock_state_list_owned($userId, $stockIds);
     } catch (PDOException $exception) {
-        error_log('Stock state list failed: ' . $exception->getMessage());
+        error_log('Stock state list failed: ' . $exception::class);
         return api_error('stock_state_unavailable', 'Stock state migration is required.', 503);
     } catch (RuntimeException $exception) {
         return api_error('not_found', 'One or more Stock items were not found.', 404);
@@ -232,7 +232,7 @@ function api_stock_state_update(int $userId, array $input): array
     try {
         stock_state_update_owned($userId, [$stockId], $state, $value);
     } catch (PDOException $exception) {
-        error_log('Stock state update failed: ' . $exception->getMessage());
+        error_log('Stock state update failed: ' . $exception::class);
         return api_error('stock_state_unavailable', 'Stock state migration is required.', 503);
     } catch (RuntimeException $exception) {
         return api_error('not_found', 'Stock was not found.', 404);
@@ -265,7 +265,7 @@ function api_stock_state_bulk(int $userId, array $input): array
     try {
         $updated = stock_state_update_owned($userId, $stockIds, $state, $value);
     } catch (PDOException $exception) {
-        error_log('Stock state bulk update failed: ' . $exception->getMessage());
+        error_log('Stock state bulk update failed: ' . $exception::class);
         return api_error('stock_state_unavailable', 'Stock state migration is required.', 503);
     } catch (RuntimeException $exception) {
         return api_error('not_found', 'One or more Stock items were not found.', 404);

@@ -206,12 +206,15 @@ final class AppCommunicationLog
             if (!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory)) {
                 return false;
             }
-            if (is_link($directory) || !@chmod($directory, 0700)) {
+            clearstatcache(true, $directory);
+            $dirStat = @lstat($directory);
+            if ($dirStat === false || ($dirStat['mode'] & 0170000) !== 0040000
+                || (($dirStat['mode'] & 0777) !== 0700 && !@chmod($directory, 0700))) {
                 return false;
             }
             $lock = self::openRegular($directory . '/writer.lock');
-            if ($lock === null || !@flock($lock, LOCK_EX | LOCK_NB)) {
-                return false; // bounded latency: skip observation under contention
+            if ($lock === null || !self::acquireWriterLock($lock)) {
+                return false; // bounded contention budget; telemetry remains best effort
             }
             $paths = [];
             for ($i = 0; $i < 7; $i++) {
@@ -282,6 +285,30 @@ final class AppCommunicationLog
         }
     }
 
+    /** Only telemetry may wait here; never wait indefinitely on a writer. */
+    private static function acquireWriterLock($handle): bool
+    {
+        $deadline = hrtime(true) + 5000000; // 5 ms monotonic contention budget
+        for ($attempt = 0; $attempt < 21; $attempt++) {
+            $wouldBlock = 0;
+            if (@flock($handle, LOCK_EX | LOCK_NB, $wouldBlock)) {
+                return true;
+            }
+            if ($wouldBlock !== 1 || hrtime(true) >= $deadline) {
+                return false;
+            }
+            $remaining = intdiv($deadline - hrtime(true), 1000);
+            if ($remaining <= 0) {
+                return false;
+            }
+            usleep(min(200, $remaining));
+            if (hrtime(true) >= $deadline) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     private static function regular(array $stat): bool
     {
         return ($stat['mode'] & 0170000) === 0100000 && $stat['nlink'] === 1;
@@ -303,7 +330,7 @@ final class AppCommunicationLog
         $opened = fstat($handle);
         if ($after === false || $opened === false || !self::regular($after) || !self::regular($opened)
             || $after['ino'] !== $opened['ino'] || $after['dev'] !== $opened['dev']
-            || !@chmod($path, 0600)) {
+            || (($opened['mode'] & 0777) !== 0600 && !@chmod($path, 0600))) {
             fclose($handle);
             return null;
         }
