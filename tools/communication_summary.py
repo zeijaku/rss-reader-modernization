@@ -24,7 +24,7 @@ CACHE = {"unknown", "hit", "miss", "revalidated", "stale", "disabled", "bypass"}
 ERRORS = {
     "none", "other", "unclassified", "fatal", "unauthenticated", "csrf_invalid",
     "invalid_request", "unknown_action", "validation_error", "method_not_allowed",
-    "request_too_large", "not_found", "rate_limited", "internal_error",
+    "request_too_large", "not_found", "rate_limited", "internal_error", "response_encoding",
     "upstream_blocked", "rss_connection_failed", "rss_temporarily_unavailable",
     "rss_http_error", "invalid_feed", "rss_server_unavailable",
 }
