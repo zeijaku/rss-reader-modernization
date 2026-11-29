@@ -890,6 +890,9 @@ function api_mail_widget_dispatch(string $action, int $userId, array $input): ar
                 if ($location === null) {
                     return api_validation_error('widget_location must be 0, 1, 2, or 3.');
                 }
+                if (mail_account_find_owned($userId, $accountId, false, false) === null) {
+                    return api_validation_error('Mail Widget settings are invalid.');
+                }
                 return api_success(['widget_id' => mail_widget_create($userId, $accountId, $location, $style, $width, $height, $config)], 201);
             }
             $widgetId = api_positive_int($input, 'widget_id');
