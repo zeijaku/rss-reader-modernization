@@ -365,6 +365,33 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
                 check(db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall()==rows,("rejected RSS operation modified",t))
         listed=api(port,"opml.list",b,forged,200)
         check("example.invalid/99" in json.dumps(listed) and "example.invalid/42" not in json.dumps(listed),"OPML list crossed owners")
+        # D3-R7: foreign widget IDs must not mutate any widget or child row.
+        forged={"owner_id":"42","user_id":"42"}
+        families={"clock":"clock","calculator":"calculator","blindspot":"blind_spot","calendar":"calendar",
+                  "game":"game","task":"task","links":"links","search":"search","weather":"weather",
+                  "sunmoon":"sun_moon","airquality":"air_quality","earthquake":"earthquake",
+                  "healthprobe":"health_probe","x":"x"}
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            for idx,kind in enumerate(families.values(),100):
+                db.execute("INSERT INTO ig_dashboard_widget (widget_id,widget_owner,widget_type,widget_location,widget_flag,widget_width,widget_height,widget_style,widget_sort_order,widget_config) VALUES (?,42,?,3,0,1,1,'success',?,'{}')",(idx,kind,idx*10))
+            db.execute("INSERT INTO ig_dashboard_widget (widget_id,widget_owner,widget_type,widget_location,widget_flag,widget_width,widget_height,widget_style,widget_sort_order,widget_config) VALUES (150,99,'clock',3,0,1,1,'success',10,'{}')")
+            db.execute("INSERT INTO ig_notification (notification_id,notification_owner,notification_title,notification_due_at) VALUES (2,99,'NOTICE_PRIVATE_99','2020-01-01 00:00:00')")
+            tables=("dashboard_widget","memo","task","link_item")
+            widget_before={t:db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall() for t in tables}
+        for idx,family in enumerate(families,100):
+            api(port,"widget."+family+".delete",b,{**forged,"widget_id":str(idx)},404,"not_found")
+        for family in ("allrss","infoboard"):
+            api(port,"widget."+family+".delete",b,{**forged,"widget_id":"33"},404,"not_found")
+            api(port,"widget."+family+".fetch",b,{**forged,"widget_id":"33"},404,"not_found")
+        api(port,"widget.calculator.delete",b,{"widget_id":"150"},404,"not_found")
+        api(port,"widget.reorder",b,{**forged,"widget_location":"3","previous_widget_ids":"[150,100]","widget_ids":"[100,150]"},409,"widget_order_conflict")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            for t,rows in widget_before.items():
+                check(db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall()==rows,("rejected widget request changed",t))
+        api(port,"notification.readall",b,forged,200)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT notification_read_at FROM ig_notification WHERE notification_id=1").fetchone()==(None,),"notification readall crossed owners")
+            check(db.execute("SELECT notification_read_at FROM ig_notification WHERE notification_id=2").fetchone()[0] is not None,"owned notification not marked read")
         # Configured GPT owner cannot read the other account's row either.
         api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
         for action,field,marker in (("mail.account.list","accounts","MAIL_PRIVATE_"),("remote.connection.list","connections","REMOTE_PRIVATE_")):
