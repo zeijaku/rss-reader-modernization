@@ -708,8 +708,18 @@
 
     // Article menu state is owned by dashboard-article-menu.js.
     function articleMenu() { return window.IGuguruDashboardArticleMenu; }
-    function closeArticleActionsMenu(returnFocus) { return articleMenu().closeArticleActionsMenu(returnFocus); }
-    function openArticleActionsMenu($trigger, focusLast) { return articleMenu().openArticleActionsMenu($trigger, focusLast); }
+    function closeArticleActionsMenu(returnFocus) {
+        var menu = articleMenu();
+        if (menu) { return menu.closeArticleActionsMenu(returnFocus); }
+    }
+    function openArticleActionsMenu($trigger, focusLast) {
+        var menu = articleMenu();
+        if (!menu || !window.IGuguruDashboardArticleMenuPosition) {
+            showNotice('記事メニューの読み込みに失敗しました。ページを再読み込みしてください。', 'danger', 4000);
+            return;
+        }
+        return menu.openArticleActionsMenu($trigger, focusLast);
+    }
 
     function resetReaderModeModal() {
         return window.IGuguruDashboardArticleReader.resetReaderModeModal();
@@ -908,17 +918,19 @@
 
     // Keep the call sites unchanged while title tooltip state lives in its own module.
     function feedTitleIsTruncated(element) {
-        return window.IGuguruDashboardFeedTitle.feedTitleIsTruncated(element);
+        return !!window.IGuguruDashboardFeedTitle && window.IGuguruDashboardFeedTitle.feedTitleIsTruncated(element);
     }
-    function hideFeedTitleTooltip() { return window.IGuguruDashboardFeedTitle.hideFeedTitleTooltip(); }
+    function hideFeedTitleTooltip() {
+        if (window.IGuguruDashboardFeedTitle) { return window.IGuguruDashboardFeedTitle.hideFeedTitleTooltip(); }
+    }
     function scheduleFeedTitleTooltip(element) {
-        return window.IGuguruDashboardFeedTitle.scheduleFeedTitleTooltip(element);
+        if (window.IGuguruDashboardFeedTitle) { return window.IGuguruDashboardFeedTitle.scheduleFeedTitleTooltip(element); }
     }
     function refreshFeedTitleOverflow($scope) {
-        return window.IGuguruDashboardFeedTitle.refreshFeedTitleOverflow($scope);
+        if (window.IGuguruDashboardFeedTitle) { return window.IGuguruDashboardFeedTitle.refreshFeedTitleOverflow($scope); }
     }
     function scheduleFeedTitleOverflowRefresh($scope) {
-        return window.IGuguruDashboardFeedTitle.scheduleFeedTitleOverflowRefresh($scope);
+        if (window.IGuguruDashboardFeedTitle) { return window.IGuguruDashboardFeedTitle.scheduleFeedTitleOverflowRefresh($scope); }
     }
 
     // Search Feed handlers stay delegated here; implementation lives in dashboard-search-feed.js.
