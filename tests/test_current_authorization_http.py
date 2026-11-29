@@ -43,6 +43,8 @@ def seed(db):
                 cols.append(f'"{name}" {spec}')
             if cols:
                 conn.execute(f'CREATE TABLE ig_{table} ('+",".join(cols)+")")
+        # SQLite UPSERT for metadata requires the actual MySQL unique key.
+        conn.execute("CREATE UNIQUE INDEX fixture_metadata_pk ON ig_feed_metadata(metadata_content_id)")
         def add(table, **fields):
             conn.execute(f"INSERT INTO ig_{table} ("+",".join(fields)+") VALUES ("+
                          ",".join("?" for _ in fields)+")",tuple(fields.values()))
@@ -245,7 +247,7 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         with sqlite3.connect(root/"fixture.sqlite") as db:
             db.execute("INSERT INTO ig_dashboard_widget (widget_id,widget_owner,widget_type,widget_location,widget_flag,widget_width,widget_height,widget_style,widget_sort_order,widget_config) VALUES (31,42,'task',1,0,1,1,'success',10,'{}'),(32,42,'links',1,0,1,1,'success',20,'{}'),(33,42,'search',1,0,1,1,'success',30,'{}')")
             db.execute("INSERT INTO ig_calendar_event (calendar_event_id,calendar_event_owner,calendar_event_flag,calendar_event_source_id,calendar_event_title,calendar_event_start_date,calendar_event_end_date,calendar_event_note,calendar_event_color,calendar_event_all_day,calendar_event_repeat_type) VALUES (1,42,0,1,'CALENDAR_EVENT_PRIVATE_42','2026-11-28','2026-11-28','','blue',1,'none'),(2,99,0,2,'CALENDAR_EVENT_PRIVATE_99','2026-11-28','2026-11-28','','blue',1,'none')")
-            tables=("content","content_stock","dashboard_widget","memo","task","link_item","rss_rule","stock_tag_map","calendar_event","calendar_event_exception")
+            tables=("content","feed_metadata","content_stock","dashboard_widget","memo","task","link_item","rss_rule","stock_tag","stock_tag_map","calendar_event","calendar_event_exception")
             before={t:db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall() for t in tables}
         identity="m1i:v1:"+"a"*64
         for action,fields,code in [
