@@ -1166,6 +1166,9 @@
     }
 
     function initFeeds() {
+        if (typeof dashboardCore.markFeedObservationInit === 'function') {
+            dashboardCore.markFeedObservationInit($('.search-feed-card').length + $('[data-feed-content-id]').length);
+        }
         $('.search-feed-card').each(function () {
             fetchSearchFeed($(this), false, true);
         });
