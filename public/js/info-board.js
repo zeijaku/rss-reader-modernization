@@ -243,7 +243,16 @@
         }
 
         setCardState(card, 'loading', 'NEWSを取得しています');
-        var xhr = request($, 'widget.infoboard.fetch', {widget_id: widgetId}, button);
+        var core = window.IGuguruDashboardCore;
+        var xhr;
+        if (core && typeof core.scheduleDashboardRead === 'function') {
+            if (button && button.disabled) { return null; }
+            if (button) { button.disabled = true; }
+            xhr = core.scheduleDashboardRead('widget.infoboard.fetch', {widget_id:widgetId}, 30000, card, manual === true);
+            xhr.always(function () { if (button) { button.disabled = false; } });
+        } else {
+            xhr = request($, 'widget.infoboard.fetch', {widget_id: widgetId}, button);
+        }
         if (!xhr) {
             return null;
         }

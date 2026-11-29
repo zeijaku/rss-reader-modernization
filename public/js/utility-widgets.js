@@ -432,11 +432,17 @@
             return;
         }
         var $refresh = $card.find('.weather-refresh-trigger');
-        if (force && !start($refresh)) {
+        if ($card.data('weather-read-pending') === true || (force && !start($refresh))) {
             return;
         }
+        $card.data('weather-read-pending', true);
         common.setState($card, '.weather-card-body', '天気を取得しています', true);
-        apiRequest('weather.forecast', {widget_id: widgetId, force: force ? '1' : '0'}, 8000)
+        var core = window.IGuguruDashboardCore;
+        var payload = {widget_id: widgetId, force: force ? '1' : '0'};
+        var request = core && typeof core.scheduleDashboardRead === 'function'
+            ? core.scheduleDashboardRead('weather.forecast', payload, 8000, $card[0], force === true)
+            : apiRequest('weather.forecast', payload, 8000);
+        request
             .done(function (data) {
                 if (responseOk(data) && data.data && data.data.forecast) {
                     renderForecast($card, data.data.forecast);
@@ -450,7 +456,7 @@
                     showNotice(errorMessage(xhr, status), 'danger');
                 }
             })
-            .always(function () { if (force) { end($refresh); } });
+            .always(function () { $card.data('weather-read-pending', false); if (force) { end($refresh); } });
     }
 
     function initWeather() {

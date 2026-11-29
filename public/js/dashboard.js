@@ -1169,11 +1169,15 @@
         if (typeof dashboardCore.markFeedObservationInit === 'function') {
             dashboardCore.markFeedObservationInit($('.search-feed-card').length + $('[data-feed-content-id]').length);
         }
-        $('.search-feed-card').each(function () {
-            fetchSearchFeed($(this), false, true);
-        });
-        $('[data-feed-content-id]').each(function () {
-            fetch_content($(this), {initial: true});
+        // Preserve the DOM/card order rather than dispatching all expensive
+        // multi-source Search cards ahead of ordinary RSS.
+        $('.search-feed-card,[data-feed-content-id]').each(function () {
+            var $card = $(this);
+            if ($card.is('.search-feed-card')) {
+                fetchSearchFeed($card, false, true);
+            } else {
+                fetch_content($card, {initial: true});
+            }
         });
     }
 

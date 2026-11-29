@@ -372,7 +372,12 @@
         if (!/^[1-9][0-9]*$/.test(widgetId) || $card.data('x-loading') === true) { return; }
         $card.data('x-loading', true).attr('aria-busy', 'true');
         $card.find('.x-widget-refresh-trigger').prop('disabled', true);
-        apiRequest('x.timeline.fetch', {widget_id: widgetId, force: force ? '1' : '0'}, 7500)
+        var core = window.IGuguruDashboardCore;
+        var payload = {widget_id: widgetId, force: force ? '1' : '0'};
+        var request = core && typeof core.scheduleDashboardRead === 'function'
+            ? core.scheduleDashboardRead('x.timeline.fetch', payload, 7500, $card[0], force === true)
+            : apiRequest('x.timeline.fetch', payload, 7500);
+        request
             .done(function (data) {
                 if (!responseOk(data)) {
                     renderError($card, data && data.error && data.error.message ? data.error.message : 'Xを取得出来ませんでした。');

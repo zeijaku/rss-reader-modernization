@@ -84,7 +84,10 @@
 
         var observe = typeof core.beginFeedObservation === 'function'
             ? core.beginFeedObservation($card, settings.initial === true) : function () {};
-        apiRequest('feed.fetch', {'content_id': content_id}, 25000)
+        var request = typeof core.scheduleDashboardRead === 'function'
+            ? core.scheduleDashboardRead('feed.fetch', {'content_id': content_id}, 25000, $card[0], settings.initial !== true)
+            : apiRequest('feed.fetch', {'content_id': content_id}, 25000);
+        request
             .done(function (data, textStatus, xhr) {
                 if (!data || data.ok !== true || !data.data || !data.data.result_feed) {
                     observe('invalid', xhr, textStatus);
