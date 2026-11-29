@@ -224,7 +224,7 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             ("remote.file.mkdir",{"path":"/newdir"}),
             ("remote.file.move",{"from_path":"/secret.txt","to_path":"/renamed.txt"}),
             ("remote.file.delete",{"path":"/secret.txt"}),
-            ("remote.file.chmod",{"path":"/secret.txt","mode":"0644"}),
+            ("remote.file.chmod",{"path":"/secret.txt","mode":"644"}),
         ):
             api(port,action,b,{"remote_connection_id":"1","owner_id":"42",**fields},404,"not_found")
         for connection in ("imap","smtp"):
