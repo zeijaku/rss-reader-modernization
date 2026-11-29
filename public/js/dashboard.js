@@ -926,8 +926,8 @@
     function editSearchFeed($trigger) { return window.IGuguruDashboardSearchFeed.editSearchFeed($trigger); }
     function changeSearchFeed($form) { return window.IGuguruDashboardSearchFeed.changeSearchFeed($form); }
     function deleteSearchFeed($button) { return window.IGuguruDashboardSearchFeed.deleteSearchFeed($button); }
-    function fetchSearchFeed($card, preserve) {
-        return window.IGuguruDashboardSearchFeed.fetchSearchFeed($card, preserve);
+    function fetchSearchFeed($card, preserve, initial) {
+        return window.IGuguruDashboardSearchFeed.fetchSearchFeed($card, preserve, initial);
     }
 
     function bindFeatureModule(feature) {
@@ -1167,10 +1167,10 @@
 
     function initFeeds() {
         $('.search-feed-card').each(function () {
-            fetchSearchFeed($(this), false);
+            fetchSearchFeed($(this), false, true);
         });
         $('[data-feed-content-id]').each(function () {
-            fetch_content($(this));
+            fetch_content($(this), {initial: true});
         });
     }
 
