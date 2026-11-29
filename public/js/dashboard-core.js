@@ -212,6 +212,23 @@
         failure:0, cancelled:0, partial:0, timeout:0, http_502:0, http_503:0,
         http_504:0, http_429:0, invalid_response:0};
 
+    var feedObservationExpected = null;
+    var feedObservationInitTime = null;
+    var feedObservationCompleteTime = null;
+    var feedObservationInitialDurations = [];
+
+    function feedObservationNow() {
+        return window.performance && typeof window.performance.now === 'function'
+            ? window.performance.now() : Date.now();
+    }
+
+    function markFeedObservationInit(expected) {
+        if (feedObservationExpected !== null || !Number.isInteger(expected) || expected < 0) { return; }
+        feedObservationExpected = expected;
+        feedObservationInitTime = feedObservationNow();
+        if (expected === 0) { feedObservationCompleteTime = 0; }
+    }
+
     function beginFeedObservation($card, initial) {
         try {
             var card = $card && $card[0];
@@ -228,6 +245,7 @@
                 feedObservationCounts.initial_pending++;
             }
             feedObservationCounts.attempts++;
+            var startedAt = feedObservationNow();
             var ended = false;
             return function (outcome, xhr, textStatus, partial) {
                 if (ended) { return; }
@@ -247,6 +265,13 @@
                         feedObservationCounts.initial_pending--;
                         feedObservationCounts['initial_' + kind]++;
                         state.failed = kind === 'failure';
+                        if (kind !== 'cancelled' && feedObservationInitialDurations.length < 512) {
+                            feedObservationInitialDurations.push(Math.max(0, Math.round(feedObservationNow() - startedAt)));
+                        }
+                        if (feedObservationExpected !== null && feedObservationCounts.initial_pending === 0
+                            && feedObservationCounts.initial_started === feedObservationExpected) {
+                            feedObservationCompleteTime = Math.max(0, Math.round(feedObservationNow() - feedObservationInitTime));
+                        }
                     } else if (kind === 'success' && state.failed && !state.recovered) {
                         state.recovered = true;
                         feedObservationCounts.recovered++;
@@ -259,6 +284,16 @@
     function feedObservationSnapshot() {
         var result = Object.assign({}, feedObservationCounts);
         var terminal = result.initial_success + result.initial_failure;
+        result.initial_expected = feedObservationExpected;
+        result.initial_not_started = feedObservationExpected === null ? null :
+            Math.max(0, feedObservationExpected - result.initial_started);
+        result.dashboard_terminal_ms = feedObservationCompleteTime;
+        result.dashboard_initial_success = feedObservationExpected === null ? null :
+            result.initial_success === feedObservationExpected;
+        var durations = feedObservationInitialDurations.slice().sort(function (a, b) { return a - b; });
+        result.initial_latency_samples = durations.length;
+        result.initial_p50_ms = durations.length ? durations[Math.ceil(durations.length * 0.5) - 1] : null;
+        result.initial_p95_ms = durations.length ? durations[Math.ceil(durations.length * 0.95) - 1] : null;
         result.first_pass_rate = terminal ? result.initial_success / terminal : null;
         result.recovery_rate = result.initial_failure ? result.recovered / result.initial_failure : null;
         result.eventual_rate = terminal ? (result.initial_success + result.recovered) / terminal : null;
@@ -266,6 +301,7 @@
     }
 
     window.IGuguruDashboardCore = {
+        markFeedObservationInit: markFeedObservationInit,
         beginFeedObservation: beginFeedObservation,
         feedObservationSnapshot: feedObservationSnapshot,
         appCsrfToken: appCsrfToken,
