@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/crypto_keyring.php';
+
 final class AppTotpException extends RuntimeException
 {
 }
@@ -126,6 +128,25 @@ function auth_totp_crypto_key(): string
     return $key;
 }
 
+function auth_totp_crypto_read_key(string $id): string
+{
+    try {
+        return app_crypto_read_key(auth_totp_crypto_key_id(), (string) APP_TOTP_SECRET_KEY_B64,
+            'APP_TOTP_SECRET_OLD_KEYS_JSON', $id, static function (string $encoded): string {
+                if (!function_exists('sodium_crypto_aead_xchacha20poly1305_ietf_encrypt')) {
+                    throw new AppTotpException('Sodium extension is unavailable.');
+                }
+                $key = base64_decode(trim($encoded), true);
+                if (!is_string($key) || strlen($key) !== SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES) {
+                    throw new AppTotpException('Credential key is invalid.');
+                }
+                return $key;
+            });
+    } catch (RuntimeException $exception) {
+        throw new AppTotpException('Credential key is unavailable.');
+    }
+}
+
 function auth_totp_crypto_aad(int $userId): string
 {
     if ($userId <= 0) {
@@ -162,7 +183,7 @@ function auth_totp_encrypt_secret(int $userId, string $secret): string
 function auth_totp_decrypt_secret(int $userId, string $envelope): string
 {
     $parts = explode('.', $envelope);
-    if (count($parts) !== 4 || $parts[0] !== 'v1' || !hash_equals(auth_totp_crypto_key_id(), $parts[1])) {
+    if (count($parts) !== 4 || $parts[0] !== 'v1') {
         throw new AppTotpException('TOTP secret envelope is invalid.');
     }
 
@@ -174,7 +195,7 @@ function auth_totp_decrypt_secret(int $userId, string $envelope): string
         throw new AppTotpException('TOTP secret envelope is invalid.');
     }
 
-    $key = auth_totp_crypto_key();
+    $key = auth_totp_crypto_read_key($parts[1]);
     try {
         $secret = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(
             $ciphertext,
