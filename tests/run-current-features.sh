@@ -44,6 +44,12 @@ php "$SCRIPT_DIR/test_current_communication_log.php"
 python3 "$SCRIPT_DIR/test_current_communication_http.py"
 python3 "$SCRIPT_DIR/test_current_communication_summary.py"
 node "$SCRIPT_DIR/test_current_feed_observation.js"
+# Use the supported deployment PHP for the full baseline; compatibility jobs run smoke matrix.
+if [ "$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;')" = "8.3" ]; then
+    python3 "$SCRIPT_DIR/test_current_communication_baseline.py" --repetitions 30
+else
+    python3 "$SCRIPT_DIR/test_current_communication_baseline.py" --repetitions 3
+fi
 python3 "$SCRIPT_DIR/test_current_api_rate_limit_http.py"
 python3 "$SCRIPT_DIR/test_current_api_rate_limit_concurrency.py"
 python3 "$SCRIPT_DIR/test_current_public_endpoint_contract.py"
