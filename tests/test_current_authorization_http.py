@@ -336,6 +336,35 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         with sqlite3.connect(root/"fixture.sqlite") as db:
             check(db.execute("SELECT * FROM ig_calendar_ics_subscription ORDER BY 1").fetchall()==subscriptions_before,"owned ICS lifecycle affected existing subscriptions")
         print("PASS: D3 valid-shaped foreign resource, parent and recurrence requests; rejected writes leave complete table snapshots unchanged")
+        # D3-R6: same-name metadata and child resources remain owner-scoped.
+        forged={"owner_id":"42","user_id":"42"}
+        for content_id in ("1","2"):
+            api(port,"feed.category.set",a if content_id=="1" else b,{"content_id":content_id,"category_path":"D3 shared"},200)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            db.execute("INSERT INTO ig_feed_keyword (keyword_id,keyword_owner,keyword_flag,keyword_value) VALUES (1,42,0,'D3 shared')")
+            db.execute("INSERT INTO ig_rss_rule_condition (condition_rule_id,condition_order,condition_field,condition_operator,condition_value) VALUES (1,0,'title','contains','D3_PRIVATE_RULE')")
+            tables=("content_stock","stock_tag","stock_tag_map","rss_rule","rss_rule_condition","feed_keyword")
+            rss_before={t:db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall() for t in tables}
+        api(port,"feed.category.rename",b,{**forged,"category_path":"D3 shared","new_category_path":"D3 renamed"},200)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT category_path FROM ig_feed_metadata WHERE metadata_content_id IN (1,2) ORDER BY metadata_content_id").fetchall()==[("D3 shared",),("D3 renamed",)],"category rename crossed owners")
+        api(port,"feed.category.delete",b,{**forged,"category_path":"D3 shared"},200)
+        api(port,"feed.category.delete",b,{**forged,"category_path":"D3 renamed"},200)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT category_path FROM ig_feed_metadata WHERE metadata_content_id IN (1,2) ORDER BY metadata_content_id").fetchall()==[("D3 shared",),("",)],"category delete crossed owners")
+        api(port,"feed.keyword.delete",b,{**forged,"keyword_id":"1"},404,"not_found")
+        api(port,"stock.state.update",b,{**forged,"stock_id":"1","state":"archived","value":"1"},404,"not_found")
+        api(port,"stock.tag.rename",b,{**forged,"tag_id":"1","tag_name":"Changed"},404,"not_found")
+        api(port,"stock.tag.detach",b,{**forged,"stock_id":"1","tag_id":"1"},404,"not_found")
+        rule={"rule_id":"1","rule_name":"Changed","match_mode":"all","rule_action":"hide","scope_content_id":"2","conditions_json":'[{"field":"title","operator":"contains","value":"changed"}]'}
+        api(port,"rss.rule.update",b,{**forged,**rule},404,"not_found")
+        listed=api(port,"rss.rule.list",b,forged,200)
+        check("D3_PRIVATE_RULE" not in json.dumps(listed) and "RULE_PRIVATE_42" not in json.dumps(listed),"foreign RSS rule leaked")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            for t,rows in rss_before.items():
+                check(db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall()==rows,("rejected RSS operation modified",t))
+        listed=api(port,"opml.list",b,forged,200)
+        check("example.invalid/99" in json.dumps(listed) and "example.invalid/42" not in json.dumps(listed),"OPML list crossed owners")
         # Configured GPT owner cannot read the other account's row either.
         api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
         for action,field,marker in (("mail.account.list","accounts","MAIL_PRIVATE_"),("remote.connection.list","connections","REMOTE_PRIVATE_")):
