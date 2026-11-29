@@ -315,8 +315,11 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         source_list=api(port,"calendar.source.list",b,forged,200,endpoint=source_api)
         source_json=json.dumps(source_list)
         check("CALENDAR_PRIVATE_99" in source_json and "CALENDAR_PRIVATE_42" not in source_json,"calendar source list owner isolation")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            sources_before=db.execute("SELECT * FROM ig_calendar_source ORDER BY 1").fetchall()
         api(port,"calendar.source.update",b,{**forged,"calendar_source_id":"1","calendar_source_name":"Changed","calendar_source_color":"blue"},404,"not_found",endpoint=source_api)
         with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT * FROM ig_calendar_source ORDER BY 1").fetchall()==sources_before,"foreign calendar source update changed data")
             db.execute("INSERT INTO ig_calendar_ics_subscription (ics_id,ics_owner,ics_name,ics_color,ics_url,ics_status,ics_last_checked_at) VALUES (1,42,'ICS_PRIVATE_42','blue','https://example.invalid/private42?token=SECRET42','pending',NULL),(2,99,'ICS_PRIVATE_99','blue','https://example.invalid/private99?token=SECRET99','pending',?)",(time.strftime("%Y-%m-%d %H:%M:%S"),))
             subscriptions_before=db.execute("SELECT * FROM ig_calendar_ics_subscription ORDER BY 1").fetchall()
             sources_before=db.execute("SELECT * FROM ig_calendar_source ORDER BY 1").fetchall()
@@ -370,7 +373,7 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         families={"clock":"clock","calculator":"calculator","blindspot":"blind_spot","calendar":"calendar",
                   "game":"game","task":"task","links":"links","search":"search","weather":"weather",
                   "sunmoon":"sun_moon","airquality":"air_quality","earthquake":"earthquake",
-                  "healthprobe":"health_probe","x":"x"}
+                  "healthprobe":"health_probe","x":"x_timeline"}
         with sqlite3.connect(root/"fixture.sqlite") as db:
             for idx,kind in enumerate(families.values(),100):
                 db.execute("INSERT INTO ig_dashboard_widget (widget_id,widget_owner,widget_type,widget_location,widget_flag,widget_width,widget_height,widget_style,widget_sort_order,widget_config) VALUES (?,42,?,3,0,1,1,'success',?,'{}')",(idx,kind,idx*10))
@@ -456,6 +459,16 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
                 check(db.execute("SELECT widget_owner FROM ig_dashboard_widget WHERE widget_id=?",(wid,)).fetchone()==(99,),("forged widget owner",family))
                 if family=="memo":
                     check(db.execute("SELECT m.memo_owner FROM ig_memo m JOIN ig_dashboard_widget w ON w.widget_reference_id=m.memo_id WHERE w.widget_id=?",(wid,)).fetchone()==(99,),"forged memo owner")
+        # Exercise foreign IDs with actual matching subtypes, not just generic search rows.
+        for family in ("allrss","infoboard"):
+            wid=api(port,"widget."+family+".create",a,{**base,**configs[family]},201)["data"]["widget_id"]
+            with sqlite3.connect(root/"fixture.sqlite") as db:
+                row_before=db.execute("SELECT * FROM ig_dashboard_widget WHERE widget_id=?",(wid,)).fetchone()
+                check(row_before is not None,"missing foreign subtype fixture")
+            for operation in ("update","delete","fetch"):
+                api(port,"widget."+family+"."+operation,b,{**base,**configs[family],"widget_id":str(wid)},404,"not_found")
+            with sqlite3.connect(root/"fixture.sqlite") as db:
+                check(db.execute("SELECT * FROM ig_dashboard_widget WHERE widget_id=?",(wid,)).fetchone()==row_before,("foreign subtype modified",family))
         api(port,"feed.keyword.create",b,{"keyword_value":"D3 R8 keyword","owner_id":"42","user_id":"42"},201)
         with sqlite3.connect(root/"fixture.sqlite") as db:
             check(db.execute("SELECT keyword_owner FROM ig_feed_keyword WHERE keyword_value='D3 R8 keyword'").fetchall()==[(99,)],"keyword create accepted forged owner")
