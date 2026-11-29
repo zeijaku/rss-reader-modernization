@@ -54,11 +54,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 header('Location: ./file-library?error=' . rawurlencode($exception->errorCode), true, 303);
                 exit;
             } catch (PDOException $exception) {
-                error_log('File Library upload failed: ' . $exception->getMessage());
+                error_log('File Library upload failed: ' . $exception::class);
                 header('Location: ./file-library?error=migration_required', true, 303);
                 exit;
             } catch (Throwable $exception) {
-                error_log('File Library upload failed: ' . $exception->getMessage());
+                error_log('File Library upload failed: ' . $exception::class);
                 header('Location: ./file-library?error=internal_error', true, 303);
                 exit;
             }
@@ -79,11 +79,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     header('Location: ./file-library?' . $query, true, 303);
                     exit;
                 } catch (PDOException $exception) {
-                    error_log('File Library delete failed: ' . $exception->getMessage());
+                    error_log('File Library delete failed: ' . $exception::class);
                     header('Location: ./file-library?error=migration_required', true, 303);
                     exit;
                 } catch (Throwable $exception) {
-                    error_log('File Library delete failed: ' . $exception->getMessage());
+                    error_log('File Library delete failed: ' . $exception::class);
                     header('Location: ./file-library?error=internal_error', true, 303);
                     exit;
                 }
@@ -135,7 +135,7 @@ try {
     $files = user_file_library_list($currentUserId, $page);
 } catch (Throwable $exception) {
     $libraryAvailable = false;
-    error_log('File Library list failed: ' . $exception->getMessage());
+    error_log('File Library list failed: ' . $exception::class);
     if ($notice === null) {
         $notice = 'File Library用DB Migrationの適用状況を確認してください。';
         $noticeType = 'danger';

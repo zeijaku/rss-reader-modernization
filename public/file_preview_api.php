@@ -105,6 +105,6 @@ try {
     $detail = user_file_preview_detail($row, $path);
     file_preview_success(['file' => $detail]);
 } catch (Throwable $exception) {
-    error_log('File Library preview endpoint failed: ' . $exception->getMessage());
+    error_log('File Library preview endpoint failed: ' . $exception::class);
     file_preview_error('internal_error', 'File preview failed.', 500);
 }

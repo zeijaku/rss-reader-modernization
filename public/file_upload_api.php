@@ -99,9 +99,9 @@ try {
 } catch (UserFileUploadException $exception) {
     file_upload_error($exception->errorCode, $exception->getMessage(), $exception->httpStatus);
 } catch (PDOException $exception) {
-    error_log('File upload metadata insert failed: ' . $exception->getMessage());
+    error_log('File upload metadata insert failed: ' . $exception::class);
     file_upload_error('file_library_unavailable', 'File Library migration is required.', 503);
 } catch (Throwable $exception) {
-    error_log('File upload failed: ' . $exception->getMessage());
+    error_log('File upload failed: ' . $exception::class);
     file_upload_error('internal_error', 'File upload failed.', 500);
 }

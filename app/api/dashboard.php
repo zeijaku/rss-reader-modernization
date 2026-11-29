@@ -43,7 +43,7 @@ function api_widget_list(int $userId, array $input): array
     try {
         return api_success(['widgets' => dashboard_widget_public_list($userId, $location)]);
     } catch (PDOException $exception) {
-        error_log('Dashboard Widget list failed: ' . $exception->getMessage());
+        error_log('Dashboard Widget list failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Dashboard Widget migration is required.', 503);
     }
 }
@@ -66,10 +66,10 @@ function api_widget_reorder(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Dashboard Widget reorder failed: ' . $exception->getMessage());
+        error_log('Dashboard Widget reorder failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Dashboard Widget order could not be saved.', 503);
     } catch (RuntimeException $exception) {
-        error_log('Dashboard Widget reorder changed during update: ' . $exception->getMessage());
+        error_log('Dashboard Widget reorder changed during update: ' . $exception::class);
         return api_error('widget_order_conflict', 'Widget order changed. Reload the page and try again.', 409);
     }
 
@@ -114,7 +114,7 @@ function api_widget_clock_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Clock Widget create failed: ' . $exception->getMessage());
+        error_log('Clock Widget create failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Clock Widget could not be created.', 503);
     }
 
@@ -153,7 +153,7 @@ function api_widget_clock_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Clock Widget update failed: ' . $exception->getMessage());
+        error_log('Clock Widget update failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Clock Widget could not be updated.', 503);
     }
 
@@ -173,7 +173,7 @@ function api_widget_clock_delete(int $userId, array $input): array
             return api_error('not_found', 'Clock Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Clock Widget delete failed: ' . $exception->getMessage());
+        error_log('Clock Widget delete failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Clock Widget could not be deleted.', 503);
     }
 
@@ -196,7 +196,7 @@ function api_widget_calculator_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Calculator Widget create failed: ' . $exception->getMessage());
+        error_log('Calculator Widget create failed: ' . $exception::class);
         return api_error('calculator_unavailable', 'Calculator Widget could not be created.', 503);
     }
     return api_success(['widget_id' => $widgetId], 201);
@@ -220,7 +220,7 @@ function api_widget_calculator_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Calculator Widget update failed: ' . $exception->getMessage());
+        error_log('Calculator Widget update failed: ' . $exception::class);
         return api_error('calculator_unavailable', 'Calculator Widget could not be updated.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -239,7 +239,7 @@ function api_widget_calculator_delete(int $userId, array $input): array
             return api_error('not_found', 'Calculator Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Calculator Widget delete failed: ' . $exception->getMessage());
+        error_log('Calculator Widget delete failed: ' . $exception::class);
         return api_error('calculator_unavailable', 'Calculator Widget could not be deleted.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -261,7 +261,7 @@ function api_widget_blind_spot_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Blind Spot Widget create failed: ' . $exception->getMessage());
+        error_log('Blind Spot Widget create failed: ' . $exception::class);
         return api_error('blind_spot_unavailable', 'Blind Spot Widget could not be created.', 503);
     }
     return api_success(['widget_id' => $widgetId], 201);
@@ -285,7 +285,7 @@ function api_widget_blind_spot_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Blind Spot Widget update failed: ' . $exception->getMessage());
+        error_log('Blind Spot Widget update failed: ' . $exception::class);
         return api_error('blind_spot_unavailable', 'Blind Spot Widget could not be updated.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -304,7 +304,7 @@ function api_widget_blind_spot_delete(int $userId, array $input): array
             return api_error('not_found', 'Blind Spot Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Blind Spot Widget delete failed: ' . $exception->getMessage());
+        error_log('Blind Spot Widget delete failed: ' . $exception::class);
         return api_error('blind_spot_unavailable', 'Blind Spot Widget could not be deleted.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -321,7 +321,7 @@ function api_blind_spot_fetch(int $userId, array $input): array
     try {
         $result = blind_spot_execute($userId, $widgetId);
     } catch (PDOException $exception) {
-        error_log('Blind Spot Widget read failed: ' . $exception->getMessage());
+        error_log('Blind Spot Widget read failed: ' . $exception::class);
         return api_error('blind_spot_unavailable', 'Blind Spot Widget could not be read.', 503);
     }
     if (($result['ok'] ?? false) !== true) {
@@ -362,7 +362,7 @@ function api_widget_memo_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Memo Widget create failed: ' . $exception->getMessage());
+        error_log('Memo Widget create failed: ' . $exception::class);
         return api_error('memo_unavailable', 'Memo migration is required.', 503);
     }
 
@@ -411,7 +411,7 @@ function api_widget_memo_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Memo Widget update failed: ' . $exception->getMessage());
+        error_log('Memo Widget update failed: ' . $exception::class);
         return api_error('memo_unavailable', 'Memo could not be updated.', 503);
     }
 
@@ -446,7 +446,7 @@ function api_widget_memo_body_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Memo inline body update failed: ' . $exception->getMessage());
+        error_log('Memo inline body update failed: ' . $exception::class);
         return api_error('memo_unavailable', 'Memo body could not be updated.', 503);
     }
 }
@@ -483,7 +483,7 @@ function api_widget_memo_delete(int $userId, array $input): array
             return api_error('not_found', 'Memo Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Memo Widget delete failed: ' . $exception->getMessage());
+        error_log('Memo Widget delete failed: ' . $exception::class);
         return api_error('memo_unavailable', 'Memo could not be deleted.', 503);
     }
 
@@ -518,7 +518,7 @@ function api_widget_task_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Task Widget create failed: ' . $exception->getMessage());
+        error_log('Task Widget create failed: ' . $exception::class);
         return api_error('task_unavailable', 'Task migration is required.', 503);
     }
     return api_success(['widget_id' => $widgetId], 201);
@@ -545,7 +545,7 @@ function api_widget_task_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Task Widget update failed: ' . $exception->getMessage());
+        error_log('Task Widget update failed: ' . $exception::class);
         return api_error('task_unavailable', 'Task Widget could not be updated.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -563,7 +563,7 @@ function api_widget_task_delete(int $userId, array $input): array
             return api_error('not_found', 'Task Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Task Widget delete failed: ' . $exception->getMessage());
+        error_log('Task Widget delete failed: ' . $exception::class);
         return api_error('task_unavailable', 'Task Widget could not be deleted.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -584,7 +584,7 @@ function api_task_item_create(int $userId, array $input): array
     } catch (InvalidArgumentException|LengthException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Task item create failed: ' . $exception->getMessage());
+        error_log('Task item create failed: ' . $exception::class);
         return api_error('task_unavailable', 'Task could not be created.', 503);
     } catch (RuntimeException $exception) {
         return api_error('not_found', $exception->getMessage(), 404);
@@ -609,7 +609,7 @@ function api_task_item_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Task item update failed: ' . $exception->getMessage());
+        error_log('Task item update failed: ' . $exception::class);
         return api_error('task_unavailable', 'Task could not be updated.', 503);
     }
     return api_success(['task_id' => $taskId]);
@@ -628,7 +628,7 @@ function api_task_item_toggle(int $userId, array $input): array
             return api_error('not_found', 'Task was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Task item toggle failed: ' . $exception->getMessage());
+        error_log('Task item toggle failed: ' . $exception::class);
         return api_error('task_unavailable', 'Task status could not be updated.', 503);
     }
     return api_success(['task_id' => $taskId, 'completed' => $completed]);
@@ -646,7 +646,7 @@ function api_task_item_delete(int $userId, array $input): array
             return api_error('not_found', 'Task was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Task item delete failed: ' . $exception->getMessage());
+        error_log('Task item delete failed: ' . $exception::class);
         return api_error('task_unavailable', 'Task could not be deleted.', 503);
     }
     return api_success(['task_id' => $taskId]);
@@ -668,7 +668,7 @@ function api_widget_game_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Game Widget create failed: ' . $exception->getMessage());
+        error_log('Game Widget create failed: ' . $exception::class);
         return api_error('game_widget_unavailable', 'Game Widget could not be created.', 503);
     }
     return api_success(['widget_id' => $widgetId], 201);
@@ -692,7 +692,7 @@ function api_widget_game_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Game Widget update failed: ' . $exception->getMessage());
+        error_log('Game Widget update failed: ' . $exception::class);
         return api_error('game_widget_unavailable', 'Game Widget could not be updated.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -710,7 +710,7 @@ function api_widget_game_delete(int $userId, array $input): array
             return api_error('not_found', 'Game Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Game Widget delete failed: ' . $exception->getMessage());
+        error_log('Game Widget delete failed: ' . $exception::class);
         return api_error('game_widget_unavailable', 'Game Widget could not be deleted.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -732,7 +732,7 @@ function api_widget_links_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Links Widget create failed: ' . $exception->getMessage());
+        error_log('Links Widget create failed: ' . $exception::class);
         return api_error('links_unavailable', 'Links migration is required.', 503);
     }
     return api_success(['widget_id' => $widgetId], 201);
@@ -756,7 +756,7 @@ function api_widget_links_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Links Widget update failed: ' . $exception->getMessage());
+        error_log('Links Widget update failed: ' . $exception::class);
         return api_error('links_unavailable', 'Links Widget could not be updated.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -774,7 +774,7 @@ function api_widget_links_delete(int $userId, array $input): array
             return api_error('not_found', 'Links Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Links Widget delete failed: ' . $exception->getMessage());
+        error_log('Links Widget delete failed: ' . $exception::class);
         return api_error('links_unavailable', 'Links Widget could not be deleted.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -794,7 +794,7 @@ function api_link_item_create(int $userId, array $input): array
     } catch (InvalidArgumentException|LengthException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Link item create failed: ' . $exception->getMessage());
+        error_log('Link item create failed: ' . $exception::class);
         return api_error('links_unavailable', 'Link could not be created.', 503);
     } catch (RuntimeException $exception) {
         return api_error('not_found', $exception->getMessage(), 404);
@@ -818,7 +818,7 @@ function api_link_item_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Link item update failed: ' . $exception->getMessage());
+        error_log('Link item update failed: ' . $exception::class);
         return api_error('links_unavailable', 'Link could not be updated.', 503);
     }
     return api_success(['link_id' => $linkId]);
@@ -836,7 +836,7 @@ function api_link_item_delete(int $userId, array $input): array
             return api_error('not_found', 'Link was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Link item delete failed: ' . $exception->getMessage());
+        error_log('Link item delete failed: ' . $exception::class);
         return api_error('links_unavailable', 'Link could not be deleted.', 503);
     }
     return api_success(['link_id' => $linkId]);
@@ -854,13 +854,13 @@ function api_notification_list(int $userId, array $input): array
         // Calendar reminder materialization is supplemental. A Calendar range
         // limit, stale exception row, or Calendar-side migration problem must
         // not make already-persisted Notification Center items unreadable.
-        error_log('Calendar reminder sync skipped: ' . $exception->getMessage());
+        error_log('Calendar reminder sync skipped: ' . $exception::class);
     }
 
     try {
         return api_success(notification_list($userId, min(100, $limit)));
     } catch (PDOException $exception) {
-        error_log('Notification list failed: ' . $exception->getMessage());
+        error_log('Notification list failed: ' . $exception::class);
         return api_error('notification_unavailable', 'Notification Center migration is required.', 503);
     }
 }
@@ -874,7 +874,7 @@ function api_notification_read(int $userId, array $input): array
         if (!notification_mark_read($userId, $id)) return api_error('not_found', 'Notification was not found.', 404);
         return api_success(['notification_id' => $id]);
     } catch (PDOException $exception) {
-        error_log('Notification read failed: ' . $exception->getMessage());
+        error_log('Notification read failed: ' . $exception::class);
         return api_error('notification_unavailable', 'Notification Center is unavailable.', 503);
     }
 }
@@ -885,7 +885,7 @@ function api_notification_read_all(int $userId, array $input): array
     try {
         return api_success(['updated' => notification_mark_all_read($userId)]);
     } catch (PDOException $exception) {
-        error_log('Notification read-all failed: ' . $exception->getMessage());
+        error_log('Notification read-all failed: ' . $exception::class);
         return api_error('notification_unavailable', 'Notification Center is unavailable.', 503);
     }
 }
@@ -899,7 +899,7 @@ function api_notification_hide(int $userId, array $input): array
         if (!notification_hide($userId, $id)) return api_error('not_found', 'Notification was not found.', 404);
         return api_success(['notification_id' => $id]);
     } catch (PDOException $exception) {
-        error_log('Notification hide failed: ' . $exception->getMessage());
+        error_log('Notification hide failed: ' . $exception::class);
         return api_error('notification_unavailable', 'Notification Center is unavailable.', 503);
     }
 }

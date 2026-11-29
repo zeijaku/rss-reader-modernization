@@ -80,6 +80,6 @@ try {
     readfile($path);
     exit;
 } catch (Throwable $exception) {
-    error_log('File Library content endpoint failed: ' . $exception->getMessage());
+    error_log('File Library content endpoint failed: ' . $exception::class);
     file_content_error(500, 'File operation failed.');
 }

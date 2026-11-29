@@ -199,9 +199,9 @@ try {
 } catch (LengthException|InvalidArgumentException $exception) {
     calendar_source_error('validation_error', $exception->getMessage(), 422);
 } catch (RuntimeException $exception) {
-    error_log('Calendar source API failed: ' . $exception->getMessage());
+    error_log('Calendar source API failed: ' . $exception::class);
     calendar_source_error('calendar_source_unavailable', 'Calendar source migration is required.', 503);
 } catch (Throwable $exception) {
-    error_log('Calendar source API failed: ' . $exception->getMessage());
+    error_log('Calendar source API failed: ' . $exception::class);
     calendar_source_error('internal_error', 'Calendar source operation failed.', 500);
 }

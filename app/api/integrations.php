@@ -23,7 +23,7 @@ function api_widget_calendar_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Calendar Widget create failed: ' . $exception->getMessage());
+        error_log('Calendar Widget create failed: ' . $exception::class);
         return api_error('calendar_unavailable', 'Calendar migration is required.', 503);
     }
     return api_success(['widget_id' => $widgetId], 201);
@@ -47,7 +47,7 @@ function api_widget_calendar_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Calendar Widget update failed: ' . $exception->getMessage());
+        error_log('Calendar Widget update failed: ' . $exception::class);
         return api_error('calendar_unavailable', 'Calendar Widget could not be updated.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -65,7 +65,7 @@ function api_widget_calendar_delete(int $userId, array $input): array
             return api_error('not_found', 'Calendar Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Calendar Widget delete failed: ' . $exception->getMessage());
+        error_log('Calendar Widget delete failed: ' . $exception::class);
         return api_error('calendar_unavailable', 'Calendar Widget could not be deleted.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -95,7 +95,7 @@ function api_widget_x_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('X Widget create failed: ' . $exception->getMessage());
+        error_log('X Widget create failed: ' . $exception::class);
         return api_error('x_widget_unavailable', 'X Widgetを追加出来ませんでした。', 503);
     }
     return api_success(['widget_id' => $widgetId], 201);
@@ -119,7 +119,7 @@ function api_widget_x_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('X Widget update failed: ' . $exception->getMessage());
+        error_log('X Widget update failed: ' . $exception::class);
         return api_error('x_widget_unavailable', 'X Widgetを更新出来ませんでした。', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -137,7 +137,7 @@ function api_widget_x_delete(int $userId, array $input): array
             return api_error('not_found', 'X Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('X Widget delete failed: ' . $exception->getMessage());
+        error_log('X Widget delete failed: ' . $exception::class);
         return api_error('x_widget_unavailable', 'X Widgetを削除出来ませんでした。', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -182,7 +182,7 @@ function api_x_timeline_fetch(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('X timeline widget load failed: ' . $exception->getMessage());
+        error_log('X timeline widget load failed: ' . $exception::class);
         return api_error('x_widget_unavailable', 'X Widgetを確認出来ませんでした。', 503);
     }
 }
@@ -205,7 +205,7 @@ function api_calendar_month_list(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Calendar month load failed: ' . $exception->getMessage());
+        error_log('Calendar month load failed: ' . $exception::class);
         return api_error('calendar_unavailable', 'Calendar data could not be loaded.', 503);
     }
 }
@@ -223,7 +223,7 @@ function api_calendar_holiday_refresh(int $userId, array $input): array
             'count' => max(0, (int) ($result['count'] ?? 0)),
         ]);
     } catch (Throwable $exception) {
-        error_log('Holiday refresh failed: ' . $exception->getMessage());
+        error_log('Holiday refresh failed: ' . $exception::class);
         return api_success(['refreshed' => false, 'count' => 0]);
     }
 }
@@ -242,7 +242,7 @@ function api_calendar_event_create(int $userId, array $input): array
     } catch (InvalidArgumentException|LengthException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Calendar event create failed: ' . $exception->getMessage());
+        error_log('Calendar event create failed: ' . $exception::class);
         return api_error('calendar_unavailable', 'Calendar event could not be created.', 503);
     }
     return api_success(['event_id' => $eventId], 201);
@@ -267,7 +267,7 @@ function api_calendar_event_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Calendar event update failed: ' . $exception->getMessage());
+        error_log('Calendar event update failed: ' . $exception::class);
         return api_error('calendar_unavailable', 'Calendar event could not be updated.', 503);
     }
     return api_success(['event_id' => $eventId]);
@@ -285,7 +285,7 @@ function api_calendar_event_delete(int $userId, array $input): array
             return api_error('not_found', 'Calendar event was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Calendar event delete failed: ' . $exception->getMessage());
+        error_log('Calendar event delete failed: ' . $exception::class);
         return api_error('calendar_unavailable', 'Calendar event could not be deleted.', 503);
     }
     return api_success(['event_id' => $eventId]);
@@ -310,7 +310,7 @@ function api_widget_weather_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Weather Widget create failed: ' . $exception->getMessage());
+        error_log('Weather Widget create failed: ' . $exception::class);
         return api_error('weather_unavailable', 'Weather Widget could not be created.', 503);
     }
     return api_success(['widget_id' => $widgetId, 'location_name' => $config['location_name']], 201);
@@ -354,7 +354,7 @@ function api_widget_weather_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Weather Widget update failed: ' . $exception->getMessage());
+        error_log('Weather Widget update failed: ' . $exception::class);
         return api_error('weather_unavailable', 'Weather Widget could not be updated.', 503);
     }
     return api_success(['widget_id' => $widgetId, 'location_name' => $config['location_name']]);
@@ -372,7 +372,7 @@ function api_widget_weather_delete(int $userId, array $input): array
             return api_error('not_found', 'Weather Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Weather Widget delete failed: ' . $exception->getMessage());
+        error_log('Weather Widget delete failed: ' . $exception::class);
         return api_error('weather_unavailable', 'Weather Widget could not be deleted.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -393,7 +393,7 @@ function api_weather_forecast(int $userId, array $input): array
         }
         return api_success(['forecast' => weather_forecast($config, $force)]);
     } catch (RuntimeException $exception) {
-        error_log('Weather forecast failed: ' . $exception->getMessage());
+        error_log('Weather forecast failed: ' . $exception::class);
         return api_error('weather_fetch_failed', '天気情報を取得出来ませんでした。', 503);
     }
 }
@@ -417,7 +417,7 @@ function api_widget_sun_moon_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Sun / Moon Widget create failed: ' . $exception->getMessage());
+        error_log('Sun / Moon Widget create failed: ' . $exception::class);
         return api_error('sun_moon_unavailable', 'Sun / Moon Widget could not be created.', 503);
     }
     return api_success(['widget_id' => $widgetId, 'location_name' => $config['location_name']], 201);
@@ -457,7 +457,7 @@ function api_widget_sun_moon_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Sun / Moon Widget update failed: ' . $exception->getMessage());
+        error_log('Sun / Moon Widget update failed: ' . $exception::class);
         return api_error('sun_moon_unavailable', 'Sun / Moon Widget could not be updated.', 503);
     }
     return api_success(['widget_id' => $widgetId, 'location_name' => $config['location_name']]);
@@ -475,7 +475,7 @@ function api_widget_sun_moon_delete(int $userId, array $input): array
             return api_error('not_found', 'Sun / Moon Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Sun / Moon Widget delete failed: ' . $exception->getMessage());
+        error_log('Sun / Moon Widget delete failed: ' . $exception::class);
         return api_error('sun_moon_unavailable', 'Sun / Moon Widget could not be deleted.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -500,7 +500,7 @@ function api_sun_moon_current(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Sun / Moon Widget read failed: ' . $exception->getMessage());
+        error_log('Sun / Moon Widget read failed: ' . $exception::class);
         return api_error('sun_moon_unavailable', 'Sun / Moon Widget could not be read.', 503);
     }
 }
@@ -524,7 +524,7 @@ function api_widget_air_quality_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Air Quality Widget create failed: ' . $exception->getMessage());
+        error_log('Air Quality Widget create failed: ' . $exception::class);
         return api_error('air_quality_unavailable', 'Air Quality Widget could not be created.', 503);
     }
     return api_success(['widget_id' => $widgetId, 'location_name' => $config['location_name']], 201);
@@ -564,7 +564,7 @@ function api_widget_air_quality_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Air Quality Widget update failed: ' . $exception->getMessage());
+        error_log('Air Quality Widget update failed: ' . $exception::class);
         return api_error('air_quality_unavailable', 'Air Quality Widget could not be updated.', 503);
     }
     return api_success(['widget_id' => $widgetId, 'location_name' => $config['location_name']]);
@@ -582,7 +582,7 @@ function api_widget_air_quality_delete(int $userId, array $input): array
             return api_error('not_found', 'Air Quality Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Air Quality Widget delete failed: ' . $exception->getMessage());
+        error_log('Air Quality Widget delete failed: ' . $exception::class);
         return api_error('air_quality_unavailable', 'Air Quality Widget could not be deleted.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -608,10 +608,10 @@ function api_air_quality_current(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Air Quality Widget read failed: ' . $exception->getMessage());
+        error_log('Air Quality Widget read failed: ' . $exception::class);
         return api_error('air_quality_unavailable', 'Air Quality Widget could not be read.', 503);
     } catch (RuntimeException $exception) {
-        error_log('Air Quality fetch failed: ' . $exception->getMessage());
+        error_log('Air Quality fetch failed: ' . $exception::class);
         return api_error('air_quality_fetch_failed', '大気情報を取得出来ませんでした。', 503);
     }
 }
@@ -631,7 +631,7 @@ function api_widget_earthquake_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Earthquake Widget create failed: ' . $exception->getMessage());
+        error_log('Earthquake Widget create failed: ' . $exception::class);
         return api_error('earthquake_unavailable', 'Earthquake Widget could not be created.', 503);
     }
     return api_success(['widget_id' => $widgetId], 201);
@@ -654,7 +654,7 @@ function api_widget_earthquake_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Earthquake Widget update failed: ' . $exception->getMessage());
+        error_log('Earthquake Widget update failed: ' . $exception::class);
         return api_error('earthquake_unavailable', 'Earthquake Widget could not be updated.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -672,7 +672,7 @@ function api_widget_earthquake_delete(int $userId, array $input): array
             return api_error('not_found', 'Earthquake Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Earthquake Widget delete failed: ' . $exception->getMessage());
+        error_log('Earthquake Widget delete failed: ' . $exception::class);
         return api_error('earthquake_unavailable', 'Earthquake Widget could not be deleted.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -696,10 +696,10 @@ function api_earthquake_latest(int $userId, array $input): array
             'earthquake' => earthquake_latest($force),
         ]);
     } catch (PDOException $exception) {
-        error_log('Earthquake Widget read failed: ' . $exception->getMessage());
+        error_log('Earthquake Widget read failed: ' . $exception::class);
         return api_error('earthquake_unavailable', 'Earthquake Widget could not be read.', 503);
     } catch (RuntimeException $exception) {
-        error_log('Earthquake information fetch failed: ' . $exception->getMessage());
+        error_log('Earthquake information fetch failed: ' . $exception::class);
         return api_error('earthquake_fetch_failed', '地震情報を取得出来ませんでした。', 503);
     }
 }
@@ -720,7 +720,7 @@ function api_widget_health_probe_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Connection Monitor create failed: ' . $exception->getMessage());
+        error_log('Connection Monitor create failed: ' . $exception::class);
         return api_error('health_probe_unavailable', 'Connection Monitor could not be created.', 503);
     }
 
@@ -745,7 +745,7 @@ function api_widget_health_probe_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Connection Monitor update failed: ' . $exception->getMessage());
+        error_log('Connection Monitor update failed: ' . $exception::class);
         return api_error('health_probe_unavailable', 'Connection Monitor could not be updated.', 503);
     }
 
@@ -765,7 +765,7 @@ function api_widget_health_probe_delete(int $userId, array $input): array
             return api_error('not_found', 'Connection Monitor was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Connection Monitor delete failed: ' . $exception->getMessage());
+        error_log('Connection Monitor delete failed: ' . $exception::class);
         return api_error('health_probe_unavailable', 'Connection Monitor could not be deleted.', 503);
     }
 

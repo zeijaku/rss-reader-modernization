@@ -196,9 +196,9 @@ try {
 } catch (LengthException|InvalidArgumentException $exception) {
     calendar_color_error('validation_error', $exception->getMessage(), 422);
 } catch (PDOException $exception) {
-    error_log('Calendar color API failed: ' . $exception->getMessage());
+    error_log('Calendar color API failed: ' . $exception::class);
     calendar_color_error('calendar_color_unavailable', 'Calendar migration is required.', 503);
 } catch (Throwable $exception) {
-    error_log('Calendar color API failed: ' . $exception->getMessage());
+    error_log('Calendar color API failed: ' . $exception::class);
     calendar_color_error('internal_error', 'Calendar operation failed.', 500);
 }

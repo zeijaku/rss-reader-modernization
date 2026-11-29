@@ -58,7 +58,7 @@ function api_rss_rule_list(int $userId): array
     try {
         return api_success(['rules' => rss_rule_list_owned($userId)]);
     } catch (PDOException $exception) {
-        error_log('RSS Rules list failed: ' . $exception->getMessage());
+        error_log('RSS Rules list failed: ' . $exception::class);
         return api_error('rss_rules_unavailable', 'RSS Rules migration is required.', 503);
     }
 }
@@ -75,7 +75,7 @@ function api_rss_rule_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('RSS Rule create failed: ' . $exception->getMessage());
+        error_log('RSS Rule create failed: ' . $exception::class);
         return api_error('rss_rules_unavailable', 'RSS Rule could not be saved.', 503);
     }
 }
@@ -97,7 +97,7 @@ function api_rss_rule_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('RSS Rule update failed: ' . $exception->getMessage());
+        error_log('RSS Rule update failed: ' . $exception::class);
         return api_error('rss_rules_unavailable', 'RSS Rule could not be updated.', 503);
     }
 }
@@ -120,7 +120,7 @@ function api_rss_rule_toggle(int $userId, array $input): array
         }
         return api_success(['rule' => $rule]);
     } catch (PDOException $exception) {
-        error_log('RSS Rule toggle failed: ' . $exception->getMessage());
+        error_log('RSS Rule toggle failed: ' . $exception::class);
         return api_error('rss_rules_unavailable', 'RSS Rule could not be updated.', 503);
     }
 }
@@ -138,7 +138,7 @@ function api_rss_rule_delete(int $userId, array $input): array
         }
         return api_success(['rule_id' => $ruleId]);
     } catch (PDOException $exception) {
-        error_log('RSS Rule delete failed: ' . $exception->getMessage());
+        error_log('RSS Rule delete failed: ' . $exception::class);
         return api_error('rss_rules_unavailable', 'RSS Rule could not be deleted.', 503);
     }
 }
