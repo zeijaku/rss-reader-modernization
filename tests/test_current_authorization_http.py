@@ -465,6 +465,40 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         with sqlite3.connect(root/"fixture.sqlite") as db:
             check(db.execute("SELECT * FROM ig_user_conf WHERE user_id=42").fetchall()==conf_before,"tabs update crossed owners")
             check(db.execute("SELECT conf_style_tabname1 FROM ig_user_conf WHERE user_id=99").fetchone()==("Tab 1",),"owned tabs not updated")
+        # R8-2: mail parent ownership and account/connection update denial.
+        forged={"owner_id":"42","user_id":"42"}
+        mailcfg={"widget_location":"3","widget_width":"1","widget_height":"1","widget_style":"success",
+                 "mail_title":"D3 mail","mail_item_limit":"5","mail_folder":"INBOX","mail_account_id":"1"}
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            tables=("dashboard_widget","mail_account","remote_connection")
+            before={t:db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall() for t in tables}
+        api(port,"mail.widget.create",b,{**forged,**mailcfg},422,"validation_error")
+        api(port,"mail.widget.update",b,{**forged,**mailcfg,"widget_id":"12"},404,"not_found")
+        api(port,"mail.widget.update",b,{**forged,**mailcfg,"widget_id":"11","mail_account_id":"2"},404,"not_found")
+        for action in ("mail.widget.fetch","mail.widget.folder.update","mail.widget.message"):
+            api(port,action,b,{**forged,"widget_id":"11","mail_folder":"INBOX","mail_uid":"1"},404,"not_found")
+        listed=api(port,"mail.widget.list",b,{**forged,"widget_location":"0"},200)
+        check("MAIL_PRIVATE_99" in json.dumps(listed) and "MAIL_PRIVATE_42" not in json.dumps(listed),"mail widget list crossed owners")
+        api(port,"mail.account.update",b,{**forged,"mail_account_id":"1","display_name":"Changed",
+            "host":"imap.example.com","port":"993","encryption":"ssl","username":"fixture","enabled":"1"},404,"not_found")
+        api(port,"remote.connection.update",b,{**forged,"remote_connection_id":"1","name":"Changed",
+            "protocol":"sftp","host":"example.invalid","port":"22","username":"fixture","auth_type":"password"},404,"not_found")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            for t,rows in before.items():
+                check(db.execute("SELECT * FROM ig_"+t+" ORDER BY 1").fetchall()==rows,("foreign mail/remote operation changed",t))
+        # Core create operations bind owner from the authenticated session.
+        created=api(port,"content.create",b,{**forged,"content_value":"https://example.invalid/r8-new","content_style":"success","content_location":"3","feed_item_limit":"auto"},201)["data"]["content_id"]
+        stock=api(port,"stock.create",b,{**forged,"stock_data":"https://example.invalid/r8-stock","stock_title":"D3 stock"},201)["data"]["stock_id"]
+        event=api(port,"calendar.event.create",b,{**forged,"calendar_event_title":"D3 event",
+            "calendar_event_start_date":"2026-11-29","calendar_event_end_date":"2026-11-29"},201)["data"]["event_id"]
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            for table,key,owner,idx in (("content","content_id","content_owner",created),("content_stock","stock_id","stock_owner",stock),("calendar_event","calendar_event_id","calendar_event_owner",event)):
+                check(db.execute(f"SELECT {owner} FROM ig_{table} WHERE {key}=?",(idx,)).fetchone()==(99,),("forged create owner",table))
+            db.execute("INSERT INTO ig_feed_health (health_content_id) VALUES (1),(2)")
+        health=api(port,"feed.health.list",b,forged,200)["data"]["health"]
+        check([row["content_id"] for row in health]==[2],"feed health list crossed owners")
+        widgets=api(port,"widget.list",b,{**forged,"widget_location":"0"},200)["data"]["widgets"]
+        check(any(w["widget_id"]==2 for w in widgets) and all(w["widget_id"]!=1 for w in widgets),"widget list crossed owners")
         # Configured GPT owner cannot read the other account's row either.
         api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
         for action,field,marker in (("mail.account.list","accounts","MAIL_PRIVATE_"),("remote.connection.list","connections","REMOTE_PRIVATE_")):
