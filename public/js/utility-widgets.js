@@ -872,14 +872,20 @@
             return;
         }
         var $button = $card.find('.earthquake-refresh-trigger');
-        if (force && $button.data('request-pending') === true) {
+        if ($card.data('information-read-pending') === true || (force && $button.data('request-pending') === true)) {
             return;
         }
         if (force) {
             $button.data('request-pending', true).prop('disabled', true).find('i').addClass('fa-spin');
         }
+        $card.data('information-read-pending', true);
         common.setState($card, '.earthquake-card-body', '地震情報を取得しています', true);
-        apiRequest('earthquake.latest', {widget_id: widgetId, force: force ? '1' : '0'}, 9000)
+        var core = window.IGuguruDashboardCore;
+        var payload = {widget_id: widgetId, force: force ? '1' : '0'};
+        var request = core && typeof core.scheduleDashboardRead === 'function'
+            ? core.scheduleDashboardRead('earthquake.latest', payload, 9000, $card[0], force === true)
+            : apiRequest('earthquake.latest', payload, 9000);
+        request
             .done(function (data) {
                 var result = responseOk(data);
                 if (result && result.earthquake) {
@@ -895,6 +901,7 @@
                 }
             })
             .always(function () {
+                $card.data('information-read-pending', false);
                 if (force) {
                     $button.data('request-pending', false).prop('disabled', false).find('i').removeClass('fa-spin');
                 }
@@ -1238,10 +1245,16 @@
         var widgetId = String($card.attr('data-dashboard-widget-id') || '');
         if (!/^\d+$/.test(widgetId)) { return; }
         var $button = $card.find('.sun-moon-refresh-trigger');
-        if ($button.data('request-pending') === true) { return; }
+        if ($card.data('information-read-pending') === true || $button.data('request-pending') === true) { return; }
         if (manual) { $button.data('request-pending', true).prop('disabled', true).find('i').addClass('fa-spin'); }
+        $card.data('information-read-pending', true);
         common.setState($card, '.sun-moon-card-body', 'Sun / Moon情報を計算しています', true);
-        apiRequest('sunmoon.current', {widget_id: widgetId}, 5000)
+        var core = window.IGuguruDashboardCore;
+        var payload = {widget_id: widgetId};
+        var request = core && typeof core.scheduleDashboardRead === 'function'
+            ? core.scheduleDashboardRead('sunmoon.current', payload, 5000, $card[0], manual === true)
+            : apiRequest('sunmoon.current', payload, 5000);
+        request
             .done(function (data) {
                 var result = responseData(data);
                 if (result && result.sun_moon) { renderSunMoon($card, result.sun_moon); }
@@ -1252,6 +1265,7 @@
                 if (manual) { showNotice(errorMessage(xhr, status), 'danger'); }
             })
             .always(function () {
+                $card.data('information-read-pending', false);
                 if (manual) { $button.data('request-pending', false).prop('disabled', false).find('i').removeClass('fa-spin'); }
             });
     }
@@ -1566,10 +1580,16 @@
         var widgetId = String($card.attr('data-dashboard-widget-id') || '');
         if (!/^\d+$/.test(widgetId)) { return; }
         var $button = $card.find('.air-quality-refresh-trigger');
-        if ($button.data('request-pending') === true) { return; }
+        if ($card.data('information-read-pending') === true || $button.data('request-pending') === true) { return; }
         if (manual) { $button.data('request-pending', true).prop('disabled', true).find('i').addClass('fa-spin'); }
+        $card.data('information-read-pending', true);
         common.setState($card, '.air-quality-card-body', '大気情報を取得しています', true);
-        apiRequest('airquality.current', {widget_id: widgetId, force: manual ? '1' : '0'}, 7000)
+        var core = window.IGuguruDashboardCore;
+        var payload = {widget_id: widgetId, force: manual ? '1' : '0'};
+        var request = core && typeof core.scheduleDashboardRead === 'function'
+            ? core.scheduleDashboardRead('airquality.current', payload, 7000, $card[0], manual === true)
+            : apiRequest('airquality.current', payload, 7000);
+        request
             .done(function (data) {
                 var result = responseData(data);
                 if (result && result.air_quality) { renderAirQuality($card, result.air_quality); }
@@ -1580,6 +1600,7 @@
                 if (manual) { showNotice(errorMessage(xhr, status), 'danger'); }
             })
             .always(function () {
+                $card.data('information-read-pending', false);
                 if (manual) { $button.data('request-pending', false).prop('disabled', false).find('i').removeClass('fa-spin'); }
             });
     }

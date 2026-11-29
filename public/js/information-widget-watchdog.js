@@ -38,7 +38,8 @@
     function recover($card, config) {
         var $body;
         var $button;
-        if (!$card || $card.length === 0 || $card.attr('aria-busy') !== 'true') {
+        if (!$card || $card.length === 0 || $card.attr('aria-busy') !== 'true'
+            || ['queued','retry-waiting'].indexOf($card.attr('data-dashboard-read-state')) !== -1) {
             return;
         }
 
@@ -67,7 +68,8 @@
 
     function arm($card, config) {
         clearTimer($card);
-        if (!$card || $card.length === 0 || $card.attr('aria-busy') !== 'true') {
+        if (!$card || $card.length === 0 || $card.attr('aria-busy') !== 'true'
+            || ['queued','retry-waiting'].indexOf($card.attr('data-dashboard-read-state')) !== -1) {
             return;
         }
         $card.data(timerKey, window.setTimeout(function () {
@@ -122,7 +124,7 @@
         observer = new window.MutationObserver(function (mutations) {
             mutations.forEach(function (mutation) {
                 var config;
-                if (mutation.type === 'attributes' && mutation.attributeName === 'aria-busy') {
+                if (mutation.type === 'attributes' && ['aria-busy','data-dashboard-read-state'].indexOf(mutation.attributeName) !== -1) {
                     config = matchConfig(mutation.target);
                     if (config) {
                         arm($(mutation.target), config);
@@ -143,7 +145,7 @@
         });
         observer.observe(target, {
             attributes: true,
-            attributeFilter: ['aria-busy'],
+            attributeFilter: ['aria-busy','data-dashboard-read-state'],
             childList: true,
             subtree: true
         });

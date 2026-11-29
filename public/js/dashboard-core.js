@@ -129,10 +129,12 @@
     // Explicit allowlist: expensive card reads only. Mutations keep the original
     // jqXHR transport, timeout, CSRF and independent execution lane.
     var scheduledReads = ['feed.fetch', 'widget.search.fetch', 'widget.allrss.fetch',
-        'widget.infoboard.fetch', 'weather.forecast', 'x.timeline.fetch'];
+        'widget.infoboard.fetch', 'weather.forecast', 'x.timeline.fetch',
+        'earthquake.latest', 'sunmoon.current', 'airquality.current'];
     var readScheduler = null;
 
     function createReadScheduler(limit) {
+        limit = Number.isInteger(limit) && limit >= 1 && limit <= 6 ? limit : 3;
         var pending = [], running = new Set(), waiting = new Set(), byCard = new WeakMap();
         var active = 0, peak = 0, manualBurst = 0, stopped = false, paused = false, pumpTimer = null;
         var totals = {queued:0, dispatched:0, completed:0, cancelled:0, retried:0, deduplicated:0,
@@ -149,6 +151,12 @@
             if (stopped || paused || pumpTimer !== null) { return; }
             pumpTimer = window.setTimeout(function () { pumpTimer = null; pump(); }, 0);
         }
+        function cardState(job, state) {
+            if (job.card && byCard.get(job.card) === job && typeof job.card.setAttribute === 'function') {
+                if (state) { job.card.setAttribute('data-dashboard-read-state', state); }
+                else { job.card.removeAttribute('data-dashboard-read-state'); }
+            }
+        }
         function release(job) {
             if (running.delete(job)) { active--; }
             waiting.delete(job);
@@ -160,6 +168,7 @@
             remove(pending, job);
             if (job.retryTimer !== null) { window.clearTimeout(job.retryTimer); job.retryTimer = null; }
             release(job);
+            cardState(job, null);
             if (job.card && byCard.get(job.card) === job) { byCard.delete(job.card); }
             totals.completed++;
             if (!success && args[1] === 'abort') { totals.cancelled++; }
@@ -178,8 +187,8 @@
         function cancel(job) {
             if (job.done) { return; }
             var xhr = job.xhr;
-            finish(job, false, [{status:0}, 'abort', 'abort']);
-            if (xhr && typeof xhr.abort === 'function') { xhr.abort(); }
+            try { finish(job, false, [{status:0}, 'abort', 'abort']); }
+            finally { if (xhr && typeof xhr.abort === 'function') { xhr.abort(); } }
         }
         function header(xhr, name) {
             try { return xhr && typeof xhr.getResponseHeader === 'function' ? xhr.getResponseHeader(name) : null; }
@@ -192,10 +201,16 @@
             var code = xhr && xhr.responseJSON && xhr.responseJSON.error && xhr.responseJSON.error.code;
             var ref = header(xhr, 'X-Request-ID');
             var after = header(xhr, 'Retry-After');
-            if (job.attempts !== 1 || textStatus === 'abort' || !xhr || xhr.status !== 429 ||
-                code !== 'rate_limited' || typeof ref !== 'string' || !/^[a-f0-9]{24}$/.test(ref) ||
-                typeof after !== 'string' || !/^[0-9]{1,2}$/.test(after)) { return null; }
-            var delay = Math.max(500, Number(after)*1000) + Math.floor(Math.random()*250);
+            if (job.attempts !== 1 || textStatus === 'abort' || !xhr) { return null; }
+            var preHandler = xhr.status === 429 && code === 'rate_limited' &&
+                typeof ref === 'string' && /^[a-f0-9]{24}$/.test(ref) &&
+                typeof after === 'string' && /^[0-9]{1,2}$/.test(after);
+            // The single verified side-effect-free computation may also repeat
+            // an unclassified gateway failure; no upstream fetch or user write.
+            var pureGateway = job.action === 'sunmoon.current' && [502,503,504].indexOf(xhr.status) !== -1 &&
+                !xhr.responseJSON && !ref && (after === null || after === undefined || /^[0-9]{1,2}$/.test(after));
+            if (!preHandler && !pureGateway) { return null; }
+            var delay = Math.max(500, Number(after || 0)*1000) + Math.floor(Math.random()*250);
             return delay <= 2000 && job.deadline-clock() > delay+250 ? delay : null;
         }
         function dispatch(job) {
@@ -213,15 +228,20 @@
             running.add(job);
             peak = Math.max(peak, active);
             totals.dispatched++;
+            cardState(job, 'running');
             try {
                 // Rebuild CSRF at dispatch using the existing dynamic core bridge.
                 var xhr = job.send(budget);
                 job.xhr = xhr;
                 xhr.done(function () {
-                    if (!job.done) { finish(job, true, Array.prototype.slice.call(arguments)); }
+                    if (!job.done) {
+                        if (job.card && job.card.isConnected === false) { cancel(job); }
+                        else { finish(job, true, Array.prototype.slice.call(arguments)); }
+                    }
                 });
                 xhr.fail(function (failedXhr, textStatus, errorThrown) {
                     if (job.done) { return; }
+                    if (job.card && job.card.isConnected === false) { cancel(job); return; }
                     if (job.attempts === 1) {
                         job.firstStatus = failedXhr && Number.isInteger(failedXhr.status) ? failedXhr.status : 0;
                         var ref = header(failedXhr, 'X-Request-ID');
@@ -232,12 +252,14 @@
                     release(job);
                     totals.retried++;
                     waiting.add(job);
+                    cardState(job, 'retry-waiting');
                     job.retryTimer = window.setTimeout(function () {
                         job.retryTimer = null;
                         waiting.delete(job);
                         if (job.done) { return; }
                         job.enqueuedAt = clock();
                         pending.push(job);
+                        cardState(job, 'queued');
                         schedulePump();
                     }, delay);
                     schedulePump();
@@ -273,6 +295,7 @@
             job.promise = deferred.promise({abort:function () { cancel(job); return job.promise; }});
             if (stopped) { cancel(job); return job.promise; }
             if (card) { byCard.set(card, job); }
+            cardState(job, 'queued');
             pending.push(job);
             totals.queued++;
             schedulePump();

@@ -29,7 +29,7 @@ OUTCOMES = {"success", "failure", "unclassified", "http_success", "http_failure"
 CACHE = {"unknown", "hit", "miss", "revalidated", "stale", "disabled", "bypass", "mixed"}
 FEED_METRICS = ("feed_samples", "feed_failed", "feed_cache_hit", "feed_cache_stale", "feed_cache_miss",
                 "feed_parse_failed", "feed_ms_total", "transport_count", "transport_ms_total",
-                "transport_429", "transport_5xx")
+                "transport_429", "transport_5xx", "cache_lock_count", "cache_lock_ms_total", "cache_lock_unavailable")
 ERRORS = {
     "none", "other", "unclassified", "fatal", "unauthenticated", "csrf_invalid",
     "invalid_request", "unknown_action", "validation_error", "method_not_allowed",
@@ -55,7 +55,7 @@ def summarize(directory):
     groups = defaultdict(lambda: {"outcomes": Counter(), "cache": Counter(),
                                   "errors": Counter(), "status": Counter(),
                                   "upstream_status": Counter(), "times": [], "feed_metrics": Counter(),
-                                  "feed_max": [], "transport_max": []})
+                                  "feed_max": [], "transport_max": [], "cache_lock_max": []})
     malformed = 0
     skipped_files = 0
     files = 0
@@ -113,7 +113,7 @@ def summarize(directory):
                     value = event.get(metric)
                     if type(value) is int and 0 <= value <= 86400000:
                         group["feed_metrics"][metric] += value
-                for field, target in (("feed_ms_max", "feed_max"), ("transport_ms_max", "transport_max")):
+                for field, target in (("feed_ms_max", "feed_max"), ("transport_ms_max", "transport_max"), ("cache_lock_ms_max", "cache_lock_max")):
                     value = event.get(field)
                     if type(value) is int and 0 <= value <= 86400000:
                         group[target].append(value)
@@ -123,6 +123,7 @@ def summarize(directory):
         outcomes = group["outcomes"]
         feed_max = sorted(group.pop("feed_max"))
         transport_max = sorted(group.pop("transport_max"))
+        cache_lock_max = sorted(group.pop("cache_lock_max"))
         classified = outcomes["success"] + outcomes["failure"]
         results[action] = {
             "samples": len(times),
@@ -133,6 +134,7 @@ def summarize(directory):
             "p95_ms": percentile(times, 0.95),
             "feed_request_max_p95_ms": percentile(feed_max, 0.95),
             "transport_request_max_p95_ms": percentile(transport_max, 0.95),
+            "cache_lock_request_max_p95_ms": percentile(cache_lock_max, 0.95),
             **{key: dict(value) for key, value in group.items()},
         }
     return {"files_read": files, "files_skipped": skipped_files, "malformed": malformed,

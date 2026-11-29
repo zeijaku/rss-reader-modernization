@@ -174,6 +174,16 @@ final class AppCommunicationLog
         self::addMetric('transport_5xx', $status >= 500 && $status <= 599 ? 1 : 0);
     }
 
+    public static function cacheLock(int $elapsedMs, bool $acquired): void
+    {
+        if (self::$request === null) { return; }
+        self::addMetric('cache_lock_count', 1);
+        self::addMetric('cache_lock_ms_total', $elapsedMs);
+        self::addMetric('cache_lock_unavailable', $acquired ? 0 : 1);
+        self::$request['cache_lock_ms_max'] = max(self::$request['cache_lock_ms_max'] ?? 0,
+            min(86400000, max(0, $elapsedMs)));
+    }
+
     public static function reference(string $reference): void
     {
         if (self::$request !== null && preg_match('/\A[a-f0-9]{12}\z/D', $reference) === 1) {

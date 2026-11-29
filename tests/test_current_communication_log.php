@@ -93,6 +93,8 @@ AppCommunicationLog::feed(['ok'=>true,'cache_status'=>'hit'], 3);
 AppCommunicationLog::feed(['ok'=>false,'cache_status'=>'miss','error_type'=>'parse','fetch'=>['status'=>200]], 9);
 AppCommunicationLog::transport(7, 200);
 AppCommunicationLog::transport(12, 503);
+AppCommunicationLog::cacheLock(5, true);
+AppCommunicationLog::cacheLock(8, false);
 http_response_code(200);
 AppCommunicationLog::response(200,['ok'=>true]);
 AppCommunicationLog::finish();
@@ -124,7 +126,9 @@ CODE;
         && $multi['feed_cache_miss'] === 1 && $multi['feed_parse_failed'] === 1
         && $multi['feed_ms_total'] === 12 && $multi['feed_ms_max'] === 9
         && $multi['transport_count'] === 2 && $multi['transport_ms_total'] === 19
-        && $multi['transport_ms_max'] === 12 && $multi['transport_5xx'] === 1,
+        && $multi['transport_ms_max'] === 12 && $multi['transport_5xx'] === 1
+        && $multi['cache_lock_count'] === 2 && $multi['cache_lock_ms_total'] === 13
+        && $multi['cache_lock_ms_max'] === 8 && $multi['cache_lock_unavailable'] === 1,
         'multi-source metrics aggregate without exposing feed identifiers');
     comm_check(AppCommunicationLog::httpRoute('/private/path/calendar_color_api.php') === 'http.calendar_color', 'fixed direct route label');
     comm_check(AppCommunicationLog::httpRoute('/PRIVATE_CANARY.php') === null, 'unknown route omitted');

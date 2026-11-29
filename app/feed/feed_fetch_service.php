@@ -92,7 +92,15 @@ final class FeedFetchService
             return $backoff;
         }
 
+        $lockStarted = hrtime(true);
         $lock = $this->cache->acquireLock($source, $this->lockTimeoutMs);
+        if (class_exists('AppCommunicationLog', false) && AppCommunicationLog::active()) {
+            try {
+                AppCommunicationLog::cacheLock((int) round((hrtime(true) - $lockStarted) / 1000000), $lock !== null);
+            } catch (Throwable) {
+                // Keep the cache/transport policy unchanged if observation fails.
+            }
+        }
         if ($lock === null) {
             $cached = $this->loadFreshCache($source);
             if ($cached !== null) {
