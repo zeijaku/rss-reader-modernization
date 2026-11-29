@@ -94,7 +94,6 @@ class Wrapper {
     }
     get(index) { return this.elements[index]; }
     get length() { return this.elements.length; }
-    is(selector) { return selector.startsWith('.') && this.elements.some(element => element.classes.has(selector.slice(1))); }
     each(fn) {
         this.elements.forEach((element, index) => fn.call(element, index, element));
         return this;
@@ -267,8 +266,7 @@ function $(arg) {
     if (arg === documentObject) return new Wrapper([documentObject]);
     if (arg === windowObject) return new Wrapper([dummy]);
     if (typeof arg === 'string' && arg.startsWith('<')) return new Wrapper([parseCreatedElement(arg)]);
-    if (arg === '[data-feed-content-id]' || arg === '.search-feed-card,[data-feed-content-id]') return new Wrapper(cards);
-    if (arg === '.search-feed-card') return new Wrapper([]);
+    if (arg === '[data-feed-content-id]') return new Wrapper(cards);
     if (arg === 'body') return new Wrapper([body]);
     if (arg === 'meta[name="csrf-token"]') return new Wrapper([meta]);
     return new Wrapper([dummy]);
