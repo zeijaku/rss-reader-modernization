@@ -99,6 +99,9 @@ $csrf = isset($_POST['csrf_token']) && is_string($_POST['csrf_token']) ? $_POST[
 if (!app_csrf_is_valid($csrf)) {
     remote_upload_emit(403, ['ok' => false, 'error' => ['code' => 'csrf_invalid', 'message' => 'CSRF validation failed.']]);
 }
+if (!app_capability_allowed($userId, 'remote')) {
+    remote_upload_emit(403, ['ok' => false, 'error' => ['code' => 'feature_forbidden', 'message' => 'This feature is not enabled for this account.']]);
+}
 $contentLength = remote_upload_content_length();
 if ($contentLength !== null && $contentLength > APP_REMOTE_UPLOAD_MAX_REQUEST_BYTES) {
     remote_upload_emit(413, ['ok' => false, 'error' => ['code' => 'request_too_large', 'message' => 'Upload request is too large.']]);

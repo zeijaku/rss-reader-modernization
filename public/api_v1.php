@@ -159,6 +159,13 @@ if ($contentLength !== null && $contentLength > $maxRequestBytes) {
 }
 
 try {
+    $capability = app_api_capability($action);
+    if (!app_capability_allowed($userId, $capability)) {
+        api_emit($capability === 'openai'
+            ? api_error('not_found', 'GPT Widgetを利用できません。', 404)
+            : api_error('feature_forbidden', 'This feature is not enabled for this account.', 403));
+    }
+
     // Count only authenticated, CSRF-valid, size-checked requests. The shared
     // per-user buckets cannot be evaded by opening additional browser sessions.
     $rateLimit = api_rate_limit_consume($userId, $action);

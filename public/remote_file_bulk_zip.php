@@ -29,6 +29,9 @@ $csrf = isset($_POST['csrf_token']) && is_string($_POST['csrf_token']) ? $_POST[
 if (!app_csrf_is_valid($csrf)) {
     remote_zip_fail(403, 'CSRF validation failed.');
 }
+if (!app_capability_allowed($userId, 'remote')) {
+    remote_zip_fail(403, 'This feature is not enabled for this account.');
+}
 $connectionId = app_validate_positive_int($_POST['remote_connection_id'] ?? null);
 $directory = remote_path_normalize_relative($_POST['path'] ?? null);
 $names = $_POST['names'] ?? null;

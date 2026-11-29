@@ -152,6 +152,10 @@ if ($userId === null) {
     ]);
 }
 
+if (!app_capability_allowed($userId, 'remote')) {
+    remote_editor_emit(403, ['ok' => false, 'error' => ['code' => 'feature_forbidden', 'message' => 'This feature is not enabled for this account.']]);
+}
+
 if ($method === 'GET') {
     $connectionId = app_validate_positive_int($_GET['remote_connection_id'] ?? null);
     $path = remote_path_normalize_relative($_GET['path'] ?? null);

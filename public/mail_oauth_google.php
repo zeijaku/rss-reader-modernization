@@ -46,6 +46,11 @@ if ($userId === null) {
     app_session_mail_google_oauth_clear();
     mail_oauth_callback_error_redirect('mail_oauth_session_invalid', null, AppMailGoogleOAuthException::class);
 }
+if (!app_capability_allowed($userId, 'mail')) {
+    app_session_mail_google_oauth_clear();
+    app_render_error_page(403);
+    exit;
+}
 if ($providerError !== '') {
     app_session_mail_google_oauth_clear();
     $providerException = new AppMailGoogleOAuthException(

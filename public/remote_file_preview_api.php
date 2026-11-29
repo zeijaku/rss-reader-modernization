@@ -31,6 +31,9 @@ $userId = app_session_user_id();
 if ($userId === null) {
     remote_preview_emit(401, ['ok' => false, 'error' => ['code' => 'unauthenticated', 'message' => 'Authentication is required.']]);
 }
+if (!app_capability_allowed($userId, 'remote')) {
+    remote_preview_emit(403, ['ok' => false, 'error' => ['code' => 'feature_forbidden', 'message' => 'This feature is not enabled for this account.']]);
+}
 $connectionId = app_validate_positive_int($_GET['remote_connection_id'] ?? null);
 $path = remote_path_normalize_relative($_GET['path'] ?? null);
 $mode = app_validate_enum($_GET['mode'] ?? '', ['text', 'csv']);

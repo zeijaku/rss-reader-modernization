@@ -33,11 +33,21 @@ $userId = app_session_user_id();
 if ($userId === null) {
     remote_content_error(401, 'Authentication is required.');
 }
+if (!app_capability_allowed($userId, 'remote')) {
+    remote_content_error(403, 'This feature is not enabled for this account.');
+}
 $connectionId = app_validate_positive_int($_GET['remote_connection_id'] ?? null);
 $path = remote_path_normalize_relative($_GET['path'] ?? null);
 $mode = app_validate_enum($_GET['mode'] ?? 'download', ['download', 'view', 'preview']);
 if ($connectionId === null || $path === null || $path === '/' || $mode === null) {
     remote_content_error(404, 'File not found.');
+}
+// Reject unowned/disabled connections before binary headers are emitted.
+try {
+    remote_service_owned_connection($userId, $connectionId);
+} catch (Throwable $exception) {
+    $response = remote_api_failure('file.download', $userId, $exception);
+    remote_content_error($response['status'], 'File not found or unavailable.');
 }
 $name = remote_service_file_name($path);
 app_session_release();
