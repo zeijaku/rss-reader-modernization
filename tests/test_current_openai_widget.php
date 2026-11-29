@@ -124,6 +124,41 @@ openai_test_check(openai_usage_cost('gpt-6.2-sol', '{"service_tier":"priority",'
 openai_test_check($dispatch('send', $payload, 7, $transport)['status'] === 409 && $called === 1,
     'Stale retries never call the provider again after a reply was saved');
 
+// D3-R4: distinguish capability denial from resource ownership denial.
+$deniedTransport = static function (): array {
+    throw new RuntimeException('Rejected request must not reach provider');
+};
+$foreignId = (int) $db->query("SELECT MAX(widget_id) FROM {$table}")->fetchColumn() + 1;
+$foreignState = openai_widget_encode_state(['schema' => 1, 'threads' => [
+    ['id' => $second, 'title' => 'FOREIGN_PRIVATE', 'messages' => []],
+]]);
+$insert = $db->prepare("INSERT INTO {$table} (widget_id,widget_owner,widget_type,widget_flag,widget_config) VALUES (?,8,'openai_chat',0,?)");
+$insert->execute([$foreignId, $foreignState]);
+$beforeRows = $db->query("SELECT * FROM {$table} ORDER BY widget_id")->fetchAll();
+$beforeUsage = file_get_contents(OPENAI_WIDGET_USAGE_ROOT . '/7.json');
+$inputs = [
+    'get' => [], 'new' => [], 'send' => ['thread_id' => $second, 'message_count' => '0', 'prompt' => 'fixture'],
+    'remove' => ['thread_id' => $second], 'delete' => [], 'budget' => ['baseline' => '1.23'],
+    'layout' => ['widget_width' => '3', 'widget_height' => '2', 'widget_style' => 'warning'],
+    'model' => ['model_id' => 'gpt-6.2-sol'],
+];
+foreach ($inputs as $action => $fields) {
+    $forged = ['owner_id' => '8', 'user_id' => '8'];
+    $result = $dispatch($action, ['widget_id' => $foreignId] + $fields + $forged, 7, $deniedTransport);
+    openai_test_check($result['status'] === 404 && !str_contains(json_encode($result, JSON_THROW_ON_ERROR), 'FOREIGN_PRIVATE'),
+        'D3 configured account cannot access foreign widget: ' . $action);
+    $result = $dispatch($action, $widget + $fields + ['owner_id' => '7', 'user_id' => '7'], 8, $deniedTransport);
+    openai_test_check($result['status'] === 404, 'D3 ungranted account cannot invoke: ' . $action);
+}
+openai_test_check($dispatch('create', ['widget_location' => '0', 'owner_id' => '7'], 8, $deniedTransport)['status'] === 404
+    && $dispatch('article', $article + ['owner_id' => '7'], 8, $deniedTransport)['status'] === 404,
+    'D3 ungranted account cannot create widgets or ask about articles');
+openai_test_check($db->query("SELECT * FROM {$table} ORDER BY widget_id")->fetchAll() === $beforeRows
+    && file_get_contents(OPENAI_WIDGET_USAGE_ROOT . '/7.json') === $beforeUsage
+    && !is_file(OPENAI_WIDGET_USAGE_ROOT . '/8.json'),
+    'D3 rejected GPT operations leave both accounts and usage unchanged');
+$db->exec("DELETE FROM {$table} WHERE widget_id = " . $foreignId);
+
 $next = array_replace($payload, ['message_count' => '2', 'prompt' => '続き']);
 $failed = $dispatch('send', $next, 7, static function (string $key, array $request): array {
     openai_test_check(array_column($request['input'], 'role') === ['user', 'assistant', 'user'],
