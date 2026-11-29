@@ -15,8 +15,8 @@ from urllib.parse import urlencode
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def call(port, method, fields=None, cookie=""):
-    path = "/api_v1.php?unused=PRIVATE_CANARY" if fields is not None else "/__test_login"
+def call(port, method, fields=None, cookie="", endpoint="/api_v1.php"):
+    path = endpoint + "?unused=PRIVATE_CANARY" if fields is not None else "/__test_login"
     body = urlencode(fields) if fields is not None else None
     headers = {"Content-Type": "application/x-www-form-urlencoded"}
     if cookie:
@@ -37,6 +37,7 @@ with tempfile.TemporaryDirectory(prefix="rss-comm-http-") as tmp:
     shutil.copy2(ROOT / "config/common_feeds.php", root / "config/common_feeds.php")
     (root / "public").mkdir()
     shutil.copy2(ROOT / "public/api_v1.php", root / "public/api_v1.php")
+    shutil.copy2(ROOT / "public/calendar_color_api.php", root / "public/calendar_color_api.php")
     (root / "var/log").mkdir(parents=True)
     (root / "var/session").mkdir()
     env = {k: v for k, v in os.environ.items()
@@ -80,6 +81,11 @@ with tempfile.TemporaryDirectory(prefix="rss-comm-http-") as tmp:
             ref = headers["x-request-id"]
             assert re.fullmatch("[a-f0-9]{24}", ref) and ref not in ids
             ids[ref] = (status, error)
+        status, headers, body = call(port, "POST", {"action":"calendar.color.list"}, "", "/calendar_color_api.php")
+        assert status == 401 and json.loads(body)["error"]["code"] == "unauthenticated"
+        direct_ref = headers["x-request-id"]
+        assert re.fullmatch("[a-f0-9]{24}", direct_ref) and direct_ref not in ids
+        ids[direct_ref] = (401, "unclassified")
         log = root / "var/log/communication/requests-0.log"
         for _ in range(80):
             if log.is_file() and len(log.read_text().splitlines()) >= len(ids):
@@ -90,9 +96,12 @@ with tempfile.TemporaryDirectory(prefix="rss-comm-http-") as tmp:
         rows = [json.loads(line) for line in raw.splitlines()]
         assert len(rows) == len(ids)
         for row in rows:
+            is_direct = row["request_id"] == direct_ref
             expected, error = ids.pop(row["request_id"])
             assert row["status"] == expected and row["error"] == error
-            assert row["outcome"] == ("success" if expected == 200 else "failure")
+            assert row["outcome"] == ("http_failure" if is_direct else ("success" if expected == 200 else "failure"))
+            if is_direct:
+                assert row["action"] == "http.calendar_color"
             assert row["elapsed_ms"] >= 0
         assert not ids
         print("PASS: D1 real HTTP API metadata and request correlation")

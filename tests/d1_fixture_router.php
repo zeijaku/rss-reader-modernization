@@ -9,6 +9,7 @@ if (PHP_SAPI !== 'cli-server' || !is_string($root) || $root === '') {
 }
 require_once $root . '/app/bootstrap.php';
 require_once $root . '/app/feed/feed_fetch_service.php';
+require_once $root . '/app/feed/feed_error.php';
 
 final class D1FixtureTransport implements FeedTransportInterface
 {

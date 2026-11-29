@@ -105,6 +105,22 @@ CODE;
         && $event['error_ref'] === '123456abcdef'
         && preg_match('/^[a-f0-9]{24}$/D', $event['request_id']) === 1
         && $event['elapsed_ms'] >= 0, 'fixed metadata and reference');
+    comm_check(AppCommunicationLog::httpRoute('/private/path/calendar_color_api.php') === 'http.calendar_color', 'fixed direct route label');
+    comm_check(AppCommunicationLog::httpRoute('/PRIVATE_CANARY.php') === null, 'unknown route omitted');
+    require_once dirname(__DIR__) . '/app/common/common_func.php';
+    define('APP_LOG_ENABLED', true);
+    define('APP_LOG_PATH', $root . '/legacy-access.log');
+    $_SERVER['REMOTE_ADDR'] = 'PRIVATE_CANARY';
+    $_SERVER['REQUEST_URI'] = '/index.php?token=PRIVATE_CANARY';
+    $_SERVER['HTTP_USER_AGENT'] = 'PRIVATE_CANARY';
+    $_SERVER['HTTP_REFERER'] = 'PRIVATE_CANARY';
+    $_SERVER['SCRIPT_NAME'] = '/private/index.php';
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['SERVER_PROTOCOL'] = 'HTTP/1.1';
+    access_log();
+    $legacy = file_get_contents(APP_LOG_PATH);
+    comm_check(is_string($legacy) && str_contains($legacy, 'http.dashboard')
+        && !str_contains($legacy, 'PRIVATE_CANARY') && !str_contains($legacy, '/private'), 'legacy access log redacts request data');
     echo "PASS: D1 communication logger\n";
 } finally {
     comm_cleanup($root);

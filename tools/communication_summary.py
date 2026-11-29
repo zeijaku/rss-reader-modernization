@@ -112,7 +112,9 @@ def summarize(directory):
         classified = outcomes["success"] + outcomes["failure"]
         results[action] = {
             "samples": len(times),
-            "api_success_rate": outcomes["success"] / classified if classified else None,
+            "api_success_rate": outcomes["success"] / classified if classified and not action.startswith("http.") else None,
+            "http_success_rate": (outcomes["http_success"] / (outcomes["http_success"] + outcomes["http_failure"])
+                                  if outcomes["http_success"] + outcomes["http_failure"] else None),
             "p50_ms": percentile(times, 0.5),
             "p95_ms": percentile(times, 0.95),
             **{key: dict(value) for key, value in group.items()},
