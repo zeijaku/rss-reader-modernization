@@ -82,9 +82,12 @@
             renderFeedLoading($card);
         }
 
+        var observe = typeof core.beginFeedObservation === 'function'
+            ? core.beginFeedObservation($card, settings.initial === true) : function () {};
         apiRequest('feed.fetch', {'content_id': content_id}, 25000)
             .done(function (data) {
                 if (!data || data.ok !== true || !data.data || !data.data.result_feed) {
+                    observe('invalid');
                     if (preserve) {
                         keepFeedAfterRefreshError($card, 'フィードの応答形式を確認出来ませんでした');
                     } else {
@@ -93,6 +96,7 @@
                     return;
                 }
                 if (!feedResultIsValid(data.data.result_feed)) {
+                    observe('invalid');
                     if (preserve) {
                         keepFeedAfterRefreshError($card, 'フィードの応答形式を確認出来ませんでした');
                     } else {
@@ -101,11 +105,13 @@
                     return;
                 }
                 renderFeed($card, data.data.result_feed);
+                observe('success');
                 if (settings.announce === true) {
                     showNotice('RSSを更新しました', 'success', 2200);
                 }
             })
             .fail(function (xhr, textStatus) {
+                observe('failure', xhr, textStatus);
                 var message = feedRequestErrorMessage(xhr, textStatus);
                 if (preserve) {
                     keepFeedAfterRefreshError($card, message);
@@ -114,6 +120,7 @@
                 }
             })
             .always(function () {
+                observe('failure');
                 $card.data('feed-request-pending', false);
                 setFeedRefreshPending($card, false);
                 if (preserve && $card.attr('aria-busy') === 'true') {
