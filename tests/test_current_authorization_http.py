@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""D3 real HTTP boundary, synthetic two-user fixture, no external connections."""
+import csv
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlencode
+from collections import Counter
+
+ROOT = Path(__file__).resolve().parents[1]
+ROWS = list(csv.DictReader((ROOT/"docs/v1.56.0-d3-action-inventory.tsv").open(), delimiter="\t"))
+COUNTS = Counter()
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+def seed(db):
+    # Use current column names from the sanitized MySQL DDL. SQLite fixture is
+    # deliberately not a schema compatibility claim; defaults/constraints not under test.
+    schema=(ROOT/"database/schema.sql").read_text()
+    with sqlite3.connect(db) as conn:
+        for match in re.finditer(r"'CREATE TABLE ', @t_([a-z_]+), ' \(',\n(.*?)\n  '\) ENGINE=",schema,re.S):
+            table, block=match.groups()
+            cols=[]
+            for name,sql in re.findall(r"^  '`([a-z0-9_]+)` ([^\n]+)",block,re.M):
+                typ="INTEGER" if re.match(r"(?:TINYINT|SMALLINT|MEDIUMINT|INT|BIGINT)\b",sql) else "TEXT"
+                spec=typ
+                if "AUTO_INCREMENT" in sql:
+                    spec="INTEGER PRIMARY KEY AUTOINCREMENT"
+                elif re.search(r"DEFAULT 0\b",sql):
+                    spec+=" DEFAULT 0"
+                elif re.search(r"DEFAULT 1\b",sql):
+                    spec+=" DEFAULT 1"
+                cols.append(f'"{name}" {spec}')
+            if cols:
+                conn.execute(f'CREATE TABLE ig_{table} ('+",".join(cols)+")")
+        def add(table, **fields):
+            conn.execute(f"INSERT INTO ig_{table} ("+",".join(fields)+") VALUES ("+
+                         ",".join("?" for _ in fields)+")",tuple(fields.values()))
+        for owner,idx in ((42,1),(99,2)):
+            add("user_info",user_id=owner,user_flag=0,user_date="2026-01-01",
+                user_email="fixture"+str(owner),user_password="unused-fixture")
+            add("content",content_id=idx,content_owner=owner,content_flag=0,content_date="2026-01-01",
+                content_location=0,content_style="success",content_value="https://example.invalid/"+str(owner))
+            add("content_stock",stock_id=idx,stock_owner=owner,stock_flag=0)
+            add("memo",memo_id=idx,memo_owner=owner,memo_flag=0,memo_title="owner"+str(owner),
+                memo_body="MEMO_PRIVATE_"+str(owner),memo_format="text")
+            for widget,type_,reference in ((idx,"memo",idx),(idx+10,"mail",None),(idx+20,"openai_chat",None)):
+                add("dashboard_widget",widget_id=widget,widget_owner=owner,widget_type=type_,
+                    widget_location=0,widget_reference_id=reference,widget_flag=0,widget_width=1,
+                    widget_height=1,widget_style="success",widget_sort_order=widget*10,
+                    widget_config='{}',widget_created_at="2026-01-01",widget_updated_at="2026-01-01")
+            add("user_file",file_id=idx,file_owner=owner,file_flag=0,file_original_name="FILE_PRIVATE_"+str(owner)+".txt",
+                file_stored_name="fixture.txt",file_extension="txt",file_mime_type="text/plain",file_size=7)
+            add("remote_connection",remote_connection_id=idx,remote_connection_owner=owner,
+                remote_connection_flag=0,remote_connection_enabled=1,remote_connection_name="REMOTE_PRIVATE_"+str(owner),
+                remote_connection_protocol="sftp",remote_connection_host="example.invalid",remote_connection_port=22,
+                remote_connection_username="fixture",remote_connection_auth_type="password",
+                remote_connection_base_path="/",remote_connection_allow_private=0)
+            add("mail_account",mail_account_id=idx,mail_account_owner=owner,mail_account_flag=0,
+                mail_account_enabled=1,mail_account_display_name="MAIL_PRIVATE_"+str(owner),
+                mail_account_host="example.invalid",mail_account_port=993,mail_account_encryption="ssl",
+                mail_account_username="fixture",mail_account_auth_type="password",mail_account_smtp_enabled=0)
+        conn.commit()
+
+def call(port, method, path, fields=None, cookie="", json_body=False):
+    headers={}
+    body=None
+    if fields is not None:
+        body=json.dumps(fields) if json_body else urlencode(fields,doseq=True)
+        headers["Content-Type"]="application/json" if json_body else "application/x-www-form-urlencoded"
+    if cookie: headers["Cookie"]=cookie
+    client=http.client.HTTPConnection("127.0.0.1",port,timeout=10)
+    try:
+        client.request(method,path,body,headers)
+        response=client.getresponse()
+        return response.status,{k.lower():v for k,v in response.getheaders()},response.read().decode(errors="replace")
+    finally: client.close()
+
+def api(port, action, session=None, fields=None, expected=None, code=None, endpoint="/api_v1.php"):
+    data={"action":action,**(fields or {})}
+    if session: data.setdefault("csrf_token",session[1])
+    status,headers,body=call(port,"POST",endpoint,data,session[0] if session else "")
+    check(status==expected,(endpoint,action,expected,status,body[:160]))
+    obj=json.loads(body)
+    if code: check(obj.get("error",{}).get("code")==code,(action,code,obj))
+    COUNTS["api"]+=1
+    return obj
+
+def start(root, policy):
+    env={k:v for k,v in os.environ.items() if not k.startswith(("APP_","DB_","AUTH_","SESSION_","RSS_","OPENAI_"))}
+    env.update({"APP_ENV":"testing","APP_DEBUG":"false","APP_HASH_KEY":"0123456789abcdef"*4,
+        "DB_DRIVER":"sqlite","DB_SQLITE_PATH":str(root/"fixture.sqlite"),"DB_TABLE_PREFIX":"ig_",
+        "RSS_D3_ROOT":str(root),"APP_API_RATE_LIMIT_ENABLED":"false","APP_OPENAI_USER_ID":"42",
+        "APP_MAIL_ALLOWED_USER_IDS":policy,"APP_REMOTE_ALLOWED_USER_IDS":policy})
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
+    proc=subprocess.Popen(["php","-S",f"127.0.0.1:{port}","-t",str(root/"public"),str(ROOT/"tests/d3_authorization_router.php")],
+        env=env,cwd=root,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    for _ in range(80):
+        try:
+            if call(port,"GET","/ready")[0]==200: return proc,port
+        except OSError: time.sleep(.05)
+    proc.terminate();proc.wait();raise AssertionError("fixture server failed")
+
+def login(port, name):
+    status,headers,body=call(port,"GET","/login-"+name)
+    check(status==200 and re.fullmatch("[a-f0-9]{64}",body.strip()),("login",status,body[:100]))
+    return headers["set-cookie"].split(";",1)[0],body.strip()
+
+def stop(proc):
+    proc.terminate()
+    try: proc.wait(timeout=5)
+    except subprocess.TimeoutExpired: proc.kill();proc.wait()
+
+def direct(port,session,method,path,expected,fields=None,json_body=False):
+    status,headers,body=call(port,method,path,fields,session[0] if session else "",json_body)
+    check(status==expected,(method,path,expected,status,body[:150]))
+    check(not any(s in body for s in ("MEMO_PRIVATE_42","FILE_PRIVATE_42","REMOTE_PRIVATE_42","MAIL_PRIVATE_42")),
+          ("foreign data leaked",path))
+    COUNTS["direct"]+=1
+    return body
+
+with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
+    root=Path(tmp)
+    shutil.copytree(ROOT/"app",root/"app")
+    shutil.copytree(ROOT/"public",root/"public",ignore=shutil.ignore_patterns("js","css","webfonts"))
+    (root/"config").mkdir()
+    shutil.copy2(ROOT/"config/common_feeds.php",root/"config/common_feeds.php")
+    (root/"var/log").mkdir(parents=True);(root/"var/session").mkdir()
+    seed(root/"fixture.sqlite")
+    proc,port=start(root,"42")
+    try:
+        a,b=login(port,"a"),login(port,"b")
+        # Every inventoried action: anonymous and invalid CSRF. No handler executes.
+        for row in ROWS:
+            endpoint="/"+row["endpoint"].split("/")[-1]
+            api(port,row["action"],expected=401,code="unauthenticated",endpoint=endpoint)
+            api(port,row["action"],b,{"csrf_token":"0"*64},403,"csrf_invalid",endpoint)
+            if row["capability"] in ("mail","remote","openai"):
+                expected=404 if row["capability"]=="openai" else 403
+                api(port,row["action"],b,{"user_id":"42","owner_id":"42"},expected,
+                    "not_found" if expected==404 else "feature_forbidden",endpoint)
+        api(port,"x.config.status",b,expected=200)
+        api(port,"mail.account.list",a,expected=200)
+        api(port,"remote.connection.list",a,expected=200)
+        for path in ("/remote-files.php","/remote-editor.php","/remote_file_content.php",
+                     "/remote_file_preview_api.php","/remote_file_editor_api.php","/mail_oauth_google.php"):
+            direct(port,b,"GET",path,403)
+        for path in ("/remote_file_upload_api.php","/remote_file_bulk_zip.php"):
+            direct(port,b,"POST",path,403,{"csrf_token":b[1]})
+        direct(port,b,"POST","/remote_file_editor_api.php",403,{"csrf_token":b[1]},True)
+        print("PASS: D3 every inventoried action has anonymous/CSRF rejection; configured features deny all foreign-account action paths")
+    finally: stop(proc)
+    proc,port=start(root,"*")
+    try:
+        a,b=login(port,"a"),login(port,"b")
+        # Enabled capability is NOT permission to access another user's resource.
+        for action,fields in [
+            ("content.update",{"content_id":"1","content_value":"https://example.invalid/changed","content_style":"success"}),
+            ("content.delete",{"content_id":"1"}),("feed.fetch",{"content_id":"1"}),
+            ("stock.delete",{"stock_id":"1"}),("widget.memo.delete",{"widget_id":"1"}),
+            ("remote.connection.delete",{"remote_connection_id":"1"}),
+            ("remote.file.list",{"remote_connection_id":"1","path":"/"}),
+            ("mail.account.delete",{"mail_account_id":"1"}),
+            ("mail.widget.delete",{"widget_id":"11"}),
+            ("widget.openai.get",{"widget_id":"21"}),
+        ]:
+            api(port,action,b,{**fields,"user_id":"42","owner_id":"42"},404)
+        # Configured GPT owner cannot read the other account's row either.
+        api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
+        for action,field,marker in (("mail.account.list","accounts","MAIL_PRIVATE_"),("remote.connection.list","connections","REMOTE_PRIVATE_")):
+            obj=api(port,action,b,{"owner_id":"42"},200)
+            raw=json.dumps(obj,ensure_ascii=False)
+            check(marker+"99" in raw and marker+"42" not in raw,("list ownership",action,raw))
+        for path in ("/file_content.php?id=1&mode=download","/file_preview_api.php?id=1&mode=detail",
+                     "/remote_file_content.php?remote_connection_id=1&path=%2Fsecret.txt",
+                     "/remote_file_preview_api.php?remote_connection_id=1&path=%2Fsecret.txt&mode=text",
+                     "/remote_file_editor_api.php?remote_connection_id=1&path=%2Fsecret.txt"):
+            direct(port,b,"GET",path,404)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            session_id=db.execute("SELECT auth_session_id FROM ig_auth_session WHERE auth_session_user_id=42 ORDER BY auth_session_id DESC LIMIT 1").fetchone()[0]
+        api(port,"account.session.revoke",b,{"session_id":str(session_id)},404,"session_not_found")
+        api(port,"x.config.status",a,expected=200)
+        # Disabled account with a previously valid session must be rejected on next request.
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            db.execute("UPDATE ig_user_info SET user_flag=1 WHERE user_id=99")
+            for table,flag,key in (("content","content_flag","content_id"),("content_stock","stock_flag","stock_id"),
+                ("dashboard_widget","widget_flag","widget_id"),("remote_connection","remote_connection_flag","remote_connection_id"),
+                ("mail_account","mail_account_flag","mail_account_id")):
+                check(db.execute(f"SELECT {flag} FROM ig_{table} WHERE {key}=1").fetchone()[0]==0,("foreign mutation",table))
+        api(port,"x.config.status",b,expected=401,code="unauthenticated")
+        check(call(port,"GET","/expire",cookie=a[0])[0]==200,"expire fixture")
+        api(port,"x.config.status",a,expected=401,code="unauthenticated")
+        print("PASS: D3 allowed features retain owner checks, foreign writes unchanged, disabled/expired sessions rejected")
+    finally: stop(proc)
+print("D3_AUTHORIZATION "+json.dumps({"action_rows":len(ROWS),**COUNTS},sort_keys=True))
