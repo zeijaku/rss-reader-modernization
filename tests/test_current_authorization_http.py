@@ -309,6 +309,32 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         with sqlite3.connect(root/"fixture.sqlite") as db:
             for table,rows in before.items():
                 check(db.execute("SELECT * FROM ig_"+table+" ORDER BY 1").fetchall()==rows,("rejected action modified table",table))
+        # D3-R5: exercise actual subscription routes without remote traffic.
+        source_api="/calendar_source_api.php"
+        forged={"owner_id":"42","user_id":"42"}
+        source_list=api(port,"calendar.source.list",b,forged,200,endpoint=source_api)
+        source_json=json.dumps(source_list)
+        check("CALENDAR_PRIVATE_99" in source_json and "CALENDAR_PRIVATE_42" not in source_json,"calendar source list owner isolation")
+        api(port,"calendar.source.update",b,{**forged,"calendar_source_id":"1","calendar_source_name":"Changed","calendar_source_color":"blue"},404,"not_found",endpoint=source_api)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            db.execute("INSERT INTO ig_calendar_ics_subscription (ics_id,ics_owner,ics_name,ics_color,ics_url,ics_status,ics_last_checked_at) VALUES (1,42,'ICS_PRIVATE_42','blue','https://example.invalid/private42?token=SECRET42','pending',NULL),(2,99,'ICS_PRIVATE_99','blue','https://example.invalid/private99?token=SECRET99','pending',?)",(time.strftime("%Y-%m-%d %H:%M:%S"),))
+            subscriptions_before=db.execute("SELECT * FROM ig_calendar_ics_subscription ORDER BY 1").fetchall()
+            sources_before=db.execute("SELECT * FROM ig_calendar_source ORDER BY 1").fetchall()
+        listed=api(port,"calendar.ics.list",b,forged,200,endpoint=source_api)
+        raw=json.dumps(listed)
+        check("ICS_PRIVATE_99" in raw and all(s not in raw for s in ("ICS_PRIVATE_42","SECRET42","SECRET99","private99")),"ICS list owner and URL secrecy")
+        for action,fields in (("calendar.ics.update",{"ics_name":"Changed","ics_color":"blue","ics_url":"https://example.invalid/changed"}),("calendar.ics.delete",{}),("calendar.ics.refresh",{})):
+            api(port,action,b,{**forged,"ics_id":"1",**fields},404,"not_found",endpoint=source_api)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT * FROM ig_calendar_ics_subscription ORDER BY 1").fetchall()==subscriptions_before,"foreign ICS request changed subscription")
+            check(db.execute("SELECT * FROM ig_calendar_source ORDER BY 1").fetchall()==sources_before,"ICS request changed sources")
+        created_ics=api(port,"calendar.ics.create",b,{**forged,"ics_name":"D3 owned","ics_color":"blue","ics_url":"https://example.invalid/new?token=SECRET_NEW"},201,endpoint=source_api)
+        created_id=created_ics["data"]["ics_id"]
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT ics_owner FROM ig_calendar_ics_subscription WHERE ics_id=?",(created_id,)).fetchone()==(99,),"ICS creation accepted forged owner")
+        api(port,"calendar.ics.delete",b,{"ics_id":str(created_id)},200,endpoint=source_api)
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT * FROM ig_calendar_ics_subscription ORDER BY 1").fetchall()==subscriptions_before,"owned ICS lifecycle affected existing subscriptions")
         print("PASS: D3 valid-shaped foreign resource, parent and recurrence requests; rejected writes leave complete table snapshots unchanged")
         # Configured GPT owner cannot read the other account's row either.
         api(port,"widget.openai.get",a,{"widget_id":"22"},404,"not_found")
