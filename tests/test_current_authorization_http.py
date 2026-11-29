@@ -151,6 +151,10 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
                 api(port,row["action"],b,{"user_id":"42","owner_id":"42"},expected,
                     "not_found" if expected==404 else "feature_forbidden",endpoint)
         api(port,"x.config.status",b,expected=200)
+        api(port,"widget.reorder",b,{"widget_location":"0","previous_widget_ids":"[2]","widget_ids":"[2]"},200)
+        api(port,"widget.reorder",b,{"widget_location":"0","previous_widget_ids":"[2,12]","widget_ids":"[12,2]"},409,"widget_order_conflict")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT widget_sort_order FROM ig_dashboard_widget WHERE widget_id=12").fetchone()[0]==120,"hidden mail order modified")
         api(port,"mail.account.list",a,expected=200)
         api(port,"remote.connection.list",a,expected=200)
         for path in ("/remote-files.php","/remote-editor.php","/remote_file_content.php",
@@ -163,6 +167,9 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
     finally: stop(proc)
     proc,port=start(root,"*")
     try:
+        # Existing sessions observe changed policy without a new login.
+        api(port,"mail.account.list",b,expected=200)
+        api(port,"remote.connection.list",b,expected=200)
         a,b=login(port,"a"),login(port,"b")
         # Enabled capability is NOT permission to access another user's resource.
         for action,fields in [
