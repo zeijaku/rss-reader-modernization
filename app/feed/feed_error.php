@@ -98,6 +98,9 @@ function api_feed_internal_failure(string $operation, int $userId, int $contentI
     } catch (Throwable) {
         $reference = substr(hash('sha256', uniqid('', true)), 0, 12);
     }
+    if (class_exists('AppCommunicationLog', false)) {
+        AppCommunicationLog::reference($reference);
+    }
     $safeOperation = preg_match('/\A[a-z0-9._-]{1,64}\z/D', $operation) === 1 ? $operation : 'unknown';
     error_log(sprintf(
         'RSS failure ref=%s operation=%s user_id=%d content_id=%d class=%s',
