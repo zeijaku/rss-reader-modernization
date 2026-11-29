@@ -134,7 +134,7 @@ if (!app_csrf_is_valid($csrfToken)) {
 }
 
 $action = isset($_POST['action']) && is_string($_POST['action']) ? trim($_POST['action']) : '';
-if ($action === '' || strlen($action) > 64 || preg_match('/^[a-z]+(?:\.[a-z]+)+$/', $action) !== 1) {
+if ($action === '' || strlen($action) > 64 || (preg_match('/^[a-z]+(?:\.[a-z]+)+$/', $action) !== 1 && $action !== 'account.session.revoke_others')) {
     api_emit(api_error('invalid_request', 'A valid action is required.', 400));
 }
 
