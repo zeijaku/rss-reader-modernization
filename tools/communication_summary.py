@@ -19,7 +19,13 @@ ACTIONS = {
     "account", "mail", "remote", "widget", "feed", "calendar", "stock", "content",
     "notification", "rss", "opml", "task", "link", "camera", "settings", "tabs", "x"
 )}
-OUTCOMES = {"success", "failure", "unclassified"}
+ACTIONS |= {"http." + label for label in (
+    "dashboard", "settings", "stock", "rss_management", "file_library", "remote_files",
+    "remote_editor", "calendar_color", "calendar_recurrence", "calendar_source", "file_content",
+    "file_preview", "file_upload", "remote_content", "remote_zip", "remote_editor_api",
+    "remote_preview", "remote_upload", "mail_oauth", "reader_image", "logout",
+)}
+OUTCOMES = {"success", "failure", "unclassified", "http_success", "http_failure"}
 CACHE = {"unknown", "hit", "miss", "revalidated", "stale", "disabled", "bypass"}
 ERRORS = {
     "none", "other", "unclassified", "fatal", "unauthenticated", "csrf_invalid",

@@ -50,7 +50,7 @@ function api_stock_create(int $userId, array $input): array
         }
     } catch (Throwable $exception) {
         // Tag automation is optional enrichment; Stock registration must not fail.
-        error_log('Stock auto-tag skipped: ' . $exception->getMessage());
+        error_log('Stock auto-tag skipped: ' . $exception::class);
     }
 
     return api_success(['stock_id' => $stockId], 201);
@@ -102,7 +102,7 @@ function api_stock_tag_attach(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Stock tag attach failed: ' . $exception->getMessage());
+        error_log('Stock tag attach failed: ' . $exception::class);
         return api_error('stock_tag_unavailable', 'Stock tag could not be saved.', 503);
     }
 
@@ -123,7 +123,7 @@ function api_stock_tag_detach(int $userId, array $input): array
             return api_error('not_found', 'Stock tag was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Stock tag detach failed: ' . $exception->getMessage());
+        error_log('Stock tag detach failed: ' . $exception::class);
         return api_error('stock_tag_unavailable', 'Stock tag could not be removed.', 503);
     }
 
@@ -150,7 +150,7 @@ function api_stock_tag_rename(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Stock tag rename failed: ' . $exception->getMessage());
+        error_log('Stock tag rename failed: ' . $exception::class);
         return api_error('stock_tag_unavailable', 'Stock tag could not be renamed.', 503);
     }
 
@@ -172,7 +172,7 @@ function api_stock_tag_delete(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Stock tag delete failed: ' . $exception->getMessage());
+        error_log('Stock tag delete failed: ' . $exception::class);
         return api_error('stock_tag_unavailable', 'Stock tag could not be deleted.', 503);
     }
 

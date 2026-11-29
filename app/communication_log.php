@@ -12,8 +12,56 @@ final class AppCommunicationLog
     private static ?array $request = null;
     private static int $start = 0;
 
+    /** Route names are fixed labels, never copied from a request URI. */
+    public static function httpRoute(string $script): ?string
+    {
+        return match (basename($script)) {
+            'index.php' => 'http.dashboard',
+            'settings.php' => 'http.settings',
+            'stock.php' => 'http.stock',
+            'rss-management.php' => 'http.rss_management',
+            'file-library.php' => 'http.file_library',
+            'remote-files.php' => 'http.remote_files',
+            'remote-editor.php' => 'http.remote_editor',
+            'calendar_color_api.php' => 'http.calendar_color',
+            'calendar_recurrence_api.php' => 'http.calendar_recurrence',
+            'calendar_source_api.php' => 'http.calendar_source',
+            'file_content.php' => 'http.file_content',
+            'file_preview_api.php' => 'http.file_preview',
+            'file_upload_api.php' => 'http.file_upload',
+            'remote_file_content.php' => 'http.remote_content',
+            'remote_file_bulk_zip.php' => 'http.remote_zip',
+            'remote_file_editor_api.php' => 'http.remote_editor_api',
+            'remote_file_preview_api.php' => 'http.remote_preview',
+            'remote_file_upload_api.php' => 'http.remote_upload',
+            'mail_oauth_google.php' => 'http.mail_oauth',
+            'reader_image.php' => 'http.reader_image',
+            'logout.php' => 'http.logout',
+            default => null,
+        };
+    }
+
+    public static function startHttpRoute(): void
+    {
+        if (PHP_SAPI === 'cli' || self::$request !== null) {
+            return;
+        }
+        $script = $_SERVER['SCRIPT_NAME'] ?? null;
+        $route = is_string($script) ? self::httpRoute($script) : null;
+        if ($route === null) {
+            return;
+        }
+        self::start();
+        if (self::$request !== null) {
+            self::$request['action'] = $route;
+        }
+    }
+
     public static function start(): void
     {
+        if (self::$request !== null) {
+            return;
+        }
         try {
             self::$start = hrtime(true);
             self::$request = [
@@ -119,6 +167,11 @@ final class AppCommunicationLog
             if ($fatal) {
                 $event['outcome'] = 'failure';
                 $event['error'] = 'fatal';
+            } elseif ($event['outcome'] === 'unclassified' && str_starts_with($event['action'], 'http.')) {
+                // Status-only result: never infer that a JSON body or a render succeeded.
+                $event['outcome'] = $event['status'] >= 200 && $event['status'] < 400
+                    ? 'http_success' : ($event['status'] >= 400 ? 'http_failure' : 'unclassified');
+                $event['error'] = $event['outcome'] === 'http_failure' ? 'unclassified' : 'none';
             } elseif ($event['outcome'] === 'unclassified' && $event['status'] >= 400) {
                 $event['outcome'] = 'failure';
                 $event['error'] = 'unclassified';

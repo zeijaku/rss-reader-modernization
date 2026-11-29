@@ -45,7 +45,7 @@ function conn_db(string $type = ''): PDO
             throw new InvalidArgumentException('Unsupported database driver.');
         }
     } catch (Throwable $exception) {
-        error_log(sprintf('Database connection failed [%s]: %s', $exception::class, $exception->getMessage()));
+        error_log(sprintf('Database connection failed [%s]', $exception::class));
         throw new DatabaseConnectionException('Database connection is unavailable.', 0, $exception);
     }
 

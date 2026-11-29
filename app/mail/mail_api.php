@@ -93,6 +93,9 @@ function api_mail_internal_failure(string $operation, int $userId, Throwable $ex
     } catch (Throwable) {
         $reference = substr(hash('sha256', uniqid('', true)), 0, 12);
     }
+    if (class_exists('AppCommunicationLog', false)) {
+        AppCommunicationLog::reference($reference);
+    }
     error_log(sprintf(
         'Mail API failure ref=%s operation=%s user_id=%d class=%s',
         $reference,

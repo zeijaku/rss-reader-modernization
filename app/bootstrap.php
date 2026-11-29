@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/communication_log.php';
+AppCommunicationLog::startHttpRoute();
+
 require_once __DIR__ . '/version.php';
 require_once __DIR__ . '/asset.php';
 require_once __DIR__ . '/response_cache.php';

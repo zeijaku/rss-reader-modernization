@@ -25,11 +25,10 @@ function api_feed_fetch_with_metadata_title(int $userId, array $input): array
         } catch (Throwable $exception) {
             // Metadata enrichment must never make an otherwise successful RSS fetch fail.
             error_log(sprintf(
-                'Feed metadata title fill skipped user_id=%d content_id=%d [%s]: %s',
+                'Feed metadata title fill skipped user_id=%d content_id=%d [%s]',
                 $userId,
                 $contentId,
-                $exception::class,
-                $exception->getMessage()
+                $exception::class
             ));
         }
     }
@@ -131,7 +130,7 @@ function api_opml_import(int $userId): array
                 $pdo->rollBack();
             }
             $failure++;
-            error_log(sprintf('OPML import feed failed user_id=%d url_hash=%s [%s]: %s', $userId, substr(hash('sha256', $feedUrl), 0, 12), $exception::class, $exception->getMessage()));
+            error_log(sprintf('OPML import feed failed user_id=%d url_hash=%s [%s]', $userId, substr(hash('sha256', $feedUrl), 0, 12), $exception::class));
             if (count($failureDetails) < OPML_MAX_FAILURE_DETAILS) {
                 $failureDetails[] = ['title' => $feed['title'], 'url' => $feedUrl, 'reason' => 'registration_failed'];
             }

@@ -352,7 +352,7 @@ try {
     $feedKeywords = feed_keyword_list_user((int) $currentUserId);
 } catch (Throwable $exception) {
     $feedKeywordLoadFailed = true;
-    error_log('RSS Highlight keyword list failed: ' . $exception->getMessage());
+    error_log('RSS Highlight keyword list failed: ' . $exception::class);
 }
 $feedKeywordPayload = [
     'available' => !$feedKeywordLoadFailed,
