@@ -213,6 +213,29 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         finally:
             with sqlite3.connect(root/"fixture.sqlite") as db:
                 db.execute("UPDATE ig_dashboard_widget SET widget_reference_id=2 WHERE widget_id=12")
+        # Exercise additional valid-shaped requests before any external connection.
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            remote_before=db.execute("SELECT * FROM ig_remote_connection ORDER BY 1").fetchall()
+            mail_before=db.execute("SELECT * FROM ig_mail_account ORDER BY 1").fetchall()
+            files_before=db.execute("SELECT * FROM ig_user_file ORDER BY 1").fetchall()
+        for action,fields in (
+            ("remote.connection.test",{}),
+            ("remote.permission.capabilities",{}),
+            ("remote.file.mkdir",{"path":"/newdir"}),
+            ("remote.file.move",{"from_path":"/secret.txt","to_path":"/renamed.txt"}),
+            ("remote.file.delete",{"path":"/secret.txt"}),
+            ("remote.file.chmod",{"path":"/secret.txt","mode":"0644"}),
+        ):
+            api(port,action,b,{"remote_connection_id":"1","owner_id":"42",**fields},404,"not_found")
+        for connection in ("imap","smtp"):
+            api(port,"mail.account.test",b,{"mail_account_id":"1","connection":connection,"owner_id":"42"},404,"not_found")
+        api(port,"mail.message.send",b,{"mail_account_id":"1","to":"fixture@example.invalid","subject":"fixture","body":"fixture","owner_id":"42"},404,"not_found")
+        status,headers,_=call(port,"POST","/file-library.php",{"action":"delete","file_id":"1","csrf_token":b[1],"owner_id":"42"},b[0])
+        check(status in (302,303) and "result=not_found" in headers.get("location",""),("foreign library delete",status,headers.get("location")))
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT * FROM ig_remote_connection ORDER BY 1").fetchall()==remote_before,"foreign remote action changed connection")
+            check(db.execute("SELECT * FROM ig_mail_account ORDER BY 1").fetchall()==mail_before,"foreign mail action changed account")
+            check(db.execute("SELECT * FROM ig_user_file ORDER BY 1").fetchall()==files_before,"foreign library action changed file")
         # Mixed owned/foreign IDs must not partially update even the owned row.
         api(port,"stock.state.list",b,{"stock_ids[]":["1","2"]},404,"not_found")
         api(port,"stock.state.bulk",b,{"stock_ids[]":["1","2"],"state":"important","value":"1"},404,"not_found")
