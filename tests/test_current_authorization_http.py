@@ -501,7 +501,10 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         check(any(w["widget_id"]==2 for w in widgets) and all(w["widget_id"]!=1 for w in widgets),"widget list crossed owners")
         # Final D3 calendar reads: same-month recurring events, forged owner selectors.
         import datetime
-        today=datetime.date.today()
+        # Use the endpoint's own application date, not the CI runner's timezone.
+        # Tomorrow also keeps the fixture in the upcoming window across midnight.
+        application_today=api(port,"calendar.upcoming.list",b,forged,200,endpoint="/calendar_recurrence_api.php")["data"]["today"]
+        today=datetime.date.fromisoformat(application_today)+datetime.timedelta(days=1)
         day=today.isoformat()
         with sqlite3.connect(root/"fixture.sqlite") as db:
             db.execute("UPDATE ig_calendar_event SET calendar_event_start_date=?,calendar_event_end_date=?,calendar_event_repeat_type='daily' WHERE calendar_event_id=?",(day,day,event))
