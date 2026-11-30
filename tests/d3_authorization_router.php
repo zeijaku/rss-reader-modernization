@@ -26,7 +26,7 @@ $allowed = ['/api_v1.php','/calendar_color_api.php','/calendar_recurrence_api.ph
     '/file_content.php','/file_preview_api.php','/file_upload_api.php','/file-library.php',
     '/remote-files.php','/remote-editor.php','/remote_file_content.php','/remote_file_bulk_zip.php',
     '/remote_file_editor_api.php','/remote_file_preview_api.php','/remote_file_upload_api.php',
-    '/mail_oauth_google.php','/reader_image.php'];
+    '/mail_oauth_google.php','/reader_image.php','/logout.php','/connection_probe.php'];
 if (!in_array($path, $allowed, true)) { http_response_code(404); return; }
 $_SERVER['SCRIPT_NAME'] = $path;
 require $root . '/public' . $path;
