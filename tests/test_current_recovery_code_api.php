@@ -10,6 +10,11 @@ $GLOBALS['verify_result'] = true;
 $GLOBALS['verify_throw'] = null;
 $GLOBALS['replace_result'] = ['ok' => true, 'codes' => []];
 $GLOBALS['replace_calls'] = 0;
+$GLOBALS['password_blocked'] = false;
+$GLOBALS['password_throw'] = false;
+$GLOBALS['password_failures'] = 0;
+$GLOBALS['password_successes'] = 0;
+$GLOBALS['factor_calls'] = 0;
 $GLOBALS['throttle'] = ['blocked' => false, 'retry_after' => 0];
 $GLOBALS['failures'] = 0;
 $GLOBALS['successes'] = 0;
@@ -32,12 +37,21 @@ $GLOBALS['replace_result']['codes'] = $sampleCodes;
 function api_success(array $data = [], int $status = 200): array { return ['status' => $status, 'body' => ['ok' => true, 'data' => $data]]; }
 function api_error(string $code, string $message, int $status): array { return ['status' => $status, 'body' => ['ok' => false, 'error' => ['code' => $code, 'message' => $message]]]; }
 function api_validation_error(string $message): array { return api_error('validation_error', $message, 422); }
+function account_settings_current_password_is_valid(string $password): bool { return $password !== ''; }
+function api_account_settings_rate_status(int $userId): array { return ['blocked' => $GLOBALS['password_blocked']]; }
+function auth_step_up_verify_password(int $userId, string $password): bool {
+    if ($GLOBALS['password_throw']) { throw new RuntimeException('fixture-private-detail'); }
+    return $userId === 1 && $password === 'fixture-current';
+}
+function api_account_settings_record_failure(int $userId): void { $GLOBALS['password_failures']++; }
+function api_account_settings_record_success(int $userId): void { $GLOBALS['password_successes']++; }
 function auth_totp_status(int $userId): array { return $GLOBALS['totp_status']; }
 function auth_totp_begin_enrollment(int $userId): array { return ['ok' => true]; }
 function auth_totp_pending_provisioning(int $userId): array { return ['ok' => true, 'secret' => str_repeat('A', 32), 'otpauth_uri' => 'otpauth://totp/test']; }
 function auth_totp_enable_with_code(int $userId, string $code): array { return ['ok' => true]; }
 function auth_totp_verify_enabled_code(int $userId, string $code): bool
 {
+    $GLOBALS['factor_calls']++;
     if ($GLOBALS['verify_throw'] instanceof Throwable) { throw $GLOBALS['verify_throw']; }
     return (bool) $GLOBALS['verify_result'];
 }
@@ -68,32 +82,44 @@ $check = static function (bool $condition, string $message) use (&$failed): void
     if (!$condition) { $failed++; }
 };
 
-$response = api_account_totp_recovery_generate(0, ['code' => '123456']);
+$response = api_account_totp_recovery_generate(0, ['code' => '123456', 'current_password' => 'fixture-current']);
 $check($response['status'] === 401, 'Recovery Code generation requires an authenticated user');
 
-$response = api_account_totp_recovery_generate(1, ['code' => '12345']);
+$response = api_account_totp_recovery_generate(1, ['code' => '12345', 'current_password' => 'fixture-current']);
 $check($response['status'] === 422 && ($response['body']['error']['code'] ?? '') === 'validation_error', 'generation requires exactly six TOTP digits');
 $check($GLOBALS['failures'] === 0 && $GLOBALS['replace_calls'] === 0, 'format failure does not consume a factor bucket or replace codes');
 
 $GLOBALS['totp_status'] = ['configured' => false, 'enabled' => false];
-$response = api_account_totp_recovery_generate(1, ['code' => '123456']);
+$response = api_account_totp_recovery_generate(1, ['code' => '123456', 'current_password' => 'fixture-current']);
 $check($response['status'] === 409 && ($response['body']['error']['code'] ?? '') === 'totp_not_enabled', 'Recovery Codes cannot be generated before 2FA is enabled');
 
 $GLOBALS['totp_status'] = ['configured' => true, 'enabled' => true];
-$GLOBALS['throttle'] = ['blocked' => true, 'retry_after' => 120];
 $response = api_account_totp_recovery_generate(1, ['code' => '123456']);
+$check($response['status'] === 403 && $GLOBALS['factor_calls'] === 0 && $GLOBALS['replace_calls'] === 0, 'missing password cannot consume TOTP or replace codes');
+$response = api_account_totp_recovery_generate(1, ['code' => '123456', 'current_password' => 'fixture-wrong']);
+$check($response['status'] === 403 && $GLOBALS['password_failures'] === 1 && $GLOBALS['factor_calls'] === 0 && $GLOBALS['replace_calls'] === 0, 'wrong password is throttled separately before TOTP verification');
+$GLOBALS['password_blocked'] = true;
+$response = api_account_totp_recovery_generate(1, ['code' => '123456', 'current_password' => 'fixture-current']);
+$check($response['status'] === 429 && $GLOBALS['factor_calls'] === 0 && $GLOBALS['replace_calls'] === 0, 'password admission denial prevents factor consumption and replacement');
+$GLOBALS['password_blocked'] = false;
+$GLOBALS['password_throw'] = true;
+$response = api_account_totp_recovery_generate(1, ['code' => '123456', 'current_password' => 'fixture-current']);
+$check($response['status'] === 503 && !str_contains(json_encode($response), 'fixture-private-detail') && $GLOBALS['factor_calls'] === 0 && $GLOBALS['replace_calls'] === 0, 'password verification outage fails closed without exposing details');
+$GLOBALS['password_throw'] = false;
+$GLOBALS['throttle'] = ['blocked' => true, 'retry_after' => 120];
+$response = api_account_totp_recovery_generate(1, ['code' => '123456', 'current_password' => 'fixture-current']);
 $check($response['status'] === 429 && ($response['body']['error']['code'] ?? '') === 'totp_throttled', 'generation obeys the existing second-factor rate limit');
 
 $GLOBALS['throttle'] = ['blocked' => false, 'retry_after' => 0];
 $GLOBALS['verify_result'] = false;
-$response = api_account_totp_recovery_generate(1, ['code' => '111111']);
+$response = api_account_totp_recovery_generate(1, ['code' => '111111', 'current_password' => 'fixture-current']);
 $encoded = json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 $check($response['status'] === 403 && ($response['body']['error']['code'] ?? '') === 'totp_code_invalid', 'wrong Authenticator code is rejected');
 $check($GLOBALS['failures'] === 1 && $GLOBALS['replace_calls'] === 0, 'wrong Authenticator code records a failure and does not replace Recovery Codes');
 $check(is_string($encoded) && !str_contains($encoded, '111111'), 'wrong Authenticator code is never reflected in the API response');
 
 $GLOBALS['verify_result'] = true;
-$response = api_account_totp_recovery_generate(1, ['code' => '654321']);
+$response = api_account_totp_recovery_generate(1, ['code' => '654321', 'current_password' => 'fixture-current']);
 $body = $response['body']['data'] ?? [];
 $encoded = json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 $check($response['status'] === 200 && ($body['state'] ?? '') === 'enabled', 'valid Authenticator code generates a Recovery Code set');
@@ -101,11 +127,11 @@ $check(is_array($body['recovery_codes'] ?? null) && count($body['recovery_codes'
 $check($GLOBALS['replace_calls'] === 1 && $GLOBALS['successes'] === 1, 'successful generation replaces the set once and clears the factor failure bucket');
 $check(is_string($encoded) && !str_contains($encoded, '654321'), 'successful response never reflects the Authenticator code');
 
-$response = api_account_totp_dispatch('account.totp.recovery.generate', 1, ['code' => '654321']);
+$response = api_account_totp_dispatch('account.totp.recovery.generate', 1, ['code' => '654321', 'current_password' => 'fixture-current']);
 $check($response['status'] === 200, 'TOTP dispatcher routes Recovery Code generation');
 
 $GLOBALS['verify_throw'] = new AppTotpException('private-secret-detail');
-$response = api_account_totp_recovery_generate(1, ['code' => '222222']);
+$response = api_account_totp_recovery_generate(1, ['code' => '222222', 'current_password' => 'fixture-current']);
 $encoded = json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 $check($response['status'] === 503 && is_string($encoded) && !str_contains($encoded, 'private-secret-detail') && !str_contains($encoded, '222222'), 'TOTP verification failure stays generic and does not expose sensitive input');
 

@@ -255,7 +255,7 @@
         var $result = $container.find('[data-account-recovery-result]').first();
         $list.empty();
         $result.prop('hidden', true);
-        $container.find('[data-account-recovery-totp]').first().val('');
+        $container.find('[data-account-recovery-totp], [data-account-recovery-password]').val('');
     }
 
     function updateRecoveryStatus($container, remaining) {
@@ -311,11 +311,18 @@
     function generateRecoveryCodes($container) {
         var $panel = $container.find('[data-account-recovery-codes]').first();
         var $input = $panel.find('[data-account-recovery-totp]').first();
+        var $password = $panel.find('[data-account-recovery-password]').first();
+        var password = String($password.val() || '');
         var $button = $panel.find('[data-account-recovery-generate]').first();
         var code = String($input.val() || '').trim();
         var idleButtonHtml = $button.html();
 
         if ($container.attr('data-account-totp-status') !== 'enabled' || $button.data('recovery-request-pending') === true) {
+            return;
+        }
+        if (!password) {
+            showNotice('Recovery Code生成のため、現在のパスワードを入力してください。', 'danger');
+            $password.focus();
             return;
         }
         if (!/^[0-9]{6}$/.test(code)) {
@@ -338,6 +345,7 @@
             data: {
                 action: 'account.totp.recovery.generate',
                 csrf_token: csrfToken(),
+                current_password: password,
                 code: code
             }
         })
@@ -362,7 +370,7 @@
             .fail(function (xhr, textStatus) {
                 clearRecoveryPlaintext($container);
                 showNotice(errorMessage(xhr, textStatus, 'Recovery Codeを生成出来ませんでした。'), 'danger');
-                $input.focus();
+                $password.focus();
             })
             .always(function () {
                 var generated = !$panel.find('[data-account-recovery-result]').first().prop('hidden');
@@ -796,8 +804,8 @@
         .on('click.iguguruAccountRecoveryGenerate', '[data-account-recovery-generate]', function () {
             generateRecoveryCodes($(this).closest('[data-account-totp-status]'));
         })
-        .off('keydown.iguguruAccountRecoveryGenerate', '[data-account-recovery-totp]')
-        .on('keydown.iguguruAccountRecoveryGenerate', '[data-account-recovery-totp]', function (event) {
+        .off('keydown.iguguruAccountRecoveryGenerate', '[data-account-recovery-totp], [data-account-recovery-password]')
+        .on('keydown.iguguruAccountRecoveryGenerate', '[data-account-recovery-totp], [data-account-recovery-password]', function (event) {
             if (event.key === 'Enter') {
                 event.preventDefault();
                 generateRecoveryCodes($(this).closest('[data-account-totp-status]'));

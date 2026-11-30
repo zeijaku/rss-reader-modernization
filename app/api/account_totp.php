@@ -162,6 +162,35 @@ function api_account_totp_confirm(int $userId, array $input): array
 }
 
 
+/**
+ * Verify the current owner's password before any sensitive MFA operation.
+ * Reuse the account-settings admission budget, separately from TOTP attempts.
+ * @return array{status:int,body:array<string,mixed>}|null
+ */
+function api_account_totp_password_error(int $userId, array $input): ?array
+{
+    $password = isset($input['current_password']) && is_string($input['current_password'])
+        ? $input['current_password'] : '';
+    if (!account_settings_current_password_is_valid($password)) {
+        return api_error('current_password_invalid', '現在のパスワードを確認してください。', 403);
+    }
+    try {
+        $rate = api_account_settings_rate_status($userId);
+        if ($rate['blocked']) {
+            return api_error('account_settings_throttled', '試行回数が多いため、しばらく待ってから再度お試しください。', 429);
+        }
+        if (!auth_step_up_verify_password($userId, $password)) {
+            api_account_settings_record_failure($userId);
+            return api_error('current_password_invalid', '現在のパスワードを確認してください。', 403);
+        }
+        api_account_settings_record_success($userId);
+        return null;
+    } catch (Throwable $exception) {
+        error_log('Account TOTP password verification failed: ' . $exception::class);
+        return api_error('account_security_unavailable', '本人確認を完了出来ませんでした。', 503);
+    }
+}
+
 /** @return array{status:int,body:array<string,mixed>} */
 function api_account_totp_recovery_generate(int $userId, array $input): array
 {
@@ -182,6 +211,11 @@ function api_account_totp_recovery_generate(int $userId, array $input): array
             return api_error('totp_not_enabled', '2段階認証が有効ではありません。', 409);
         }
 
+        $passwordError = api_account_totp_password_error($userId, $input);
+        if ($passwordError !== null) {
+            return $passwordError;
+        }
+
         $throttle = auth_2fa_throttle_status($userId, $ipAddress, null, true);
         if (($throttle['blocked'] ?? false) === true) {
             return api_error('totp_throttled', '試行回数が多いため、しばらく待ってから再度お試しください。', 429);
@@ -196,7 +230,7 @@ function api_account_totp_recovery_generate(int $userId, array $input): array
 
         if (!auth_totp_verify_enabled_code($userId, $code)) {
             auth_2fa_throttle_record_failure($userId, $ipAddress);
-            auth_audit_log_record('recovery_codes_generate', 'failure', $userId, null, 'totp');
+            auth_audit_log_record('recovery_codes_generate', 'failure', $userId, null, 'password+totp');
             return api_error('totp_code_invalid', '6桁コードを確認してください。', 403);
         }
 
@@ -220,7 +254,7 @@ function api_account_totp_recovery_generate(int $userId, array $input): array
         }
 
         auth_2fa_throttle_record_success($userId, $ipAddress);
-        auth_audit_log_record('recovery_codes_generate', 'success', $userId, null, 'totp');
+        auth_audit_log_record('recovery_codes_generate', 'success', $userId, null, 'password+totp');
 
         // Plaintext Recovery Codes are returned exactly once to this authenticated,
         // CSRF-validated no-store response. The database contains hashes only.

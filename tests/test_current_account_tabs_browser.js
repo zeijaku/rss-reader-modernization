@@ -117,14 +117,21 @@ function formContract() {
                 await page.locator('[data-account-security-panel]').evaluate(n=>window.jQuery(n).trigger('accountStepUpRequired'));
                 await page.locator('[data-account-recovery-manage]').evaluate(n=>n.open=true);
                 await page.locator('[data-account-recovery-totp]').fill('123456');
+                const recoveryRequestCount=requests.length;
+                await page.locator('[data-account-recovery-generate]').click();
+                check(requests.length===recoveryRequestCount,'missing recovery password prevents API call: '+tag);
+                await page.locator('[data-account-recovery-password]').fill('fixture-recovery-password');
                 await page.locator('[data-account-recovery-generate]').click();
                 await page.waitForFunction(()=>document.querySelectorAll('[data-account-recovery-code]').length===10);
+                check(requests.at(-1).action==='account.totp.recovery.generate' && requests.at(-1).current_password==='fixture-recovery-password' && requests.at(-1).code==='123456','recovery requires password plus fresh TOTP: '+tag);
+                check(await page.locator('[data-account-recovery-password]').inputValue()==='', 'recovery password cleared after request: '+tag);
                 check(await page.locator('[data-account-recovery-code]').evaluateAll(ns=>ns.every(n=>n.textContent.length===29 && n.scrollWidth<=n.clientWidth+1)),'new recovery code set renders without horizontal overflow: '+tag);
                 await page.locator('#accountSecurityTab').click();await page.locator('[data-account-session-password]').fill('fixture-session-password');await page.locator('[data-account-session-revoke]').click();await page.waitForFunction(()=>document.querySelectorAll('[data-account-session-row]').length===1);
                 check(requests.at(-1).action==='account.session.revoke' && requests.at(-1).session_id==='2' && requests.at(-1).current_password==='fixture-session-password','session action delegates with fresh password from security scope: '+tag);
                 check(await page.locator('[data-account-session-password]').inputValue()==='', 'session password cleared after request: '+tag);
                 await page.locator('[data-account-security-manage]').evaluate(n=>n.open=true);
                 await page.locator('[data-account-stepup-password]').fill('fixture-password');await page.locator('[data-account-stepup-code]').fill('123456');
+                await page.locator('[data-account-recovery-password]').fill('fixture-unsent-password');
             }
             if(mode==='pending') {
                 await page.locator('#accountSecurityTab').click();await page.locator('[data-account-totp-provisioning-show]').click();
@@ -137,6 +144,7 @@ function formContract() {
             }
             await page.locator('#accountActivityTab').click();await page.keyboard.press('Escape');await page.waitForSelector('#accountSettings.show',{state:'hidden'});await page.waitForFunction(()=>!document.querySelector('.modal-backdrop'));
             check(await page.inputValue('#accountCurrentPassword')==='' && await page.locator('[data-account-stepup-password]').evaluateAll(ns=>ns.every(n=>n.value==='')),'close clears password / security-factor inputs: '+tag);
+            check(await page.locator('[data-account-recovery-password]').evaluateAll(ns=>ns.every(n=>n.value==='')),'close clears unsent recovery password: '+tag);
             check(await page.locator('[data-account-recovery-list]').evaluateAll(ns=>ns.every(n=>n.childNodes.length===0)) && await page.locator('[data-account-recovery-result]').evaluateAll(ns=>ns.every(n=>n.hidden)),'close clears Recovery Code plaintext: '+tag);
             check(await page.locator('[data-account-totp-secret]').evaluateAll(ns=>ns.every(n=>n.textContent==='')) && await page.locator('[data-account-totp-qr]').evaluateAll(ns=>ns.every(n=>n.childNodes.length===0)),'close removes provisioning secret / QR: '+tag);
             await page.locator('#open').click();await page.waitForSelector('#accountSettings.show');await page.waitForFunction(()=>document.getElementById('accountSettings').contains(document.activeElement));check(await page.locator('#accountBasicTab').getAttribute('aria-selected')==='true','reopen resets to Basic: '+tag);
