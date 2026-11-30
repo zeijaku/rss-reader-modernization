@@ -177,6 +177,19 @@ $check(auth_audit_log_list(9) === [], 'later registration cannot inherit previou
 $GLOBALS['h_audit_pdo']->userIdentity[10] = $unknown;
 $check(auth_audit_log_record('login', 'failure', null, $unknown, 'password') && auth_audit_log_list(9) === [] && auth_audit_log_list(10) === [], 'ambiguous target remains unbound');
 $GLOBALS['h_audit_pdo']->failAudit = true;
-$check(auth_audit_log_record('logout', 'success', 7, null, null) === false, 'audit-table outage is best-effort and does not throw into authentication flow');
+$logPath = tempnam(sys_get_temp_dir(), 'rss-audit-failure-');
+if (!is_string($logPath)) { throw new RuntimeException('Cannot create log fixture'); }
+$oldLog = ini_get('error_log');
+ini_set('error_log', $logPath);
+try {
+    $check(auth_audit_log_record('logout', 'success', 7, null, null) === false, 'audit-table outage is best-effort and does not throw into authentication flow');
+    $check(auth_audit_log_record('login', 'failure', 7, null, 'password') === false, 'repeated audit failure still returns false');
+    $logged = file_get_contents($logPath);
+    $check(is_string($logged) && substr_count($logged, 'Authentication audit write failed.') === 1, 'production-mode diagnostic emitted once per request');
+    $check(is_string($logged) && !str_contains($logged, 'table unavailable') && !str_contains($logged, $identity), 'diagnostic contains neither exception message nor identity');
+} finally {
+    ini_set('error_log', (string)$oldLog);
+    @unlink($logPath);
+}
 
 exit($failed === 0 ? 0 : 1);

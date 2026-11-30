@@ -72,6 +72,22 @@ function auth_audit_log_ip_hash(?string $ipAddress = null): ?string
     return hash_hmac('sha256', 'auth-audit-ip:v1:' . $ipAddress, (string) INI_HASH_KEY);
 }
 
+/** Report one fixed diagnostic per request without leaking event/identity/exception details. */
+function auth_audit_log_report_write_failure(): void
+{
+    static $reported = false;
+    if ($reported) {
+        return;
+    }
+    $reported = true;
+    // A failing diagnostic sink must never break the primary action.
+    try {
+        @error_log('Authentication audit write failed.');
+    } catch (Throwable) {
+        // Preserve best-effort semantics even with a custom PHP error handler.
+    }
+}
+
 /**
  * Best-effort Security Activity write.
  *
@@ -127,13 +143,15 @@ function auth_audit_log_record(
             ':ip_hash' => auth_audit_log_ip_hash(),
             ':created_at' => date('Y-m-d H:i:s'),
         ]);
-        return $stmt->rowCount() === 1;
-    } catch (Throwable $exception) {
+        if ($stmt->rowCount() === 1) {
+            return true;
+        }
+        auth_audit_log_report_write_failure();
+        return false;
+    } catch (Throwable) {
         // Keep the primary authentication/security action available if the
         // additive audit table has not yet been migrated or is temporarily down.
-        if (defined('APP_DEBUG') && APP_DEBUG) {
-            error_log('Authentication audit write failed: ' . $exception::class);
-        }
+        auth_audit_log_report_write_failure();
         return false;
     }
 }

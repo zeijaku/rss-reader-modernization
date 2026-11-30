@@ -32,7 +32,7 @@ check("hash_hmac('sha256', 'auth-audit-ip:v1:'" in audit, 'REMOTE_ADDR is transf
 check('HTTP_X_FORWARDED_FOR' not in audit and 'HTTP_CF_CONNECTING_IP' not in audit, 'Audit does not trust proxy forwarding headers implicitly')
 check("in_array($event, auth_audit_log_allowed_events(), true)" in audit, 'Audit events are allowlisted')
 check("in_array($result, ['success', 'failure'], true)" in audit, 'Audit results are allowlisted')
-check("if (defined('APP_DEBUG') && APP_DEBUG)" in audit, 'Audit DB failures do not spam production logs or break authentication')
+check("static $reported = false;" in audit and "if ($reported)" in audit and "@error_log('Authentication audit write failed.');" in audit, 'Audit DB failure emits a fixed production diagnostic once per request without changing best-effort behavior')
 
 # Secret material must not be accepted as columns or event payload fields.
 for forbidden in ['auth_audit_log_password','auth_audit_log_totp_code','auth_audit_log_recovery_code','auth_audit_log_totp_secret','auth_audit_log_session_id','auth_audit_log_user_agent','auth_audit_log_ip_address']:
