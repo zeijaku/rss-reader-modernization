@@ -116,7 +116,11 @@ function opml_parse(string $xml): array
     $previous = libxml_use_internal_errors(true);
     libxml_clear_errors();
     try {
-        $root = simplexml_load_string($xml, SimpleXMLElement::class, LIBXML_NONET | LIBXML_NOCDATA | LIBXML_COMPACT);
+        $flags = LIBXML_NONET | LIBXML_NOCDATA | LIBXML_COMPACT;
+        if (defined('LIBXML_NO_XXE')) {
+            $flags |= constant('LIBXML_NO_XXE');
+        }
+        $root = simplexml_load_string($xml, SimpleXMLElement::class, $flags);
         if (!$root instanceof SimpleXMLElement || strtolower($root->getName()) !== 'opml') {
             throw new InvalidArgumentException('Invalid OPML document.');
         }
