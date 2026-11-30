@@ -89,7 +89,7 @@ function auth_recovery_code_status(int $userId): array
  *
  * @return array{ok:bool,reason?:string,codes?:array<int,string>}
  */
-function auth_recovery_code_replace(int $userId, int $count = AUTH_RECOVERY_CODE_COUNT): array
+function auth_recovery_code_replace(int $userId, int $count = AUTH_RECOVERY_CODE_COUNT, ?string $expectedEnrollment = null): array
 {
     if ($userId <= 0 || $count < 1 || $count > AUTH_RECOVERY_CODE_COUNT) {
         return ['ok' => false, 'reason' => 'invalid_request'];
@@ -115,6 +115,26 @@ function auth_recovery_code_replace(int $userId, int $count = AUTH_RECOVERY_CODE
     $pdo = conn_db();
     try {
         $pdo->beginTransaction();
+
+        // Lock the enabled enrollment before changing its recovery set. TOTP
+        // disable uses the same row lock, so a stale issuance cannot resurrect
+        // codes after disable/re-enrollment. Bind API issuance to the envelope
+        // observed before successful factor verification.
+        $sql = 'SELECT auth_totp_secret, auth_totp_enabled_at FROM ' . db_table_name('auth_totp')
+            . ' WHERE auth_totp_user_id = :user_id LIMIT 1';
+        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $sql .= ' FOR UPDATE';
+        }
+        $lock = $pdo->prepare($sql);
+        $lock->execute([':user_id' => $userId]);
+        $enrollment = $lock->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($enrollment) || !is_string($enrollment['auth_totp_enabled_at'] ?? null)
+            || $enrollment['auth_totp_enabled_at'] === '' || !is_string($enrollment['auth_totp_secret'] ?? null)
+            || $enrollment['auth_totp_secret'] === ''
+            || ($expectedEnrollment !== null && !hash_equals($expectedEnrollment, hash('sha256', $enrollment['auth_totp_secret'])))) {
+            $pdo->rollBack();
+            return ['ok' => false, 'reason' => 'state_changed'];
+        }
 
         $delete = $pdo->prepare(
             'DELETE FROM ' . db_table_name('auth_recovery_code') . ' WHERE auth_recovery_code_user_id = :user_id'

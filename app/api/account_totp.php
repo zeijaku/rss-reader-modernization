@@ -187,13 +187,23 @@ function api_account_totp_recovery_generate(int $userId, array $input): array
             return api_error('totp_throttled', '試行回数が多いため、しばらく待ってから再度お試しください。', 429);
         }
 
+        $enrollment = auth_totp_record($userId);
+        if (!is_array($enrollment) || !is_string($enrollment['auth_totp_secret'] ?? null)
+            || $enrollment['auth_totp_secret'] === '') {
+            return api_error('totp_state_changed', '2FAの状態が変更されています。画面を再読込してください。', 409);
+        }
+        $expectedEnrollment = hash('sha256', $enrollment['auth_totp_secret']);
+
         if (!auth_totp_verify_enabled_code($userId, $code)) {
             auth_2fa_throttle_record_failure($userId, $ipAddress);
             auth_audit_log_record('recovery_codes_generate', 'failure', $userId, null, 'totp');
             return api_error('totp_code_invalid', '6桁コードを確認してください。', 403);
         }
 
-        $result = auth_recovery_code_replace($userId);
+        $result = auth_recovery_code_replace($userId, AUTH_RECOVERY_CODE_COUNT, $expectedEnrollment);
+        if (($result['reason'] ?? '') === 'state_changed') {
+            return api_error('totp_state_changed', '2FAの状態が変更されています。画面を再読込してください。', 409);
+        }
         if (($result['ok'] ?? false) !== true || !is_array($result['codes'] ?? null)) {
             return api_error('recovery_code_generate_failed', 'Recovery Codeを生成出来ませんでした。', 409);
         }

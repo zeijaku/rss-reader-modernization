@@ -28,6 +28,7 @@ final class V132bTotpPDO extends PDO
         3 => ['user_id' => 3, 'user_flag' => 1],
     ];
     public array $totp = [];
+    public ?string $replaceEnvelopeBeforeUpdate = null;
     private bool $transaction = false;
     private ?array $snapshot = null;
 
@@ -141,8 +142,16 @@ final class V132bTotpStatement extends PDOStatement
 
         if (str_starts_with($this->sql, 'UPDATE ig_auth_totp SET auth_totp_enabled_at')) {
             $id = (int) ($params[':user_id'] ?? 0);
+            if (!str_contains($this->sql, 'auth_totp_secret = :expected_secret')) {
+                throw new RuntimeException('TOTP update must compare the verified envelope');
+            }
+            if ($this->pdo->replaceEnvelopeBeforeUpdate !== null) {
+                $this->pdo->totp[$id]['auth_totp_secret'] = $this->pdo->replaceEnvelopeBeforeUpdate;
+                $this->pdo->replaceEnvelopeBeforeUpdate = null;
+            }
             $row = $this->pdo->totp[$id] ?? null;
-            if (is_array($row) && $row['auth_totp_enabled_at'] === null) {
+            if (is_array($row) && $row['auth_totp_enabled_at'] === null
+                && hash_equals($row['auth_totp_secret'], (string) ($params[':expected_secret'] ?? ''))) {
                 $this->pdo->totp[$id]['auth_totp_enabled_at'] = (string) ($params[':enabled_at'] ?? '');
                 $this->pdo->totp[$id]['auth_totp_updated_at'] = (string) ($params[':updated_at'] ?? '');
                 $this->pdo->totp[$id]['auth_totp_last_used_step'] = (int) ($params[':last_used_step'] ?? -1);
@@ -153,12 +162,20 @@ final class V132bTotpStatement extends PDOStatement
 
         if (str_starts_with($this->sql, 'UPDATE ig_auth_totp SET auth_totp_last_used_step')) {
             $id = (int) ($params[':user_id'] ?? 0);
+            if (!str_contains($this->sql, 'auth_totp_secret = :expected_secret')) {
+                throw new RuntimeException('TOTP update must compare the verified envelope');
+            }
+            if ($this->pdo->replaceEnvelopeBeforeUpdate !== null) {
+                $this->pdo->totp[$id]['auth_totp_secret'] = $this->pdo->replaceEnvelopeBeforeUpdate;
+                $this->pdo->replaceEnvelopeBeforeUpdate = null;
+            }
             $step = (int) ($params[':compare_step'] ?? -1);
             $row = $this->pdo->totp[$id] ?? null;
             $last = is_array($row) ? $row['auth_totp_last_used_step'] : null;
             if (is_array($row)
                 && is_string($row['auth_totp_enabled_at'])
                 && $row['auth_totp_enabled_at'] !== ''
+                && hash_equals($row['auth_totp_secret'], (string) ($params[':expected_secret'] ?? ''))
                 && ($last === null || (int) $last < $step)) {
                 $this->pdo->totp[$id]['auth_totp_last_used_step'] = $step;
                 $this->pdo->totp[$id]['auth_totp_updated_at'] = (string) ($params[':updated_at'] ?? '');
@@ -247,12 +264,24 @@ $correctCode = auth_totp_code_at((string) $rawEnrollmentSecret, $timestamp);
 $wrongCode = $correctCode === '000000' ? '000001' : '000000';
 $wrongEnable = auth_totp_enable_with_code(1, $wrongCode, $timestamp);
 $check(($wrongEnable['reason'] ?? '') === 'invalid_code' && auth_totp_status(1)['enabled'] === false, 'Wrong enrollment code does not enable 2FA');
+// Simulate replacement after SELECT/verification but before SQL UPDATE.
+$originalEnvelope = (string) $pdo->totp[1]['auth_totp_secret'];
+$replacementEnvelope = auth_totp_encrypt_secret(1, auth_totp_secret_generate());
+$pdo->replaceEnvelopeBeforeUpdate = $replacementEnvelope;
+$race = auth_totp_enable_with_code(1, $correctCode, $timestamp);
+$check(($race['reason'] ?? '') === 'state_changed' && !auth_totp_status(1)['enabled'], 'old enrollment proof cannot enable a replacement secret');
+$pdo->totp[1]['auth_totp_secret'] = $originalEnvelope;
 $enabled = auth_totp_enable_with_code(1, $correctCode, $timestamp);
 $check(($enabled['ok'] ?? false) === true && auth_totp_status(1)['enabled'] === true, 'First valid code atomically enables 2FA');
 $check(auth_totp_verify_enabled_code(1, $correctCode, $timestamp) === false, 'Enrollment code cannot be replayed immediately after enablement');
 
 $nextTimestamp = $timestamp + 30;
 $nextCode = auth_totp_code_at((string) $rawEnrollmentSecret, $nextTimestamp);
+$beforeStep = $pdo->totp[1]['auth_totp_last_used_step'];
+$pdo->replaceEnvelopeBeforeUpdate = $replacementEnvelope;
+$check(!auth_totp_verify_enabled_code(1, $nextCode, $nextTimestamp)
+    && $pdo->totp[1]['auth_totp_last_used_step'] === $beforeStep, 'old TOTP proof cannot consume a step in replacement enrollment');
+$pdo->totp[1]['auth_totp_secret'] = $originalEnvelope;
 $check(auth_totp_verify_enabled_code(1, $nextCode, $nextTimestamp), 'Next valid TOTP code is accepted');
 $check(!auth_totp_verify_enabled_code(1, $nextCode, $nextTimestamp), 'Accepted TOTP time-step cannot be replayed');
 $futureCode = auth_totp_code_at((string) $rawEnrollmentSecret, $nextTimestamp + 30);

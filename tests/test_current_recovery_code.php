@@ -6,11 +6,14 @@ final class DRecoveryPDO extends PDO
 {
     /** @var array<int,array<string,mixed>> */
     public array $rows = [];
+    public string $enrollment = 'fixture-encrypted-envelope';
+    public bool $enabled = true;
     private int $nextId = 1;
     private bool $tx = false;
     private array $snapshot = [];
 
     public function __construct() {}
+    public function getAttribute(int $attribute): mixed { return $attribute === PDO::ATTR_DRIVER_NAME ? 'mysql' : null; }
     public function prepare(string $query, array $options = []): PDOStatement|false { return new DRecoveryStatement($this, $query); }
     public function beginTransaction(): bool { $this->snapshot = $this->rows; $this->tx = true; return true; }
     public function commit(): bool { $this->tx = false; return true; }
@@ -35,6 +38,15 @@ final class DRecoveryStatement extends PDOStatement
         $params ??= [];
         $this->fetchedRows = [];
         $this->affected = 0;
+
+        if (str_starts_with($this->sql, 'SELECT auth_totp_secret, auth_totp_enabled_at')) {
+            if (!str_ends_with($this->sql, 'FOR UPDATE') || !$this->pdo->inTransaction()) {
+                throw new RuntimeException('Recovery issuance must lock enrollment in transaction');
+            }
+            $this->fetchedRows[] = ['auth_totp_secret' => $this->pdo->enrollment,
+                'auth_totp_enabled_at' => $this->pdo->enabled ? '2026-09-06 19:30:00' : null];
+            return true;
+        }
 
         if (str_starts_with($this->sql, 'SELECT COUNT(*) AS total_count')) {
             $userId = (int) ($params[':user_id'] ?? 0);
@@ -175,4 +187,12 @@ $check(auth_recovery_code_hash(1, $v2) === hash('sha256', 'rss-reader:recovery-c
 $check(!auth_recovery_code_consume(1, substr($v2, 0, 16)), 'truncated new code is not accepted');
 $check(!auth_recovery_code_consume(2, $v2), 'new code cannot cross owner boundary');
 $check(auth_recovery_code_consume(1, $v2) && !auth_recovery_code_consume(1, $v2), 'new code is consumed exactly once');
+$originalRows = $pdo->rows;
+$expected = hash('sha256', $pdo->enrollment);
+$pdo->enrollment = 'replacement-enrollment';
+$race = auth_recovery_code_replace(1, AUTH_RECOVERY_CODE_COUNT, $expected);
+$check(($race['reason'] ?? '') === 'state_changed' && $pdo->rows === $originalRows, 'stale enrollment proof cannot replace recovery set');
+$pdo->enabled = false;
+$race = auth_recovery_code_replace(1, AUTH_RECOVERY_CODE_COUNT, hash('sha256', $pdo->enrollment));
+$check(($race['reason'] ?? '') === 'state_changed' && $pdo->rows === $originalRows, 'disabled enrollment cannot resurrect recovery set');
 exit($failed === 0 ? 0 : 1);

@@ -458,13 +458,14 @@ function auth_totp_enable_with_code(int $userId, string $code, ?int $timestamp =
         $stmt = conn_db()->prepare(
             'UPDATE ' . db_table_name('auth_totp') . ' SET auth_totp_enabled_at = :enabled_at, '
             . 'auth_totp_updated_at = :updated_at, auth_totp_last_used_step = :last_used_step '
-            . 'WHERE auth_totp_user_id = :user_id AND auth_totp_enabled_at IS NULL'
+            . 'WHERE auth_totp_user_id = :user_id AND auth_totp_enabled_at IS NULL AND auth_totp_secret = :expected_secret'
         );
         $stmt->execute([
             ':enabled_at' => $now,
             ':updated_at' => $now,
             ':last_used_step' => $step,
             ':user_id' => $userId,
+            ':expected_secret' => (string) $row['auth_totp_secret'],
         ]);
         if ($stmt->rowCount() !== 1) {
             return ['ok' => false, 'reason' => 'state_changed'];
@@ -495,13 +496,14 @@ function auth_totp_verify_enabled_code(int $userId, string $code, ?int $timestam
         $stmt = conn_db()->prepare(
             'UPDATE ' . db_table_name('auth_totp') . ' SET auth_totp_last_used_step = :last_used_step, '
             . 'auth_totp_updated_at = :updated_at WHERE auth_totp_user_id = :user_id '
-            . 'AND auth_totp_enabled_at IS NOT NULL '
+            . 'AND auth_totp_enabled_at IS NOT NULL AND auth_totp_secret = :expected_secret '
             . 'AND (auth_totp_last_used_step IS NULL OR auth_totp_last_used_step < :compare_step)'
         );
         $stmt->execute([
             ':last_used_step' => $step,
             ':updated_at' => app_now(),
             ':user_id' => $userId,
+            ':expected_secret' => (string) $row['auth_totp_secret'],
             ':compare_step' => $step,
         ]);
         return $stmt->rowCount() === 1;

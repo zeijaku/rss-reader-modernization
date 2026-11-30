@@ -41,7 +41,14 @@ function auth_totp_verify_enabled_code(int $userId, string $code): bool
     if ($GLOBALS['verify_throw'] instanceof Throwable) { throw $GLOBALS['verify_throw']; }
     return (bool) $GLOBALS['verify_result'];
 }
-function auth_recovery_code_replace(int $userId): array { $GLOBALS['replace_calls']++; return $GLOBALS['replace_result']; }
+function auth_totp_record(int $userId): array { return ['auth_totp_secret' => 'fixture-encrypted-envelope']; }
+function auth_recovery_code_replace(int $userId, int $count, ?string $expectedEnrollment): array {
+    if ($count !== AUTH_RECOVERY_CODE_COUNT || $expectedEnrollment !== hash('sha256', 'fixture-encrypted-envelope')) {
+        throw new RuntimeException('issuance must bind verified enrollment');
+    }
+    $GLOBALS['replace_calls']++;
+    return $GLOBALS['replace_result'];
+}
 function auth_2fa_throttle_status(int $userId, string $ipAddress): array { return $GLOBALS['throttle']; }
 function auth_2fa_throttle_record_failure(int $userId, string $ipAddress): void { $GLOBALS['failures']++; }
 function auth_2fa_throttle_record_success(int $userId, string $ipAddress): void { $GLOBALS['successes']++; }

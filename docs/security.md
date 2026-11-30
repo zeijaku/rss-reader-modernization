@@ -379,3 +379,7 @@ Email/password update APIs check current MFA state on the server before reservin
 ### D5 session revocation reauthentication
 
 Individual/all-other Session revocation now requires the current password for every request (one fresh factor). The existing password attempt admission and failure buckets are reused; invalid/missing password cannot revoke a Session, a valid password cannot override owner scoping, and strict positive Session IDs reject malformed inputs. Password is cleared from the input before the request and on Account Settings close; never recorded in audit telemetry. Normal logout of the current Session is unchanged. No schema/config change.
+
+### D5 TOTP enrollment concurrency
+
+Confirmation and enabled-code consumption now compare the exact verified encrypted Secret envelope in the conditional UPDATE, in addition to owner, enabled state and replay step. If a concurrent change or re-encryption occurs, the proof fails closed and the user retries. Recovery generation binds the verified enrollment snapshot to its replacement transaction; the transaction locks the same TOTP row as disable, rechecks enabled state and envelope hash, and refuses stale issuance before deleting or inserting recovery rows. No key/secret format, TOTP clock-skew window, schema or prior enrollment changes. Synthetic fixtures inject changes between SELECT and UPDATE; full simultaneous production workload not exercised.
