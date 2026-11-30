@@ -11,7 +11,7 @@ Repository全体のThird-Party Noticeは [`../THIRD_PARTY_NOTICES.md`](../THIRD_
 | Bootstrap | 5.3.8 | `public/css/bootstrap-5.3.8.min.css`, `public/js/bootstrap.bundle-5.3.8.min.js` | MIT |
 | Bootswatch | 5.3.8 | 7 Theme CSS | MIT |
 | jQuery | 3.7.1 full build | `public/js/jquery-3.7.1.min.js` | MIT |
-| Popper | Bootstrap bundle内蔵 | standalone runtime fileなし | MIT |
+| Popper | 2.11.8 (Bootstrap 5.3.8 upstream lock) | standalone runtime fileなし | MIT |
 | Font Awesome Free | 6.7.2 | `public/css/all.css`, TTF / WOFF2 | CC BY 4.0 / SIL OFL 1.1 / MIT |
 | hls.js | 1.7.3 | `public/js/hls-1.7.3.min.js` をHLS Widget使用時だけlazy load | Apache-2.0 |
 | PHPMailer | 7.1.1 | `app/mail/vendor/phpmailer/phpmailer/` | LGPL-2.1-only |
@@ -51,7 +51,7 @@ Gmail OAuth2はApplication側のMail機能として実装済みで、Password方
 
 ImapEngine 1.25.6 と推移依存関係は `tools/mail-runtime/composer.json` / `composer.lock` で固定します。D5 の CI で実際に解決・監査済みの 38 package を採用し、PHP platform 8.3.0 を維持します。Runtime build は lock をコピーし、`composer install --no-dev --no-scripts --no-plugins`、`composer audit --locked`、実行環境の platform 検査を実施します。解決結果を勝手に更新しません。更新時は意図的に lock を再生成し、差分・ライセンス・advisory・回帰を確認します。
 
-Composer package/license の正本は lock 内の `packages` と各 vendor 同梱 License です（MIT / BSD-2-Clause）。Composer audit は vendored frontend / PHPMailer の監査を代替しません。
+Composer package/license の正本は lock 内の `packages` と各 vendor 同梱 License です（MIT / BSD-2-Clause）。Composer audit は vendored frontend / PHPMailer の監査を代替しません。別途 `tools/audit_vendored_dependencies.py` が上記の配布対象の正確な package/version を GitHub Global Security Advisories API（reviewed, non-withdrawn）で照合します。Popper は Bootstrap v5.3.8 upstream package-lock.json の 2.11.8 を根拠にしています。通信失敗や該当 advisory があれば CI を失敗させ、手動 review を要求します。該当なしは既知 advisory の範囲での結果であり、全脆弱性の不存在を意味しません。
 
 ## Removed legacy runtime dependencies
 

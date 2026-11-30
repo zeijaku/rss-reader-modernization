@@ -52,6 +52,9 @@ jobs:
           php -r 'require $argv[1]."/app/auth.php"; if (!auth_common_password_is_blocked("passwordpassword")) { exit(1); } echo "PASS: packaged offline password policy".PHP_EOL;' "$RSS_RUNTIME_TEST_ROOT"
           python3 tests/test_current_memo_http.py
 
+      - name: Audit exact vendored dependency versions
+        run: python3 tools/audit_vendored_dependencies.py
+
   regression:
     name: PHP ${{ matrix.php }} regression
     runs-on: ubuntu-latest
