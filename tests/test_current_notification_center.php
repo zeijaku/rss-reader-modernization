@@ -18,4 +18,16 @@ if(!notification_mark_read(1,$a['notification_id'])||notification_list(1)['unrea
 notification_upsert(1,'warning','system',null,'test:second','Second','',$now,null);
 if(notification_mark_all_read(1)!==1) throw new RuntimeException('read all failed');
 if(!notification_hide(1,$a['notification_id'])||count(notification_list(1)['notifications'])!==1) throw new RuntimeException('hide failed');
+// Preserve the notification itself but remove invalid legacy navigation.
+foreach (['javascript:alert(1)', 'https://example.invalid/', '//example.invalid/', './' . chr(92) . 'evil.invalid', "./?a=" . chr(10)] as $unsafe) {
+    $stmt=$pdo->prepare('UPDATE rss_notification SET notification_target_url=? WHERE notification_owner=1 AND notification_hidden_at IS NULL');
+    $stmt->execute([$unsafe]);
+    $rows=notification_list(1)['notifications'];
+    if(count($rows)!==1||$rows[0]['target_url']!==null) throw new RuntimeException('unsafe legacy target not removed');
+}
+foreach (['./?tab=0', '?calendar=2', '#target'] as $safe) {
+    $stmt->execute([$safe]);
+    if(notification_list(1)['notifications'][0]['target_url']!==$safe) throw new RuntimeException('valid target changed');
+}
+echo "PASS: notification legacy target rejection and internal navigation preservation\n";
 echo "notification center backend tests passed\n";

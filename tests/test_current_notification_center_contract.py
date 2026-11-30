@@ -12,6 +12,8 @@ def test_notification_center_contract():
     assert "data-notification-open" in index and "data-notification-badge" in index
     assert "notification-center.js" in index and "notification-center.css" in index
     assert "textContent" in js and ".html(" not in js
+    assert "notification_safe_stored_target($row['notification_target_url'])" in notification
+    assert "safeTarget(item.target_url)" in js and "u.origin===window.location.origin" in js
     assert "notification_owner" in mig and "notification_owner" in schema
     assert "uq_notification_owner_source" in mig and "uq_notification_owner_source" in schema
     assert "PDO::ATTR_EMULATE_PREPARES => false" in db
