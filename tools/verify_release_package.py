@@ -8,6 +8,9 @@ import re
 import sys
 import zipfile
 
+sys.dont_write_bytecode = True
+from runtime_sbom import encode_inventory
+
 SEMVER = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 FORBIDDEN_EXACT = {'config/local.php', '.env', 'rss.sql', 'rss.zip'}
 FORBIDDEN_SUFFIXES = (
@@ -26,7 +29,7 @@ REQUIRED = {
     'docs/installation.md', 'docs/update.md', 'docs/update-history.md', 'docs/configuration.md',
     'docs/backup-and-restore.md', 'docs/rollback.md', 'docs/deployment-checklist.md',
     'docs/release-package.md', 'docs/tag-and-github-release.md',
-    'RELEASE_BUILD.txt', 'RELEASE_MANIFEST.sha256',
+    'RELEASE_BUILD.txt', 'RELEASE_MANIFEST.sha256', 'RUNTIME_SBOM.json',
 }
 
 checks = 0
@@ -124,6 +127,8 @@ def main() -> int:
 
         status = metadata.get('package_status')
         app_version = metadata.get('application_version', '')
+        check(archive.read(relative['RUNTIME_SBOM.json']) == encode_inventory(app_version, relative, lambda p: archive.read(relative[p])),
+              'runtime SBOM matches actual packaged versions, licenses and file hashes')
         if status == 'PREVIEW':
             expected_top = f'rss-reader-modernization-{release}-preview'
         elif status == 'RELEASE_CANDIDATE':

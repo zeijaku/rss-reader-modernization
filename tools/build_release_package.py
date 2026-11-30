@@ -9,6 +9,9 @@ import stat
 import sys
 import zipfile
 
+sys.dont_write_bytecode = True
+from runtime_sbom import encode_inventory
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 SEMVER = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
@@ -233,6 +236,7 @@ def build(mode: str, release: str, output_dir: Path, mail_dependencies_dir: Path
         rel: path.read_bytes() for rel, path in source_files.items()
     }
     payload['RELEASE_BUILD.txt'] = build_text
+    payload['RUNTIME_SBOM.json'] = encode_inventory(version, payload, payload.__getitem__)
     manifest_lines = [
         f'{sha256_bytes(data)}  {rel}' for rel, data in sorted(payload.items())
     ]
