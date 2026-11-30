@@ -1008,7 +1008,8 @@
         if (location === null) {
             return;
         }
-        common.apiRequest('widget.list', {widget_location: String(location)}, 5000)
+        (typeof common.initialWidgetList === 'function' ? common.initialWidgetList(location)
+            : common.apiRequest('widget.list', {widget_location: String(location)}, 5000))
             .done(function (response) {
                 var result = common.responseData(response);
                 var widgets = result && $.isArray(result.widgets) ? result.widgets : [];
