@@ -19,6 +19,13 @@
         });
     }
 
+    function initialWidgetList(location) {
+        var core = window.IGuguruDashboardCore;
+        return core && typeof core.initialWidgetList === 'function'
+            ? core.initialWidgetList(location)
+            : apiRequest('widget.list', {widget_location: String(location)}, 5000);
+    }
+
     function responseData(data) {
         return data && data.ok === true && data.data ? data.data : null;
     }
@@ -203,6 +210,7 @@
 
     window.iGuguruInformationWidgetCommon = {
         apiRequest: apiRequest,
+        initialWidgetList: initialWidgetList,
         responseData: responseData,
         showNotice: showNotice,
         errorMessage: errorMessage,
@@ -913,7 +921,7 @@
         if (location === null) {
             return;
         }
-        apiRequest('widget.list', {widget_location: String(location)}, 5000)
+        common.initialWidgetList(location)
             .done(function (data) {
                 var result = responseOk(data);
                 var widgets = result && $.isArray(result.widgets) ? result.widgets : [];
@@ -1273,7 +1281,7 @@
     function loadWidgets() {
         var location = currentLocation();
         if (location === null) { return; }
-        apiRequest('widget.list', {widget_location: String(location)}, 5000)
+        common.initialWidgetList(location)
             .done(function (data) {
                 var result = responseData(data);
                 var widgets = result && $.isArray(result.widgets) ? result.widgets : [];
@@ -1608,7 +1616,7 @@
     function loadWidgets() {
         var location = currentLocation();
         if (location === null) { return; }
-        apiRequest('widget.list', {widget_location: String(location)}, 5000)
+        common.initialWidgetList(location)
             .done(function (data) {
                 var result = responseData(data);
                 var widgets = result && $.isArray(result.widgets) ? result.widgets : [];
