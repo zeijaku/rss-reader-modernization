@@ -428,6 +428,11 @@
         updateStepUpFactorInput($container);
     }
 
+    $(document).off('accountStepUpRequired.iguguruAccountStepUp', '[data-account-security-panel]')
+        .on('accountStepUpRequired.iguguruAccountStepUp', '[data-account-security-panel]', function () {
+            resetStepUpUi($(this));
+        });
+
     function markStepUpGranted($container) {
         var $actions = $container.find('[data-account-sensitive-actions]').first();
         $actions.find('[data-account-stepup-password]').first().val('');
@@ -505,7 +510,7 @@
                     updateRecoveryStatus($container, data.data.recovery_remaining);
                 }
                 markStepUpGranted($container);
-                showNotice('本人確認が完了しました。Security設定を変更できます。', 'success');
+                showNotice('本人確認が完了しました。基本設定の変更や2FA解除ができます。', 'success');
             })
             .fail(function (xhr, textStatus) {
                 showNotice(errorMessage(xhr, textStatus, '本人確認を完了出来ませんでした。'), 'danger');

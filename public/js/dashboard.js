@@ -492,6 +492,19 @@
         if (passwordForm && typeof passwordForm.reset === 'function') { passwordForm.reset(); }
     }
 
+    function accountChangeFail(xhr, textStatus) {
+        requestFail(xhr, textStatus);
+        if (xhr && xhr.responseJSON && xhr.responseJSON.error
+            && xhr.responseJSON.error.code === 'step_up_required') {
+            var tab = document.getElementById('accountSecurityTab');
+            if (tab && window.bootstrap && window.bootstrap.Tab) {
+                window.bootstrap.Tab.getOrCreateInstance(tab).show();
+            }
+            $('#accountSettings [data-account-security-manage]').prop('open', true);
+            $('#accountSettings [data-account-security-panel]').trigger('accountStepUpRequired');
+        }
+    }
+
     function changeAccountEmail($form) {
         var $button = $form.find('button[type="submit"]');
         if (!requestStart($button)) { return; }
@@ -507,7 +520,7 @@
                     showNotice('メールアドレスを変更しました', 'success', 2500);
                 }
             })
-            .fail(requestFail)
+            .fail(accountChangeFail)
             .always(function () {
                 $form.find('.accountCurrentPasswordEmail').val('');
                 requestEnd($button);
@@ -537,7 +550,7 @@
                     showNotice('パスワードを変更しました', 'success', 2500);
                 }
             })
-            .fail(requestFail)
+            .fail(accountChangeFail)
             .always(function () {
                 $form.find('input[type="password"]').val('');
                 requestEnd($button);

@@ -282,9 +282,9 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
         </div>
         <div class="mt-3" data-account-sensitive-actions<?php echo $totpState === 'enabled' ? '' : ' hidden'; ?>>
             <details data-account-security-manage>
-                <summary class="small fw-bold">2FAを解除・再設定する</summary>
+                <summary class="small fw-bold">本人確認・2FA解除／再設定</summary>
                 <div class="border rounded bg-light p-3 mt-3">
-                    <p class="small mb-2"><strong>Security設定の変更前に本人確認を行います。</strong></p>
+                    <p class="small mb-2"><strong>メールアドレス・パスワード変更や2FA解除の前に本人確認を行います。</strong></p>
                     <p class="small text-muted mb-3">現在のPasswordと、AuthenticatorまたはRecovery Codeの両方を確認します。本人確認は<?php echo $stepUpMinutes; ?>分間だけ有効です。</p>
 
                     <form data-account-stepup-form<?php echo $stepUpValid ? ' hidden' : ''; ?>>
@@ -313,7 +313,7 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
                     </form>
 
                     <div data-account-stepup-granted<?php echo $stepUpValid ? '' : ' hidden'; ?>>
-                        <div class="alert alert-success py-2 small" role="status"><i class="fas fa-check-circle" aria-hidden="true"></i> 本人確認済みです。短時間だけSecurity設定を変更できます。</div>
+                        <div class="alert alert-success py-2 small" role="status"><i class="fas fa-check-circle" aria-hidden="true"></i> 本人確認済みです。短時間だけ基本設定の変更や2FA解除ができます。</div>
                         <div class="border-top pt-3">
                             <p class="small mb-2"><strong>2段階認証を解除</strong></p>
                             <p class="small text-danger mb-2">解除すると次回LoginからAuthenticator確認を行いません。Recovery Codeもすべて無効になります。</p>

@@ -32,6 +32,8 @@ if (!function_exists('auth_audit_log_record')) {
 }
 
 require_once $root . '/app/account_settings.php';
+// This historical account fixture models a non-enrolled MFA account.
+function auth_totp_status(int $userId): array { return ['enabled' => false]; }
 require_once $root . '/app/api.php';
 
 $checks = 0;
