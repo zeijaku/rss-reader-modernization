@@ -47,9 +47,15 @@ with tempfile.TemporaryDirectory(prefix='v130d-r2-api-') as tmp:
     (harness / 'public').mkdir()
     (harness / 'app/remote_file').mkdir(parents=True)
     shutil.copy2(ROOT / 'public/remote_file_editor_api.php', harness / 'public/remote_file_editor_api.php')
+    shutil.copy2(ROOT / 'app/api_rate_limit.php', harness / 'app/api_rate_limit.php')
 
     (harness / 'app/bootstrap.php').write_text(r'''<?php
 const APP_REMOTE_EDITOR_MAX_BYTES = 64;
+// Use the real limiter with private, fixture-local storage and normal defaults.
+const APP_API_RATE_LIMIT_ENABLED = true;
+const APP_API_RATE_WINDOW = 60;
+const APP_API_RATE_TOTAL_MAX = 600;
+const APP_API_RATE_NETWORK_MAX = 120;
 function app_session_start(): void { if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); } $_SESSION['user_id'] = 1; $_SESSION['csrf_token'] = 'csrf-next'; }
 function app_send_private_no_store_headers(): void {}
 function app_session_user_id(): ?int { return (($_SERVER['HTTP_X_TEST_AUTH'] ?? '') === 'yes') ? 1 : null; }
