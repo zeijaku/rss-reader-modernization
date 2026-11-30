@@ -10,6 +10,7 @@ import zipfile
 
 sys.dont_write_bytecode = True
 from runtime_sbom import encode_inventory
+from dashboard_bundles import build_dashboard_bundles, is_dashboard_bundle
 from package_runtime_state import is_generated_runtime_file, check_empty_placeholder
 
 SEMVER = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
@@ -155,6 +156,14 @@ def main() -> int:
         check(values['APP_VERSION'] == metadata.get('application_version'), 'release metadata matches APP_VERSION')
         check(values['APP_VERSION_LABEL'] == metadata.get('application_label'), 'release metadata matches APP_VERSION_LABEL')
         check(values['APP_ASSET_REVISION'] == metadata.get('application_asset_revision'), 'release metadata matches APP_ASSET_REVISION')
+
+        expected_bundles = build_dashboard_bundles(
+            archive.read(relative['public/index.php']).decode('utf-8'),
+            values['APP_ASSET_REVISION'], lambda p: archive.read(relative[p]))
+        check(set(expected_bundles) == {p for p in relative if is_dashboard_bundle(p)},
+              'runtime contains exactly the current revision dashboard bundles')
+        for path, data in expected_bundles.items():
+            check(archive.read(relative[path]) == data, 'dashboard bundle matches ordered source: ' + path)
 
         notes = archive.read(relative['RELEASE_NOTES.md']).decode('utf-8')
         if status == 'PREVIEW':
