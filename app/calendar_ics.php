@@ -159,6 +159,12 @@ function calendar_ics_create(int $ownerId, array $settings): int
     }
 }
 
+function calendar_ics_url_compare(PDO $pdo, string $parameter): string
+{
+    return $pdo->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql'
+        ? 'BINARY ics_url = BINARY '.$parameter : 'ics_url = '.$parameter.' COLLATE BINARY';
+}
+
 function calendar_ics_update(int $ownerId, int $id, string $name, string $color, ?string $url): bool
 {
     $pdo = conn_db();
@@ -182,13 +188,15 @@ function calendar_ics_update(int $ownerId, int $id, string $name, string $color,
         $sql .= ", ics_raw = NULL, ics_status = 'pending', ics_error_code = '',"
             . ' ics_last_checked_at = NULL, ics_last_success_at = NULL';
     }
-    $sql .= ' WHERE ics_id = :id AND ics_owner = :owner AND ics_url = :previous';
+    $sql .= ' WHERE ics_id = :id AND ics_owner = :owner AND ' . calendar_ics_url_compare($pdo, ':previous');
     $stmt = $pdo->prepare($sql);
     $stmt->execute([
         ':name' => $name, ':color' => $color, ':url' => $stored, ':now' => app_now(), ':previous'=>(string)$owned['ics_url'],
         ':id' => $id, ':owner' => $ownerId,
     ]);
-    return true;
+    if ($stmt->rowCount() === 1) { return true; }
+    $latest = calendar_ics_owned($pdo,$ownerId,$id);
+    return $latest !== null && $latest['ics_url']===$stored && $latest['ics_name']===$name && $latest['ics_color']===$color;
 }
 
 function calendar_ics_delete(int $ownerId, int $id): bool
@@ -291,7 +299,7 @@ function calendar_ics_refresh(int $ownerId, int $id, ?array &$state = null): boo
             'UPDATE ' . db_table_identifier('calendar_ics_subscription')
             . " SET ics_raw = :body, ics_status = 'ok', ics_error_code = '',"
             . ' ics_last_success_at = :now, ics_updated_at = :updated_at'
-            . ' WHERE ics_id = :id AND ics_owner = :owner AND ics_url = :url AND ics_last_checked_at = :checked'
+            . ' WHERE ics_id = :id AND ics_owner = :owner AND ' . calendar_ics_url_compare($pdo, ':url') . ' AND ics_last_checked_at = :checked'
         );
         $params = [
             ':body' => $result['body'],
@@ -304,7 +312,7 @@ function calendar_ics_refresh(int $ownerId, int $id, ?array &$state = null): boo
             'UPDATE ' . db_table_identifier('calendar_ics_subscription')
             . " SET ics_status = 'error', ics_error_code = :error_code,"
             . ' ics_updated_at = :updated_at'
-            . ' WHERE ics_id = :id AND ics_owner = :owner AND ics_url = :url AND ics_last_checked_at = :checked'
+            . ' WHERE ics_id = :id AND ics_owner = :owner AND ' . calendar_ics_url_compare($pdo, ':url') . ' AND ics_last_checked_at = :checked'
         );
         $params = [
             ':error_code' => $result['error_code'],
