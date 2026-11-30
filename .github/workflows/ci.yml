@@ -44,10 +44,29 @@ jobs:
           extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
           tools: composer:v2
           coverage: none
+      # D5: capture public Composer resolution from the already audited build
+      # so it can be reviewed and pinned, rather than guessed.
+      - name: Record resolved public dependency snapshot
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.parse
+          lock = json.loads((pathlib.Path(os.environ["RUNNER_TEMP"]) / "mail/composer.lock").read_text())
+          for p in lock["packages"]:
+              for field in ("source", "dist"):
+                  url = p.get(field, {}).get("url", "")
+                  if url:
+                      parsed = urllib.parse.urlsplit(url)
+                      assert parsed.scheme == "https" and parsed.hostname in {"github.com", "api.github.com"}
+                      assert not parsed.username and not parsed.password and not parsed.query
+          # This lock consists exclusively of public package metadata.
+          for line in json.dumps(lock, ensure_ascii=True, indent=4).splitlines():
+              print("D5-PUBLIC-LOCK|" + line)
+          PY
       - name: Verify real extracted ZIP on PHP 8.3
         run: |
           composer check-platform-reqs --working-dir="$RSS_RUNTIME_TEST_ROOT" --no-dev
           php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$RSS_RUNTIME_TEST_ROOT"
+          php -r 'require $argv[1]."/app/auth.php"; if (!auth_common_password_is_blocked("password1234")) { exit(1); } echo "PASS: packaged offline password policy".PHP_EOL;' "$RSS_RUNTIME_TEST_ROOT"
           python3 tests/test_current_memo_http.py
 
   regression:
