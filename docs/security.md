@@ -355,3 +355,7 @@ Public Endpoint一覧は[`v1-19-public-endpoints.md`](v1-19-public-endpoints.md)
 - ETag / Last-Modified / HTTP 304とbounded stale-if-errorを実装済み。Security errorはstale表示やBackoffで隠さない。
 
 SecurityはSB-15で完了ではなく、今後のEngine/Frontend変更でも回帰testを維持する前提です。
+
+### D5 password registration/change policy
+
+New passwords must satisfy the configured minimum Unicode code-point count and bcrypt's 72-byte ceiling on the supported PHP matrix. The local common-password digest corpus is checked only for new credentials; existing logins are not blocked by this corpus. No password or digest is sent to a remote service. See `app/data/common-passwords-NOTICE.txt` for the snapshot, policy coverage, licensing, and limitations. Missing or invalid corpus data fails closed for registration/change.

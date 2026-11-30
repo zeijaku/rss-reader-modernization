@@ -120,6 +120,8 @@ acheck(auth_email_is_valid($email), 'valid email accepted');
 acheck(!auth_email_is_valid('not-an-email'), 'invalid email rejected');
 acheck(!auth_password_is_valid_for_registration('short'), 'short registration password rejected');
 acheck(auth_password_is_valid_for_registration($password), 'valid registration password accepted');
+acheck(!auth_password_is_valid_for_registration('passwordpassword'), 'known common password matching minimum length is rejected');
+acheck(auth_common_password_is_blocked('passwordpassword'), 'common password digest lookup works without external service');
 acheck(!auth_password_is_valid_for_registration(str_repeat('日', AUTH_PASSWORD_MIN_LENGTH - 1)), 'UTF-8 byte length cannot bypass character minimum');
 acheck(auth_password_is_valid_for_registration(str_repeat('日', AUTH_PASSWORD_MIN_LENGTH)), 'Unicode password satisfying character minimum accepted');
 acheck(!auth_password_is_valid_for_registration(str_repeat('日', 25)), 'bcrypt byte ceiling rejects overlong Unicode input');

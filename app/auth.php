@@ -44,7 +44,40 @@ function auth_password_is_valid_for_registration(string $password): bool
         return false;
     }
     $characters = preg_match_all('/./us', $password);
-    return $characters !== false && $characters >= AUTH_PASSWORD_MIN_LENGTH;
+    return $characters !== false && $characters >= AUTH_PASSWORD_MIN_LENGTH
+        && !auth_common_password_is_blocked($password);
+}
+
+/** Offline, non-secret corpus of common-password digests. Used for new writes only. */
+function auth_common_password_is_blocked(string $password): bool
+{
+    static $digests = null;
+    if ($digests === null) {
+        $loaded = [];
+        $files = [
+            'common-passwords-8-11.sha256' => 8418,
+            'common-passwords-12-plus.sha256' => 10493,
+        ];
+        foreach ($files as $name => $expected) {
+            $path = __DIR__ . '/data/' . $name;
+            // Exact bounded length; fail closed for missing or damaged runtime data.
+            if (!is_file($path) || filesize($path) !== $expected * 65) {
+                throw new RuntimeException('Common password policy data unavailable.');
+            }
+            $lines = file($path, FILE_IGNORE_NEW_LINES);
+            if (!is_array($lines) || count($lines) !== $expected) {
+                throw new RuntimeException('Common password policy data unavailable.');
+            }
+            foreach ($lines as $line) {
+                if (preg_match('/\\A[a-f0-9]{64}\\z/D', $line) !== 1) {
+                    throw new RuntimeException('Common password policy data invalid.');
+                }
+                $loaded[$line] = true;
+            }
+        }
+        $digests = $loaded;
+    }
+    return isset($digests[hash('sha256', $password)]);
 }
 
 function auth_password_hash(string $password): string
