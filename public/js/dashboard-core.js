@@ -143,7 +143,7 @@
     function createReadScheduler(limit) {
         limit = Number.isInteger(limit) && limit >= 1 && limit <= 6 ? limit : 3;
         var pending = [], running = new Set(), waiting = new Set(), byCard = new WeakMap();
-        var active = 0, peak = 0, manualBurst = 0, stopped = false, paused = false, pumpTimer = null;
+        var active = 0, peak = 0, manualBurst = 0, discoveryBurst = 0, stopped = false, paused = false, pumpTimer = null;
         var totals = {queued:0, dispatched:0, completed:0, cancelled:0, retried:0, deduplicated:0,
             queue_wait_ms_total:0, queue_wait_ms_max:0};
         var clock = function () {
@@ -279,12 +279,22 @@
         function pump() {
             if (stopped || paused) { return; }
             while (active < limit && pending.length) {
-                var initialIndex = pending.findIndex(function (job) { return !job.manual; });
+                var ordinaryIndex = pending.findIndex(function (job) {
+                    return !job.manual && initialReads.indexOf(job.action) < 0;
+                });
+                var discoveryIndex = pending.findIndex(function (job) {
+                    return !job.manual && initialReads.indexOf(job.action) >= 0;
+                });
+                // Prefer short startup discovery over a long feed backlog, but
+                // let an ordinary read through after at most two discoveries.
+                var useDiscovery = discoveryIndex >= 0 && (ordinaryIndex < 0 || discoveryBurst < 2);
+                var initialIndex = useDiscovery ? discoveryIndex : ordinaryIndex;
                 var manualIndex = pending.findIndex(function (job) { return job.manual; });
                 var useManual = manualIndex >= 0 && (initialIndex < 0 || manualBurst < 2);
                 var index = useManual ? manualIndex : initialIndex;
                 var job = pending.splice(index, 1)[0];
                 manualBurst = useManual ? manualBurst+1 : 0;
+                if (!useManual) { discoveryBurst = useDiscovery ? discoveryBurst+1 : 0; }
                 dispatch(job);
             }
         }
