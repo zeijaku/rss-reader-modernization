@@ -61,6 +61,10 @@ def inventory(version, paths, read):
             root = 'vendor/' + name + '/'
             assets = sorted(x for x in paths if x.startswith(root))
             notices = [x for x in assets if '/' not in x[len(root):] and x[len(root):].lower().startswith(('license', 'licence', 'copying', 'copyright'))]
+            # ImapEngine intentionally export-ignores license.md in its dist archive.
+            # Include the actual upstream license from the locked source reference.
+            if name == 'directorytree/imapengine' and p.get('source', {}).get('reference') == '20655ae7dbe045a64d6c72237ee5ae322af49f67':
+                notices.append('licenses/composer/imapengine-1.25.6-MIT.txt')
             if not p.get('license'):
                 raise ValueError(f'Missing declared Composer license: {name}')
             add('composer', name, p['version'], p['license'], assets, notices,
