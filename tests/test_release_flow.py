@@ -115,8 +115,9 @@ for path in (
     'tools/build_complete_package.py',
     'tools/verify_complete_package.py',
 ):
-    check("'var/security/api-throttle'" in text(path),
-          f'{path} explicitly excludes or rejects private API throttle state')
+    check('from package_runtime_state import is_generated_runtime_file, check_empty_placeholder' in text(path)
+          and 'is_generated_runtime_file(rel)' in text(path),
+          f'{path} excludes or rejects all non-placeholder private runtime state')
 
 failed = len(checks) - sum(checks)
 print(f'RESULT: PASS {sum(checks)} / FAIL {failed} / SKIP 0')

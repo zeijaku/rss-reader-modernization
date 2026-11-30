@@ -11,6 +11,7 @@ import zipfile
 
 sys.dont_write_bytecode = True
 from runtime_sbom import encode_inventory
+from package_runtime_state import is_generated_runtime_file, check_empty_placeholder
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
@@ -44,15 +45,6 @@ DOC_FILES = (
 FORBIDDEN_EXACT = {'config/local.php', '.env', 'rss.sql', 'rss.zip'}
 FORBIDDEN_SUFFIXES = (
     '.sqlite', '.sqlite3', '.db', '.dump', '.bak', '.backup', '.log', '.pid', '.zip'
-)
-RUNTIME_DIRS = (
-    'var/session',
-    'var/log',
-    'var/cache',
-    'var/db-migration',
-    'var/security/login-throttle',
-    'var/security/api-throttle',
-    'var/m4f-evidence',
 )
 
 
@@ -114,14 +106,6 @@ def validate_mode(
     fail('unsupported mode')
 
 
-def is_generated_runtime_file(rel: str) -> bool:
-    posix = PurePosixPath(rel)
-    return any(
-        rel.startswith(runtime + '/') and posix.name != '.gitkeep'
-        for runtime in RUNTIME_DIRS
-    )
-
-
 def collect_source_files(mail_dependencies_dir: Path | None = None) -> dict[str, Path]:
     files: dict[str, Path] = {}
     for rel in ROOT_FILES + DOC_FILES:
@@ -138,10 +122,11 @@ def collect_source_files(mail_dependencies_dir: Path | None = None) -> dict[str,
             if not path.is_file():
                 continue
             rel = path.relative_to(ROOT).as_posix()
-            if path.is_symlink():
-                fail(f'symlink is not allowed in release package: {rel}')
             if is_generated_runtime_file(rel):
                 continue
+            if path.is_symlink():
+                fail(f'symlink is not allowed in release package: {rel}')
+            check_empty_placeholder(rel, path.stat().st_size)
             files[rel] = path
 
     if mail_dependencies_dir is not None:

@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Clean-source fixture with synthetic private files; exercise real build and verify."""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(*args, ok=True):
+    result = subprocess.run([sys.executable, *map(str, args)], capture_output=True, text=True, timeout=120)
+    if (result.returncode == 0) != ok:
+        raise AssertionError(result.stdout[-2000:] + result.stderr[-2000:])
+    return result.stdout + result.stderr
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
+    root = Path(tmp) / 'source'
+    out = Path(tmp) / 'out'
+    # Only copy the CI checkout, not any production environment.
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns('.git', 'dist', 'build', 'deliverables', '__pycache__', '*.pyc'))
+    version = subprocess.check_output(['php', '-r', 'require $argv[1]; echo APP_VERSION;', str(root / 'app/version.php')], text=True)
+    fake = ['var/uploads/private.txt', 'var/remote-tmp/private.bin',
+            'var/security/api-throttle/123.json', 'var/new-runtime/private.json',
+            'var/new-runtime/.gitkeep', 'var/private.txt']
+    for rel in fake:
+        dest = root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text('SYNTHETIC_PRIVATE_MARKER', encoding='utf-8')
+    for kind in ('runtime', 'complete'):
+        complete = kind == 'complete'
+        builder = root / 'tools' / ('build_complete_package.py' if complete else 'build_release_package.py')
+        verifier = root / 'tools' / ('verify_complete_package.py' if complete else 'verify_release_package.py')
+        build_args = [builder, '--release', version, '--output-dir', out]
+        if not complete:
+            build_args += ['--mode', 'final']
+        run(*build_args)
+        name = f'rss-reader-modernization-{version}' + ('-complete' if complete else '')
+        archive_path = out / (name + '.zip')
+        sidecar = out / (name + '.zip.sha256')
+        run(verifier, '--release', version, archive_path, sidecar)
+        with zipfile.ZipFile(archive_path) as z:
+            payload = {p: z.read(p) for p in z.namelist()}
+        assert all(name + '/' + p not in payload for p in fake)
+        assert name + '/var/uploads/.gitkeep' in payload and name + '/var/remote-tmp/.gitkeep' in payload
+        print(f'PASS: {kind} builder excludes synthetic private uploads/temp/unknown state and retains empty placeholders')
+        if not complete:
+            inv = json.loads(payload[name + '/RUNTIME_SBOM.json'])
+            assert inv['composer_included'] is False
+            assert len(inv['components']) == 10
+        # Simulate an archive with a perfectly recomputed manifest and sidecar;
+        # verifier must reject private state on policy, not only integrity.
+        manifest_name = name + ('/SOURCE_MANIFEST.sha256' if complete else '/RELEASE_MANIFEST.sha256')
+        payload[name + '/var/uploads/private.txt'] = b'SYNTHETIC_PRIVATE_MARKER'
+        payload[manifest_name] = ('\n'.join(digest(v) + '  ' + p[len(name)+1:] for p,v in sorted(payload.items()) if p != manifest_name) + '\n').encode()
+        with zipfile.ZipFile(archive_path, 'w', zipfile.ZIP_DEFLATED) as z:
+            for p, v in payload.items():
+                z.writestr(p, v)
+        sidecar.write_text(digest(archive_path.read_bytes()) + '  ' + archive_path.name + '\n', encoding='ascii')
+        log = run(verifier, '--release', version, archive_path, sidecar, ok=False)
+        assert 'excludes generated runtime' in log, log[-1000:]
+        print(f'PASS: {kind} verifier rejects private state even with valid recomputed hashes')
+    # A known placeholder containing real data must never be shipped.
+    (root / 'var/uploads/.gitkeep').write_text('SYNTHETIC_PRIVATE_MARKER')
+    log = run(root/'tools/build_release_package.py', '--release', version, '--mode', 'final', '--output-dir', out, ok=False)
+    assert 'Non-empty runtime placeholder' in log
+    print('PASS: non-empty known runtime placeholder fails closed')

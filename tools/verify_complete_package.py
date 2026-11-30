@@ -8,14 +8,12 @@ import re
 import sys
 import zipfile
 
+sys.dont_write_bytecode = True
+from package_runtime_state import is_generated_runtime_file, check_empty_placeholder
+
 SEMVER = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 FORBIDDEN_EXACT = {'config/local.php', '.env', 'rss.sql', 'rss.zip'}
 FORBIDDEN_SUFFIXES = ('.sqlite', '.sqlite3', '.db', '.dump', '.bak', '.backup', '.log', '.pid', '.zip')
-RUNTIME_DIRS = (
-    'var/session', 'var/log', 'var/cache', 'var/db-migration',
-    'var/security/login-throttle',
-    'var/security/api-throttle', 'var/m4f-evidence',
-)
 REQUIRED = {
     '.github/workflows/ci.yml',
     '.github/workflows/release.yml',
@@ -82,13 +80,10 @@ def main() -> int:
             not any(rel in FORBIDDEN_EXACT or rel.lower().endswith(FORBIDDEN_SUFFIXES) for rel in relative),
             'complete ZIP excludes private/database/archive files',
         )
-        generated = [
-            rel
-            for rel in relative
-            for runtime in RUNTIME_DIRS
-            if rel.startswith(runtime + '/') and PurePosixPath(rel).name != '.gitkeep'
-        ]
+        generated = [rel for rel in relative if is_generated_runtime_file(rel)]
         check(not generated, 'complete ZIP excludes generated runtime data')
+        for rel, entry in relative.items():
+            check_empty_placeholder(rel, archive.getinfo(entry).file_size)
         check(not any(rel.startswith('build/') for rel in relative),
               'complete ZIP excludes temporary Composer vendors and build workspaces')
 

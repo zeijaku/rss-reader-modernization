@@ -38,6 +38,7 @@ jobs:
           python3 tools/build_release_package.py --release "$VERSION" --mode final --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/package"
           python3 tools/verify_release_package.py --release "$VERSION" --require-mail-dependencies "$RUNNER_TEMP/package/rss-reader-modernization-$VERSION.zip" "$RUNNER_TEMP/package/rss-reader-modernization-$VERSION.zip.sha256" > "$RUNNER_TEMP/runtime-verification.txt"
           grep -F "PASS: runtime SBOM matches actual packaged versions, licenses and file hashes" "$RUNNER_TEMP/runtime-verification.txt"
+          python3 tests/test_current_package_private_state.py
           unzip -q "$RUNNER_TEMP/package/rss-reader-modernization-$VERSION.zip" -d "$RUNNER_TEMP/extracted"
           echo "RSS_RUNTIME_TEST_ROOT=$RUNNER_TEMP/extracted/rss-reader-modernization-$VERSION" >> "$GITHUB_ENV"
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240

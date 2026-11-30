@@ -10,16 +10,12 @@ import zipfile
 
 sys.dont_write_bytecode = True
 from runtime_sbom import encode_inventory
+from package_runtime_state import is_generated_runtime_file, check_empty_placeholder
 
 SEMVER = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 FORBIDDEN_EXACT = {'config/local.php', '.env', 'rss.sql', 'rss.zip'}
 FORBIDDEN_SUFFIXES = (
     '.sqlite', '.sqlite3', '.db', '.dump', '.bak', '.backup', '.log', '.pid', '.zip'
-)
-RUNTIME_DIRS = (
-    'var/session', 'var/log', 'var/cache', 'var/db-migration',
-    'var/security/login-throttle', 'var/security/api-throttle',
-    'var/m4f-evidence',
 )
 REQUIRED = {
     '.htaccess', 'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
@@ -99,12 +95,10 @@ def main() -> int:
                   'formal Runtime pins reviewed ImapEngine version')
         check(not any(rel in FORBIDDEN_EXACT for rel in relative), 'release package excludes private and legacy exact files')
         check(not any(rel.lower().endswith(FORBIDDEN_SUFFIXES) for rel in relative), 'release package excludes runtime/database/archive extensions')
-        generated = [
-            rel for rel in relative
-            for runtime in RUNTIME_DIRS
-            if rel.startswith(runtime + '/') and PurePosixPath(rel).name != '.gitkeep'
-        ]
+        generated = [rel for rel in relative if is_generated_runtime_file(rel)]
         check(not generated, f'release package excludes generated runtime state: {generated[:5]}')
+        for rel, entry in relative.items():
+            check_empty_placeholder(rel, archive.getinfo(entry).file_size)
         check(not any('/tests/' in '/' + rel or rel.startswith('tests/') for rel in relative), 'runtime release package excludes test suite')
         check(not any(rel.startswith('.github/') for rel in relative), 'runtime release package excludes GitHub metadata')
         evidence_payload = [
