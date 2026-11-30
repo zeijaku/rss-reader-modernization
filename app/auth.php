@@ -45,7 +45,20 @@ function auth_password_is_valid_for_registration(string $password): bool
     }
     $characters = preg_match_all('/./us', $password);
     return $characters !== false && $characters >= AUTH_PASSWORD_MIN_LENGTH
+        && !auth_context_password_is_blocked($password)
         && !auth_common_password_is_blocked($password);
+}
+
+/**
+ * Product-specific weak words, case-insensitive with separator/digit variants.
+ * New writes only; do not reject existing passwords at login or normalize the
+ * actual password passed to password_hash(). Avoid substring bans on passphrases.
+ */
+function auth_context_password_is_blocked(string $password): bool
+{
+    $candidate = preg_replace('/[0-9\x20._!@#\x24%&*+\-]+/', '', strtolower($password));
+    return in_array($candidate, ['iguguru', 'rssreader', 'rssreadermodernization', 'igugururssreader',
+        'rssreaderiguguru', 'admin', 'administrator', 'root', 'password'], true);
 }
 
 /** Offline, non-secret corpus of common-password digests. Used for new writes only. */

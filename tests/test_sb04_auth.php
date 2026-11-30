@@ -122,6 +122,10 @@ acheck(!auth_password_is_valid_for_registration('short'), 'short registration pa
 acheck(auth_password_is_valid_for_registration($password), 'valid registration password accepted');
 acheck(!auth_password_is_valid_for_registration('passwordpassword'), 'known common password matching minimum length is rejected');
 acheck(auth_common_password_is_blocked('passwordpassword'), 'common password digest lookup works without external service');
+foreach (['iGuguru-2026!!', 'RSS Reader 2026', 'Administrator1234', 'RSSReaderModernization'] as $weak) {
+    acheck(!auth_password_is_valid_for_registration($weak), 'context-specific weak password is rejected on new writes');
+}
+acheck(auth_password_is_valid_for_registration('rssreader is my afternoon hobby'), 'context word inside independent passphrase is not blocked');
 acheck(!auth_password_is_valid_for_registration(str_repeat('日', AUTH_PASSWORD_MIN_LENGTH - 1)), 'UTF-8 byte length cannot bypass character minimum');
 acheck(auth_password_is_valid_for_registration(str_repeat('日', AUTH_PASSWORD_MIN_LENGTH)), 'Unicode password satisfying character minimum accepted');
 acheck(!auth_password_is_valid_for_registration(str_repeat('日', 25)), 'bcrypt byte ceiling rejects overlong Unicode input');
@@ -146,6 +150,9 @@ $login = auth_authenticate($email, $password);
 acheck(($login['ok'] ?? false) === true && (int) ($login['user_id'] ?? 0) === $userId, 'correct password authenticates');
 acheck((auth_authenticate($email, 'this password is wrong')['ok'] ?? true) === false, 'wrong password is rejected');
 acheck((auth_authenticate($email, $password . "\0suffix")['ok'] ?? true) === false, 'login rejects embedded NUL without throwing');
+$pdo->users[$userId]['user_password'] = auth_password_hash('iGuguru-2026!!');
+acheck((auth_authenticate($email, 'iGuguru-2026!!')['ok'] ?? false) === true, 'existing context-specific password remains usable; no forced lockout');
+$pdo->users[$userId]['user_password'] = $stored;
 acheck((auth_authenticate('missing@example.com', $password)['ok'] ?? true) === false, 'unknown identity is rejected');
 
 $pdo->users[$userId]['user_flag'] = 1;

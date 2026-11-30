@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/user_file.php';
 require_once dirname(__DIR__) . '/app/file_library.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 
 app_session_start();
 app_send_private_no_store_headers();
@@ -39,6 +40,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if ($action === null) {
             http_response_code(400);
             $pageError = 'invalid_request';
+        } elseif (($limit = api_rate_limit_direct_error($currentUserId, 'file.direct.' . $action)) !== null) {
+            http_response_code($limit['status']);
+            $pageError = $limit['code'];
         } elseif ($action === 'upload') {
             $file = $_FILES['file'] ?? null;
             if (!is_array($file)) {
@@ -97,7 +101,8 @@ $error = $pageError ?? app_validate_enum($_GET['error'] ?? null, [
     'file_too_large', 'file_required', 'upload_invalid', 'filename_invalid', 'file_type_blocked',
     'mime_mismatch', 'file_content_invalid', 'file_empty', 'upload_incomplete', 'upload_unavailable',
     'storage_unavailable', 'storage_unsafe', 'storage_write_failed', 'migration_required', 'internal_error',
-    'csrf_invalid', 'invalid_request',
+    'csrf_invalid', 'invalid_request', 'file_quota_exceeded', 'file_quota_unavailable',
+    'rate_limited', 'rate_limit_unavailable',
 ]);
 
 $notice = null;
@@ -113,6 +118,10 @@ if ($result === 'uploaded') {
     $noticeType = 'danger';
     $notice = match ($error) {
         'file_too_large' => 'ファイルサイズが上限を超えています。',
+        'file_quota_exceeded' => 'File Libraryの総容量またはファイル数が上限に達しました。不要なファイルを削除してください。',
+        'file_quota_unavailable' => 'File Libraryの保存容量を確認できません。管理者にお問い合わせください。',
+        'rate_limited' => '操作回数が上限に達しました。少し時間をおいてからやり直してください。',
+        'rate_limit_unavailable' => '現在操作を受け付けられません。時間をおいてからやり直してください。',
         'file_required' => 'ファイルを選択してください。',
         'filename_invalid' => 'ファイル名を確認してください。',
         'file_type_blocked', 'mime_mismatch', 'file_content_invalid' => 'このファイル形式または内容は受け付けられません。',

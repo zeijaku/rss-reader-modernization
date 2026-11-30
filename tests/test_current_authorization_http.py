@@ -144,7 +144,7 @@ def fixture_totp(secret, step):
     offset=digest[-1]&15
     return f"{(int.from_bytes(digest[offset:offset+4],'big')&0x7fffffff)%1000000:06d}"
 
-def start(root, policy):
+def start(root, policy, enable_rate=False):
     env={k:v for k,v in os.environ.items() if not k.startswith(("APP_","DB_","AUTH_","SESSION_","RSS_","OPENAI_"))}
     env.update({"APP_ENV":"testing","APP_DEBUG":"false","APP_HASH_KEY":"0123456789abcdef"*4,
         "DB_DRIVER":"sqlite","DB_SQLITE_PATH":str(root/"fixture.sqlite"),"DB_TABLE_PREFIX":"ig_",
@@ -152,6 +152,8 @@ def start(root, policy):
         "APP_MAIL_ALLOWED_USER_IDS":policy,"APP_REMOTE_ALLOWED_USER_IDS":policy,
         "APP_TOTP_SECRET_KEY_ID":"http-test-key",
         "APP_TOTP_SECRET_KEY_B64":base64.b64encode(bytes(range(32))).decode("ascii")})
+    if enable_rate:
+        env.update({"APP_API_RATE_LIMIT_ENABLED":"true","APP_API_RATE_TOTAL_MAX":"2","APP_API_RATE_WINDOW":"60"})
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
     proc=subprocess.Popen(["php","-S",f"127.0.0.1:{port}","-t",str(root/"public"),str(ROOT/"tests/d3_authorization_router.php")],
@@ -697,4 +699,20 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             for action in ("mail.account.list","remote.connection.list"):
                 api(port,action,a,expected=200 if allowed else 403,code=None if allowed else "feature_forbidden")
         finally: stop(proc)
+    # The HTML upload/delete form must share the same owner budget as the JSON endpoint.
+    proc,port=start(root,"*",enable_rate=True)
+    try:
+        a=login(port,"a")
+        for _ in range(2):
+            api(port,"feed.fake",a,expected=400,code="unknown_action")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            before=db.execute("SELECT * FROM ig_user_file ORDER BY 1").fetchall()
+        for fields in ({"action":"upload"},{"action":"delete","file_id":"1"}):
+            status,headers,body=call(port,"POST","/file-library.php",{**fields,"csrf_token":a[1]},a[0])
+            check(status==429 and 1<=int(headers.get("retry-after","0"))<=60 and "操作回数が上限" in body,"File Library HTML form bypassed shared budget")
+            check("no-store" in headers.get("cache-control",""),"rate-limited form response is cacheable")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT * FROM ig_user_file ORDER BY 1").fetchall()==before,"rate-limited HTML form changed files")
+        print("PASS: D5 HTML File Library upload/delete share API budget and preserve files")
+    finally: stop(proc)
 print("D3_AUTHORIZATION "+json.dumps({"action_rows":len(ROWS),**COUNTS},sort_keys=True))

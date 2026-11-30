@@ -401,3 +401,10 @@ Confirmation and enabled-code consumption now compare the exact verified encrypt
 Productionに適用する前に、(1) 保存先がWeb公開範囲外か、(2) 実行userと管理user以外が読めないか、(3) Request body、Cookie、認証Header、秘密URLやcredentialがHostingのaccess/error logに含まれないか、(4) 容量・保持期間とバックアップの扱い、(5) UTC/JST等の解釈と時計同期、(6) 監査書込み失敗や容量不足の通知経路、(7) 独立保護されたログ保存先が必要か、を確認します。
 
 認証監査DBの削除期間やLegacy/PHPログの自動削除は今回設定しません。証跡の消失を避けるため、保管目的・容量・運用者の承認に基づいて別途実施してください。File Libraryの論理Quotaと物理ディスクの監視は別の対策です。
+
+
+### D5: Context-specific password policy
+
+New registration/password change rejects the existing common-password corpus and exact normalized weak product/role words: `iguguru`, `rssreader`, `rssreadermodernization`, `igugururssreader`, `rssreaderiguguru`, `admin`, `administrator`, `root`, `password`. The comparison ignores ASCII case, digits and the separators listed in auth_context_password_is_blocked(); it does not reject arbitrary passphrases containing these words. The actual password is never normalized for hashing. Existing passwords and login are unchanged; no periodic expiry or forced password change is introduced. This is a product-specific list, not a comprehensive organization- or breach-specific dictionary.
+
+The HTML File Library upload/delete form uses the same authenticated owner request budget as the JSON upload and other direct routes, after CSRF and action validation. Quota and rate failures use the existing localized notice area; no change to successful upload/delete navigation.
