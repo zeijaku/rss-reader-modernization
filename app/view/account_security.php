@@ -100,6 +100,8 @@ function account_security_audit_event_label(string $event): string
         'logout' => 'ログアウト',
         'two_factor' => '2FA確認',
         'recovery_code' => 'Recovery Code使用',
+        'totp_begin' => '2FA設定開始',
+        'totp_provisioning' => '2FA登録情報表示',
         'totp_enable' => '2FA有効化',
         'totp_disable' => '2FA解除',
         'recovery_codes_generate' => 'Recovery Code生成 / 再生成',

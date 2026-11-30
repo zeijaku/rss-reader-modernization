@@ -18,7 +18,7 @@ function api_account_totp_begin(int $userId, array $input): array
             return api_error('totp_enrollment_pending', '2段階認証の設定は既に開始されています。', 409);
         }
 
-        $passwordError = api_account_totp_password_error($userId, $input);
+        $passwordError = api_account_totp_password_error($userId, $input, 'totp_begin');
         if ($passwordError !== null) {
             return $passwordError;
         }
@@ -37,6 +37,7 @@ function api_account_totp_begin(int $userId, array $input): array
 
         // Secret and otpauth URI deliberately stay on the server in C2.
         // C3 will expose only the provisioning material needed for QR setup.
+        auth_audit_log_record('totp_begin', 'success', $userId, null, 'password');
         return api_success(['state' => 'pending']);
     } catch (AppTotpException $exception) {
         error_log('Account TOTP enrollment unavailable: ' . $exception::class);
@@ -63,7 +64,7 @@ function api_account_totp_provisioning(int $userId, array $input): array
             return api_error('totp_not_pending', '2FA設定が開始されていません。', 409);
         }
 
-        $passwordError = api_account_totp_password_error($userId, $input);
+        $passwordError = api_account_totp_password_error($userId, $input, 'totp_provisioning');
         if ($passwordError !== null) {
             return $passwordError;
         }
@@ -91,6 +92,7 @@ function api_account_totp_provisioning(int $userId, array $input): array
         // C3: provisioning material is returned only to the authenticated owner
         // after API session + CSRF validation. public/api_v1.php sends no-store.
         // Do not log or persist the plaintext Secret outside this response.
+        auth_audit_log_record('totp_provisioning', 'success', $userId, null, 'password');
         return api_success([
             'state' => 'pending',
             'secret' => $secret,
@@ -129,7 +131,7 @@ function api_account_totp_confirm(int $userId, array $input): array
             return api_error('totp_not_pending', '2FA設定が開始されていません。', 409);
         }
 
-        $passwordError = api_account_totp_password_error($userId, $input);
+        $passwordError = api_account_totp_password_error($userId, $input, 'totp_enable');
         if ($passwordError !== null) {
             return $passwordError;
         }
@@ -190,7 +192,7 @@ function api_account_totp_confirm(int $userId, array $input): array
  * Reuse the account-settings admission budget, separately from TOTP attempts.
  * @return array{status:int,body:array<string,mixed>}|null
  */
-function api_account_totp_password_error(int $userId, array $input): ?array
+function api_account_totp_password_error(int $userId, array $input, string $event): ?array
 {
     $password = isset($input['current_password']) && is_string($input['current_password'])
         ? $input['current_password'] : '';
@@ -204,6 +206,9 @@ function api_account_totp_password_error(int $userId, array $input): ?array
         }
         if (!auth_step_up_verify_password($userId, $password)) {
             api_account_settings_record_failure($userId);
+            // Record only admitted, verified password failures; rejected malformed or
+            // throttled requests must not amplify persistent audit storage.
+            auth_audit_log_record($event, 'failure', $userId, null, 'password');
             return api_error('current_password_invalid', '現在のパスワードを確認してください。', 403);
         }
         api_account_settings_record_success($userId);
@@ -234,7 +239,7 @@ function api_account_totp_recovery_generate(int $userId, array $input): array
             return api_error('totp_not_enabled', '2段階認証が有効ではありません。', 409);
         }
 
-        $passwordError = api_account_totp_password_error($userId, $input);
+        $passwordError = api_account_totp_password_error($userId, $input, 'recovery_codes_generate');
         if ($passwordError !== null) {
             return $passwordError;
         }

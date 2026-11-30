@@ -47,6 +47,9 @@ check("auth_audit_log_record('two_factor', 'success'" in index and "'two_factor'
 check("auth_audit_log_record('recovery_code', 'success'" in index, 'Recovery Code login use is audited')
 check("auth_audit_log_record('login', 'success', $userId, null, 'remember')" in persistent, 'Remember restoration login is audited')
 check("auth_audit_log_record('logout', 'success'" in logout, 'Explicit Logout is audited before session destruction')
+for event in ['totp_begin', 'totp_provisioning']:
+    check("'" + event + "'" in audit and "'" + event + "'" in view and "auth_audit_log_record('" + event + "', 'success'" in totp_api, 'MFA enrollment audit event and label: ' + event)
+check("auth_audit_log_record($event, 'failure', $userId, null, 'password')" in totp_api, 'admitted MFA password failures audited without credentials')
 check("auth_audit_log_record('totp_enable', 'success'" in totp_api and "auth_audit_log_record('totp_enable', 'failure'" in totp_api, '2FA enable success/failure is audited')
 check("auth_audit_log_record('recovery_codes_generate', 'success'" in totp_api, 'Recovery Code generation/regeneration is audited')
 check("auth_audit_log_record('step_up', 'success'" in security_api and "auth_audit_log_record('step_up', 'failure'" in security_api, 'Step-up success/failure is audited')

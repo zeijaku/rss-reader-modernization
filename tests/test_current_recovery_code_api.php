@@ -18,6 +18,7 @@ $GLOBALS['factor_calls'] = 0;
 $GLOBALS['begin_calls'] = 0;
 $GLOBALS['provision_calls'] = 0;
 $GLOBALS['enable_calls'] = 0;
+$GLOBALS['audit_events'] = [];
 $GLOBALS['throttle'] = ['blocked' => false, 'retry_after' => 0];
 $GLOBALS['failures'] = 0;
 $GLOBALS['successes'] = 0;
@@ -75,7 +76,7 @@ function persistent_login_clear_cookie(): bool { return true; }
 // V1.32-H adds Security Activity side effects. These earlier focused fixtures
 // remain scoped to their factor/Step-up API behavior; the H/current tests
 // assert the audit-log contract itself.
-function auth_audit_log_record(string $event, string $result, ?int $userId = null, mixed $identity = null, ?string $method = null): bool { return true; }
+function auth_audit_log_record(string $event, string $result, ?int $userId = null, mixed $identity = null, ?string $method = null): bool { $GLOBALS['audit_events'][] = [$event, $result, $userId, $identity, $method]; return true; }
 
 require_once dirname(__DIR__) . '/app/api/account_totp.php';
 
@@ -165,4 +166,15 @@ $check($response['status'] === 403, 'wrong new TOTP cannot enable MFA even with 
 $response = api_account_totp_dispatch('account.totp.confirm', 1, ['code' => '123456', 'current_password' => 'fixture-current']);
 $check($response['status'] === 200 && ($response['body']['data']['state'] ?? '') === 'enabled', 'valid password and new TOTP enable MFA');
 
+$audit = $GLOBALS['audit_events'];
+$check(in_array(['totp_begin', 'failure', 1, null, 'password'], $audit, true), 'admitted wrong enrollment password audited');
+$check(in_array(['totp_begin', 'success', 1, null, 'password'], $audit, true), 'verified enrollment start audited');
+$check(in_array(['totp_provisioning', 'failure', 2, null, 'password'], $audit, true), 'wrong provisioning password audited to actual requester');
+$check(in_array(['totp_provisioning', 'success', 1, null, 'password'], $audit, true), 'verified provisioning audited without secret');
+$check(in_array(['recovery_codes_generate', 'failure', 1, null, 'password'], $audit, true), 'wrong recovery password audited before factor check');
+$check(in_array(['totp_enable', 'failure', 1, null, 'password+totp'], $audit, true), 'invalid factor audited separately');
+$check(in_array(['totp_enable', 'success', 1, null, 'password+totp'], $audit, true), 'successful MFA confirmation audited');
+$check(count(array_filter($audit, static fn(array $e): bool => $e[0] === 'totp_begin' && $e[1] === 'failure')) === 1, 'missing password does not amplify persistent audit writes');
+$encodedAudit = json_encode($audit);
+$check(!str_contains($encodedAudit, 'fixture-current') && !str_contains($encodedAudit, 'fixture-wrong') && !str_contains($encodedAudit, '123456') && !str_contains($encodedAudit, str_repeat('A', 32)), 'audit contains no password factor or provisioning material');
 exit($failed === 0 ? 0 : 1);

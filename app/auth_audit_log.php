@@ -12,6 +12,8 @@ function auth_audit_log_allowed_events(): array
         'logout',
         'two_factor',
         'recovery_code',
+        'totp_begin',
+        'totp_provisioning',
         'totp_enable',
         'totp_disable',
         'recovery_codes_generate',
