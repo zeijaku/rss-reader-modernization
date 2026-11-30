@@ -91,6 +91,9 @@ function api_rate_limit_is_network_action(string $action): bool
     return in_array($action, [
         'feed.fetch', 'widget.search.fetch', 'blindspot.fetch', 'x.timeline.fetch', 'widget.openai.send',
         'widget.openai.article',
+        'feed.reader', 'feed.reader.fulltext', 'widget.allrss.fetch', 'widget.infoboard.fetch',
+        'mail.widget.fetch', 'mail.widget.folders', 'mail.widget.folder.update', 'mail.widget.message',
+        'weather.forecast', 'calendar.holiday.refresh', 'calendar.ics.refresh', 'calendar.ics.sync_due',
     ], true) || str_starts_with($action, 'remote.')
         || str_starts_with($action, 'mail.account.')
         || str_starts_with($action, 'mail.message.')

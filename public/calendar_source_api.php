@@ -6,6 +6,7 @@ define('APP_RESPONSE_FORMAT', 'json');
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/calendar_ics.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 
 /** @param array<string,mixed> $body */
 function calendar_source_emit(int $status, array $body): never
@@ -87,6 +88,19 @@ if (!in_array($action, [
     'calendar.ics.sync_due',
 ], true)) {
     calendar_source_error('unknown_action', 'Unknown API action.', 400);
+}
+
+// Reuse the authenticated user's common API budget before dispatching any action.
+try {
+    $rateLimit = api_rate_limit_consume($userId, $action);
+} catch (Throwable $exception) {
+    error_log('Calendar source rate limit failed: ' . $exception::class);
+    calendar_source_error('rate_limit_unavailable', 'Request limit could not be checked.', 503);
+}
+if (!$rateLimit['allowed']) {
+    header('Retry-After: ' . $rateLimit['retry_after']);
+    header('X-Dashboard-Retry-Safe: pre-dispatch');
+    calendar_source_error('rate_limited', 'Too many requests. Please try again later.', 429);
 }
 
 app_session_release();

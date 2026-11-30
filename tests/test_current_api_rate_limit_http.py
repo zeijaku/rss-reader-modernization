@@ -85,8 +85,20 @@ try:
     check('no-store' in headers.get('cache-control', ''), '429 is non-cacheable')
     check(bool(headers.get('x-csrf-token')), '429 keeps CSRF sync header')
 
+    # The direct ICS endpoint must share the same budget and reject before DB/upstream work.
+    ics = {'action': 'calendar.ics.refresh', 'ics_id': '1', 'csrf_token': csrf}
+    status, _, _ = call(port, 'POST', '/calendar_source_api.php', ics)
+    check(status == 401, 'direct ICS rejects anonymous requests before rate limit')
+    status, _, _ = call(port, 'POST', '/calendar_source_api.php', dict(ics, csrf_token='0'*64), cookie)
+    check(status == 403, 'direct ICS rejects invalid CSRF before rate limit')
+    status, headers, body = call(port, 'POST', '/calendar_source_api.php', ics, cookie)
+    check(status == 429 and json.loads(body)['error']['code'] == 'rate_limited', 'direct ICS shares main API network bucket')
+    check(1 <= int(headers['retry-after']) <= 60, 'direct ICS sends bounded Retry-After')
+    check('no-store' in headers.get('cache-control', ''), 'direct ICS rejection is non-cacheable')
+    check(bool(headers.get('x-csrf-token')), 'direct ICS rejection preserves CSRF synchronization')
+
     local = {'action': 'feed.fake', 'csrf_token': csrf}
-    for i in range(4):
+    for i in range(3):
         status, _, body = call(port, 'POST', '/api_v1.php', local, cookie)
         check(status == 400, f'local API attempt {i+1} does not consume network bucket')
     status, _, body = call(port, 'POST', '/api_v1.php', local, cookie)

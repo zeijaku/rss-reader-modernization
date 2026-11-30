@@ -41,6 +41,11 @@ if ($uri === '/api_v1.php') {
     return true;
 }
 
+if ($uri === '/calendar_source_api.php') {
+    require $root . '/public/calendar_source_api.php';
+    return true;
+}
+
 if ($uri === '/calendar_color_api.php') {
     require $root . '/public/calendar_color_api.php';
     return true;
