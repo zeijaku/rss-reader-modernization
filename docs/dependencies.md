@@ -47,6 +47,12 @@ ProductionでComposer実行を必須にせず、Runtime PackageだけでMail送�
 
 Gmail OAuth2はApplication側のMail機能として実装済みで、Password方式Mail Accountと併存します。PHPMailerの存在をOAuth2の未実装・実装判定には使用しません。
 
+### Composer IMAP Runtime
+
+ImapEngine 1.25.6 と推移依存関係は `tools/mail-runtime/composer.json` / `composer.lock` で固定します。D5 の CI で実際に解決・監査済みの 38 package を採用し、PHP platform 8.3.0 を維持します。Runtime build は lock をコピーし、`composer install --no-dev --no-scripts --no-plugins`、`composer audit --locked`、実行環境の platform 検査を実施します。解決結果を勝手に更新しません。更新時は意図的に lock を再生成し、差分・ライセンス・advisory・回帰を確認します。
+
+Composer package/license の正本は lock 内の `packages` と各 vendor 同梱 License です（MIT / BSD-2-Clause）。Composer audit は vendored frontend / PHPMailer の監査を代替しません。
+
 ## Removed legacy runtime dependencies
 
 次はHistorical file / license evidenceを除き、Current Runtime dependencyとして扱いません。

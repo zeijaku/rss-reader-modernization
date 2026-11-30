@@ -1,0 +1,14 @@
+{
+  "name": "zeijaku/rss-reader-mail-runtime",
+  "type": "project",
+  "description": "Pinned Mail dependencies for RSS Reader official Runtime ZIP",
+  "require": {
+    "php": "^8.3",
+    "directorytree/imapengine": "1.25.6"
+  },
+  "config": {
+    "platform": {"php": "8.3.0"},
+    "sort-packages": true,
+    "allow-plugins": false
+  }
+}

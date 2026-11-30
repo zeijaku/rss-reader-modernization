@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the Mail dependencies outside the source / deployable application tree.
-# Only the pinned ImapEngine release and its Composer-resolved dependencies are used.
+# Use the reviewed, committed Composer lock; never resolve new versions during a Runtime build.
 set -euo pipefail
 
 if [[ "$#" -ne 1 ]]; then
@@ -11,22 +11,9 @@ DEST="$1"
 mkdir -p "$DEST"
 DEST="$(cd "$DEST" && pwd)"
 
-cat > "$DEST/composer.json" <<'JSON'
-{
-  "name": "zeijaku/rss-reader-mail-runtime",
-  "type": "project",
-  "description": "Pinned Mail dependencies for RSS Reader official Runtime ZIP",
-  "require": {
-    "php": "^8.3",
-    "directorytree/imapengine": "1.25.6"
-  },
-  "config": {
-    "platform": {"php": "8.3.0"},
-    "sort-packages": true,
-    "allow-plugins": false
-  }
-}
-JSON
+SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/mail-runtime" && pwd)"
+cp "$SOURCE_DIR/composer.json" "$DEST/composer.json"
+cp "$SOURCE_DIR/composer.lock" "$DEST/composer.lock"
 
 composer install --working-dir="$DEST" --prefer-dist --no-dev --no-interaction --no-progress --no-scripts --no-plugins --optimize-autoloader
 composer audit --working-dir="$DEST" --locked --no-interaction
@@ -34,6 +21,7 @@ composer check-platform-reqs --working-dir="$DEST" --no-dev
 test -f "$DEST/vendor/autoload.php"
 test -f "$DEST/vendor/directorytree/imapengine/composer.json"
 test -f "$DEST/composer.lock"
+cmp "$SOURCE_DIR/composer.lock" "$DEST/composer.lock"
 
 php -r '
   require $argv[1] . "/vendor/autoload.php";
