@@ -114,7 +114,7 @@ assert($('#readerModeStatus').prop('hidden') === true &&
 assert(typeof windowObject.IGuguruDashboardFeedRender.safeFeedLink === 'function' &&
     windowObject.IGuguruDashboardFeedRender.safeFeedLink('javascript:alert(1)') === '',
     'Feed renderer exports its existing safe URL validator');
-for (const url of ['javascript:alert(1)', 'data:text/html,hi', '/relative/path']) {
+for (const url of ['javascript:alert(1)', 'data:text/html,hi', '/relative/path', 'https:///missing-host', 'https://user:pass@example.org/', 'https://example.org\\other', 'https://example.org/\npath', 'https://example.org:99999/']) {
     ui.renderReaderModePayload({title: 'Unsafe', body: 'RSS本文', article_url: url});
     assert($('#readerModeOriginalLink').prop('hidden') === true &&
         $('#readerModeFullTextButton').prop('disabled') === true &&

@@ -10,8 +10,16 @@
     };
     /* APIから返った外部リンクはhttp / httpsだけ使用する */
     function safeFeedLink(value) {
-        var link = String(value || '');
-        return /^https?:\/\//i.test(link) ? link : '';
+        // Backend emits normalized ASCII authorities. Reject ambiguous URL
+        // syntax at the browser sink as well; preserve legitimate URL spelling.
+        if (typeof value !== 'string' || value.length > 2048 || /[\s\x00-\x1f\x7f\\]/.test(value)) {
+            return '';
+        }
+        var match = /^https?:\/\/(?:\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::([0-9]{1,5}))?(?:[/?#]|$)/i.exec(value);
+        if (!match || (match[1] && (Number(match[1]) < 1 || Number(match[1]) > 65535))) {
+            return '';
+        }
+        return value;
     }
 
     function appendLoadingText($target, message) {

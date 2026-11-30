@@ -80,6 +80,8 @@ vcheck(app_validate_feed_url('https://example.com/rss#fragment') === null, 'Feed
 vcheck(app_validate_feed_url('https:///rss') === null, 'Feed URL requires hostname');
 vcheck(app_validate_feed_url('https://exa mple.com/rss') === null, 'Feed URL rejects invalid hostname characters');
 vcheck(app_validate_feed_url('https://example.com/a b') === null, 'Feed URL rejects raw whitespace in path');
+vcheck(app_validate_feed_url('https://example.com/a\b') === null, 'Feed URL rejects raw backslash ambiguity');
+vcheck(app_validate_external_link('https://example.com/a%5Cb') === 'https://example.com/a%5Cb', 'Encoded path data remains valid');
 vcheck(app_validate_feed_url('https://[2001:4860:4860::8888]/feed') === 'https://[2001:4860:4860::8888]/feed', 'Feed URL syntax accepts bracketed public IPv6 literal');
 vcheck(app_validate_feed_url('https://example.com/' . str_repeat('a', 1100)) === null, 'Feed URL enforces 1024-byte schema limit');
 

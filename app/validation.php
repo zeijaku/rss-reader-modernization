@@ -215,7 +215,7 @@ function app_normalize_http_url(
     }
 
     $value = trim($value);
-    if ($value === '' || strlen($value) > $maxLength || preg_match('/\s/u', $value) === 1) {
+    if ($value === '' || strlen($value) > $maxLength || str_contains($value, '\\') || preg_match('/\s/u', $value) === 1) {
         return null;
     }
 

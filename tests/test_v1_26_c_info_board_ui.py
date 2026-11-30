@@ -37,6 +37,7 @@ check('remote title is assigned with textContent', "title.textContent = String(i
 check('remote summary is assigned with textContent', "summaryElement.textContent = summary" in js)
 check('remote metadata is assigned with textContent', "meta.textContent = metaLabel" in js)
 check('external NEWS links open safely', "target', '_blank'" in js and "rel', 'noopener noreferrer'" in js)
+check('Information Board reuses Feed link validation and only anchors accepted links', 'feedRender.safeFeedLink(item.link)' in js and "title.setAttribute('href', safeLink)" in js and "safeLink ? 'a' : 'span'" in js)
 check('no article scraping or direct remote fetch is added', "fetch(item.link" not in js and "XMLHttpRequest" not in js)
 check('C contains no ticker animation loop', "requestAnimationFrame" not in js and "setInterval(" not in js)
 check('C CSS contains no keyframe animation', "@keyframes" not in css and "animation:" not in css)

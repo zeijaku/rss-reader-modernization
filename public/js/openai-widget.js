@@ -24,10 +24,11 @@
     ].map(pattern => pattern.source).join('|'), 'gi');
 
     function makeLink(label, destination) {
-        if (!/^https?:\/\//i.test(destination)) return null;
+        if (typeof destination !== 'string' || destination.length > 2048 || !/^https?:\/\//i.test(destination)
+            || /[\s\x00-\x1f\x7f\\]/.test(destination)) return null;
         try {
             const url = new URL(destination);
-            if (url.username || url.password) return null;
+            if (!url.hostname || url.username || url.password || !['http:', 'https:'].includes(url.protocol)) return null;
             const link = document.createElement('a');
             link.href = url.href;
             link.target = '_blank';

@@ -157,11 +157,13 @@
         var main = document.createElement('div');
         main.className = 'info-board-item-main';
 
-        var title = document.createElement(item.link ? 'a' : 'span');
+        var feedRender = window.IGuguruDashboardFeedRender;
+        var safeLink = feedRender && typeof feedRender.safeFeedLink === 'function' ? feedRender.safeFeedLink(item.link) : '';
+        var title = document.createElement(safeLink ? 'a' : 'span');
         title.className = 'info-board-item-title';
         title.textContent = String(item.title || 'タイトルなし');
-        if (item.link) {
-            title.setAttribute('href', String(item.link));
+        if (safeLink) {
+            title.setAttribute('href', safeLink);
             title.setAttribute('target', '_blank');
             title.setAttribute('rel', 'noopener noreferrer');
         }
