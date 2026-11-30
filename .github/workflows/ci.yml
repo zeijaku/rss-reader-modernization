@@ -395,7 +395,8 @@ jobs:
 
   v156_d4_preview:
     name: V1.56.0-dev.5 cumulative update and full Runtime preview
-    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    # Keep the verified D4 package tied to its original head; D5 work must not be labelled dev.5.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' && github.event.pull_request.head.sha == 'e89b523085dd832aa6ed1c875d90a62e60438f23' }}
     needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
     runs-on: ubuntu-latest
     timeout-minutes: 25
