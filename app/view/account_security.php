@@ -246,7 +246,7 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
                                 <input type="text" class="form-control" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="123456" aria-label="Recovery Code生成確認用Authenticatorコード" data-account-recovery-totp>
                                 <button type="button" class="btn btn-outline-primary" data-account-recovery-generate><i class="fas fa-key" aria-hidden="true"></i> <?php echo $recoveryConfigured ? '再生成する' : '生成する'; ?></button>
                             </div>
-                            <p class="small text-muted mt-2 mb-0">生成には現在のAuthenticatorコードを確認します。再生成すると、それまでのRecovery Codeはすべて無効になります。</p>
+                            <p class="small text-muted mt-2 mb-0">生成には現在のAuthenticatorコードを確認します。新規コードは24文字です。既存の16文字コードも引き続き使用できます。再生成すると、それまでのRecovery Codeはすべて無効になります。</p>
                             <div class="mt-3" data-account-recovery-result hidden>
                                 <div class="alert alert-warning py-2 small" role="alert"><strong>この10個はこの画面に一度だけ表示します。</strong> Account Settingsを閉じる前に安全な場所へ保存してください。</div>
                                 <div class="row g-2" data-account-recovery-list></div>

@@ -155,7 +155,7 @@ function view_totp_challenge(?string $message = null, string $messageType = 'dan
                             <label class="auth-label" for="twoFactorRecoveryCode">Recovery Code</label>
                             <input type="text" id="twoFactorRecoveryCode" name="recovery_code" class="auth-input" required
                                 autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32"
-                                placeholder="ABCD-EFGH-JKLM-NPQR">
+                                placeholder="ABCD-EFGH-JKLM-NPQR-STUV-WXYZ">
                         </div>
                         <button class="auth-button" type="submit"><span data-submit-label>Recovery Codeで確認する</span><i class="fas fa-key" aria-hidden="true"></i></button>
                     </form>

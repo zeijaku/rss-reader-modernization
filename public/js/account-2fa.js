@@ -298,8 +298,8 @@
         codes.forEach(function (code) {
             var column = document.createElement('div');
             var codeElement = document.createElement('code');
-            column.className = 'col-12 col-sm-6';
-            codeElement.className = 'd-block border rounded bg-light p-2 text-center user-select-all';
+            column.className = 'col-12 col-md-6';
+            codeElement.className = 'd-block border rounded bg-light p-2 text-center user-select-all text-break';
             codeElement.setAttribute('data-account-recovery-code', '');
             codeElement.textContent = code;
             column.appendChild(codeElement);
@@ -346,7 +346,7 @@
                     ? data.data.recovery_codes.map(function (value) { return String(value || ''); })
                     : [];
                 var valid = codes.length === 10 && codes.every(function (value) {
-                    return /^[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){3}$/.test(value);
+                    return /^[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){5}$/.test(value);
                 });
                 if (!data || data.ok !== true || !data.data || data.data.state !== 'enabled' || !valid) {
                     clearRecoveryPlaintext($container);
@@ -445,7 +445,7 @@
         $input.val('');
         if (method === 'recovery') {
             $label.text('Recovery Code');
-            $input.attr('inputmode', 'text').attr('maxlength', '32').attr('placeholder', 'ABCD-EFGH-JKLM-NPQR')
+            $input.attr('inputmode', 'text').attr('maxlength', '32').attr('placeholder', 'ABCD-EFGH-JKLM-NPQR-STUV-WXYZ')
                 .removeAttr('autocomplete');
             return;
         }
@@ -473,7 +473,7 @@
             return;
         }
         if ((method === 'totp' && !/^[0-9]{6}$/.test(factorCode))
-            || (method === 'recovery' && !/^[A-HJ-NP-Z2-9]{4}(?:[- ]?[A-HJ-NP-Z2-9]{4}){3}$/i.test(factorCode))) {
+            || (method === 'recovery' && !/^[A-HJ-NP-Z2-9]{4}(?:[- ]?[A-HJ-NP-Z2-9]{4}){3}(?:(?:[- ]?[A-HJ-NP-Z2-9]{4}){2})?$/i.test(factorCode))) {
             showNotice('本人確認コードを確認してください。', 'danger');
             $code.focus();
             return;

@@ -204,7 +204,7 @@ function api_account_totp_recovery_generate(int $userId, array $input): array
         }
         foreach ($codes as $recoveryCode) {
             if (!is_string($recoveryCode)
-                || preg_match('/\A[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){3}\z/D', $recoveryCode) !== 1) {
+                || preg_match('/\A[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){5}\z/D', $recoveryCode) !== 1) {
                 throw new RuntimeException('Recovery Code output is invalid.');
             }
         }

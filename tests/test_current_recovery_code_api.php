@@ -26,6 +26,7 @@ $sampleCodes = [
     'GHJK-LMNP-QRST-UVWX', 'HJKL-MNPQ-RSTU-VWXY', 'JKLM-NPQR-STUV-WXYZ',
     'KLMN-PQRS-TUVW-XYZ2',
 ];
+$sampleCodes = array_map(static fn(string $code): string => $code . '-2345-6789', $sampleCodes);
 $GLOBALS['replace_result']['codes'] = $sampleCodes;
 
 function api_success(array $data = [], int $status = 200): array { return ['status' => $status, 'body' => ['ok' => true, 'data' => $data]]; }
