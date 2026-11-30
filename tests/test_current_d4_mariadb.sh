@@ -50,4 +50,5 @@ run_client() {
   printf '%s\n' "SET @ok=((SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='calendar_ics_subscription' AND COLUMN_NAME='ics_url')='text' AND (SELECT COUNT(*) FROM calendar_ics_subscription WHERE ics_id=99 AND ics_owner=42 AND ics_url='https://example.test/legacy?token=fixture' AND ics_raw='cache')=1);" "SET @sql=IF(@ok,'SELECT 1','SELECT * FROM migration039_failed');" 'PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;' 'DELETE FROM calendar_ics_subscription WHERE ics_id=99;'
 } | run_client
 php "$ROOT/tests/test_current_credential_rotation_db.php" "$SOCKET" "$TEST_ROOT"
+php "$ROOT/tests/test_current_file_quota.php" "$SOCKET" "$TEST_ROOT"
 echo 'PASS: Migration 039 repeatability, MariaDB credential rotation and encrypted restore'

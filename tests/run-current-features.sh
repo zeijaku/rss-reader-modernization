@@ -370,6 +370,7 @@ echo '== Current feature contracts: Tracking / secure file storage =='
 php "$SCRIPT_DIR/url_normalizer_v127b_test.php"
 php "$SCRIPT_DIR/user_file_v127d_test.php"
 php "$SCRIPT_DIR/file_library_v127e_test.php"
+php "$SCRIPT_DIR/test_current_file_quota.php"
 
 echo '== Current feature contracts: File Library =='
 php "$SCRIPT_DIR/file_preview_current_v128g_test.php"

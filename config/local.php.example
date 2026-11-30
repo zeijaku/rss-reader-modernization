@@ -125,6 +125,10 @@ return [
     'APP_REMOTE_SSH_KNOWN_HOSTS_FILE' => '/absolute/private/path/.ssh/known_hosts',
     'APP_REMOTE_USER_AGENT' => 'iGuguru-RemoteFiles/1.30',
 
+    // D5 File Library quota: choose limits after reviewing actual usage and hosting capacity.
+    'APP_FILE_QUOTA_MAX_BYTES' => '0',
+    'APP_FILE_QUOTA_MAX_COUNT' => '0',
+
     'DB_DRIVER' => 'mysql',
     'DB_HOST' => 'replace-with-your-db-host',
     'DB_PORT' => '3306',
