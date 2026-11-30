@@ -1,26 +1,29 @@
 'use strict';
-// Optional local browser gate. All account API traffic uses isolated fixtures.
+// Current browser gate. All account API traffic uses isolated fixtures.
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
 const {execFileSync} = require('child_process');
 const {chromium} = require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES ? process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES + '/playwright' : 'playwright');
 const root = path.resolve(__dirname, '..');
 let passed = 0;
 function check(ok, name) { assert.ok(ok, name); passed++; console.log('PASS: ' + name); }
-function modal(source, mode, legacy = false) {
+function modal(source, mode) {
     const php = `function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
     const AUTH_PASSWORD_MIN_LENGTH=8;const AUTH_PASSWORD_MAX_LENGTH=72;
     require $argv[1].'/app/view/account_security.php';
     $state=['totp_available'=>$argv[3]!=='unavailable','totp_state'=>$argv[3], 'recovery_available'=>true,'recovery_configured'=>true,'recovery_remaining'=>2,'recovery_total'=>10,'step_up_valid'=>false,'sessions_available'=>$argv[3]!=='unavailable','sessions'=>[['id'=>1,'is_current'=>true,'client_label'=>'現在のBrowser'],['id'=>2,'is_current'=>false,'client_label'=>'別のBrowser']], 'audit_available'=>$argv[3]!=='unavailable','audit_events'=>[['event'=>'login','result'=>'success','client_label'=>'<img src=x onerror=alert(1)>','created_at'=>'2026-10-01']]];
     $dashboardAccountSecurityState=$state;$accountSecurityState=$state;
-    $src=$argv[4]==='1'?shell_exec('git -C '.escapeshellarg($argv[1]).' show 0a296bda65c80563d8d13cb75b7a55061b2c0ca3:'.escapeshellarg($argv[2])):file_get_contents($argv[1].'/'.$argv[2]);
+    $src=file_get_contents($argv[1].'/'.$argv[2]);
     $start=strpos($src,'<div class="modal fade" id="accountSettings"');$end=strpos($src,'<!-- 記録用',$start);if($end===false){$end=strpos($src,'<script type="application/json"',$start);}eval('?>'.substr($src,$start,$end-$start));`;
-    return execFileSync(process.env.PHP_BINARY || 'php', ['-r', php, root, source, mode, legacy ? '1' : '0'], {encoding:'utf8'});
+    return execFileSync(process.env.PHP_BINARY || 'php', ['-r', php, root, source, mode], {encoding:'utf8'});
 }
-function html(source, mode, theme, legacy = false) {
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="fixture-csrf"><link rel="stylesheet" href="/css/${theme}"><link rel="stylesheet" href="/css/all.css"><link rel="stylesheet" href="/css/dashboard.css"></head><body><button id="open" data-bs-toggle="modal" data-bs-target="#accountSettings">アカウント設定</button><div id="app-notice" hidden></div><button id="outside">外側</button>${modal(source, mode, legacy)}<script src="/js/jquery-3.7.1.min.js"></script><script src="/js/bootstrap.bundle-5.3.8.min.js"></script><script src="/js/dashboard-core.js"></script><script src="/js/dashboard.js"></script><script src="/js/totp-qr.js"></script><script src="/js/account-2fa.js"></script></body></html>`;
+function html(source, mode, theme) {
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="fixture-csrf"><link rel="stylesheet" href="/css/${theme}"><link rel="stylesheet" href="/css/all.css"><link rel="stylesheet" href="/css/dashboard.css"></head><body><button id="open" data-bs-toggle="modal" data-bs-target="#accountSettings">アカウント設定</button><div id="app-notice" hidden></div><button id="outside">外側</button>${modal(source, mode)}<script src="/js/jquery-3.7.1.min.js"></script><script src="/js/bootstrap.bundle-5.3.8.min.js"></script><script src="/js/dashboard-core.js"></script><script src="/js/dashboard.js"></script><script src="/js/totp-qr.js"></script><script src="/js/account-2fa.js"></script></body></html>`;
 }
 function formContract() {
-    return Array.from(document.querySelectorAll('#accountEmailForm, #accountPasswordForm')).map(n => ({id:n.id, method:n.getAttribute('method'), action:n.getAttribute('action'), html:n.innerHTML}));
+    return Array.from(document.querySelectorAll('#accountEmailForm, #accountPasswordForm')).map(n => ({
+        id:n.id, method:n.getAttribute('method'), action:n.getAttribute('action'),
+        fields:Array.from(n.querySelectorAll('input[required]')).map(i=>[i.id,i.name,i.type,i.autocomplete,i.maxLength,i.minLength])
+    }));
 }
 (async () => {
     const browser = await chromium.launch({executablePath:process.env.GAME_TEST_CHROME || chromium.executablePath(), headless:true, args:['--no-sandbox']});
@@ -35,16 +38,19 @@ function formContract() {
         for (const test of cases) {
             const {source, mode, width, theme} = test, requests = [], errors = [];
             const context = await browser.newContext({viewport:{width,height:800}, hasTouch:width<600});
-            let success = false;
+            let success = false, requireStepup = false, stepupOk = false;
+            const issuedCodes = Array.from({length:10},(_,i)=>'ABCD-EFGH-JKLM-NPQR-STUV-WXY'+ 'ABCDEFGHJK'[i]);
             await context.route('**/*', async route => {
                 const url = new URL(route.request().url());
                 if (url.hostname !== 'account.test') return route.abort();
                 if (url.pathname === '/') return route.fulfill({contentType:'text/html',body:html(source, mode, theme)});
-                if (url.pathname === '/legacy') return route.fulfill({contentType:'text/html',body:html(source, mode, theme, true)});
                 if (url.pathname === '/api_v1.php') {
                     const data = Object.fromEntries(new URLSearchParams(route.request().postData() || '')); requests.push(data);
                     if (data.action === 'account.totp.provisioning') return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,data:{state:'pending',secret:'A'.repeat(32),otpauth_uri:'otpauth://totp/Test:fixture?secret='+ 'A'.repeat(32)+'&issuer=Test'}})});
                     if (data.action === 'account.session.revoke') return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,data:{revoked:true,session_id:2}})});
+                    if (data.action === 'account.email.update' && requireStepup) return route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({ok:false,error:{code:'step_up_required',message:'テスト用: 本人確認'}})});
+                    if (data.action === 'account.security.stepup.verify' && stepupOk) return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,data:{verified:true,expires_in:300,recovery_remaining:1}})});
+                    if (data.action === 'account.totp.recovery.generate') return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,data:{state:'enabled',recovery_codes:issuedCodes,remaining:10}})});
                     if (success) return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,data:{csrf_token:'a'.repeat(64)}})});
                     return route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({ok:false,error:{code:'invalid_password',message:'テスト用: 現在のパスワードが違います'}})});
                 }
@@ -53,9 +59,12 @@ function formContract() {
             });
             const page = await context.newPage(); page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
             const tag = source+'/'+mode+'/'+width; console.log('CASE: '+tag);
-            await page.goto('http://account.test/legacy'); const originalForms = await page.evaluate(formContract);
             await page.goto('http://account.test/');
-            check(JSON.stringify(originalForms)===JSON.stringify(await page.evaluate(formContract)),'original form fields / IDs / validation / autocomplete retained: '+tag);
+            const contract=await page.evaluate(formContract);
+            check(JSON.stringify(contract)===JSON.stringify([
+                {id:'accountEmailForm',method:'post',action:'./',fields:[['accountNewEmail','new_email','email','email',254,-1],['accountCurrentPasswordEmail','current_password','password','current-password',72,-1]]},
+                {id:'accountPasswordForm',method:'post',action:'./',fields:[['accountCurrentPassword','current_password','password','current-password',72,-1],['accountNewPassword','new_password','password','new-password',72,8],['accountNewPasswordConfirmation','new_password_confirmation','password','new-password',72,8]]}
+            ]),'original form fields / IDs / validation / autocomplete retained: '+tag);
             await page.locator('#open').click(); await page.waitForSelector('#accountSettings.show');
             await page.waitForFunction(()=>document.getElementById('accountSettings').contains(document.activeElement));
             check(await page.locator('#accountBasicTab').getAttribute('aria-selected')==='true' && await page.locator('#accountEmailForm').isVisible(),'Basic selected and email visible on open: '+tag);
@@ -84,8 +93,36 @@ function formContract() {
             await page.keyboard.press('End');check(await page.locator('#accountActivityTab').getAttribute('aria-selected')==='true','End selects final tab: '+tag);
             await page.keyboard.press('Home');check(await page.locator('#accountBasicTab').getAttribute('aria-selected')==='true','Home selects Basic: '+tag);
             if(mode==='enabled') {
+                requireStepup=true;
+                await page.locator('#accountNewEmail').fill('stepup@example.invalid');
+                await page.locator('#accountCurrentPasswordEmail').fill('fixture-password');
+                await page.locator('#accountEmailForm button[type=submit]').click();
+                await page.waitForFunction(()=>document.getElementById('accountSecurityTab').getAttribute('aria-selected')==='true');
+                check(await page.locator('[data-account-security-manage]').evaluate(n=>n.open) && await page.locator('[data-account-stepup-form]').isVisible(),'MFA rejection guides to existing step-up: '+tag);
+                requireStepup=false;
+                stepupOk=true;
+                await page.locator('[data-account-stepup-method]').selectOption('recovery');
+                await page.locator('[data-account-stepup-password]').fill('fixture-password');
+                await page.locator('[data-account-stepup-code]').fill('ABCD-EFGH-JKLM-NPQR-STUV-WXYZ');
+                await page.locator('[data-account-stepup-verify]').click();
+                await page.waitForSelector('[data-account-stepup-granted]:not([hidden])');
+                check(requests.at(-1).factor_code==='ABCD-EFGH-JKLM-NPQR-STUV-WXYZ','24-character recovery step-up reaches API: '+tag);
+                await page.locator('[data-account-security-panel]').evaluate(n=>window.jQuery(n).trigger('accountStepUpRequired'));
+                await page.locator('[data-account-stepup-method]').selectOption('recovery');
+                await page.locator('[data-account-stepup-password]').fill('fixture-password');
+                await page.locator('[data-account-stepup-code]').fill('ABCD-EFGH-JKLM-NPQR');
+                await page.locator('[data-account-stepup-verify]').click();
+                await page.waitForSelector('[data-account-stepup-granted]:not([hidden])');
+                check(requests.at(-1).factor_code==='ABCD-EFGH-JKLM-NPQR','legacy recovery step-up remains compatible: '+tag);
+                await page.locator('[data-account-security-panel]').evaluate(n=>window.jQuery(n).trigger('accountStepUpRequired'));
+                await page.locator('[data-account-recovery-manage]').evaluate(n=>n.open=true);
+                await page.locator('[data-account-recovery-totp]').fill('123456');
+                await page.locator('[data-account-recovery-generate]').click();
+                await page.waitForFunction(()=>document.querySelectorAll('[data-account-recovery-code]').length===10);
+                check(await page.locator('[data-account-recovery-code]').evaluateAll(ns=>ns.every(n=>n.textContent.length===29 && n.scrollWidth<=n.clientWidth+1)),'new recovery code set renders without horizontal overflow: '+tag);
                 await page.locator('#accountSecurityTab').click();await page.locator('[data-account-session-password]').fill('fixture-session-password');await page.locator('[data-account-session-revoke]').click();await page.waitForFunction(()=>document.querySelectorAll('[data-account-session-row]').length===1);
                 check(requests.at(-1).action==='account.session.revoke' && requests.at(-1).session_id==='2' && requests.at(-1).current_password==='fixture-session-password','session action delegates with fresh password from security scope: '+tag);
+                check(await page.locator('[data-account-session-password]').inputValue()==='', 'session password cleared after request: '+tag);
                 await page.locator('[data-account-security-manage]').evaluate(n=>n.open=true);
                 await page.locator('[data-account-stepup-password]').fill('fixture-password');await page.locator('[data-account-stepup-code]').fill('123456');
             }

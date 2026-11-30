@@ -147,6 +147,7 @@ jobs:
           node tests/test_current_memo_integration_browser.js
           node tests/test_current_dashboard_read_scheduler_browser.js
           node tests/test_current_secondary_dashboard_browser.js
+          node tests/test_current_account_tabs_browser.js
 
 
   calendar_transfer_mariadb:
