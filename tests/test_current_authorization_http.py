@@ -246,8 +246,8 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         direct(port,a,"POST","/remote_file_editor_api.php?"+urlencode({"csrf_token":a[1]}),403,
                {"remote_connection_id":"1","path":"/fixture.txt"},True)
         direct(port,a,"PUT","/remote_file_editor_api.php",405)
-        direct(port,a,"POST","/file-library.php?"+urlencode({"csrf_token":a[1]}),403,
-               {"action":"delete","file_id":"1"})
+        direct(port,b,"POST","/file-library.php?"+urlencode({"csrf_token":b[1]}),403,
+               {"action":"delete","file_id":"2"})
         with sqlite3.connect(root/"fixture.sqlite") as db:
             check(all(db.execute("SELECT * FROM "+t+" ORDER BY 1").fetchall()==v for t,v in before.items()),
                   "rejected direct requests changed protected data")
