@@ -397,7 +397,9 @@
         var location = currentLocation();
         if (location === null) { return; }
         $('.registerXWidgetLocation').val(String(location));
-        apiRequest('widget.list', {widget_location: location}, 5000)
+        var core = window.IGuguruDashboardCore;
+        (core && typeof core.initialWidgetList === 'function' ? core.initialWidgetList(location)
+            : apiRequest('widget.list', {widget_location: location}, 5000))
             .done(function (data) {
                 if (!responseOk(data)) { return; }
                 var widgets = data && data.data && Array.isArray(data.data.widgets) ? data.data.widgets : [];
