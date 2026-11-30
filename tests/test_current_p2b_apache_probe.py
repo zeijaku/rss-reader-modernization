@@ -21,12 +21,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-REPORT_ONLY = (
-    "script-src 'self'; style-src 'self'; "
-    "connect-src 'self'; img-src 'self' data: https:; "
-    "frame-src 'self' https://www.youtube.com; "
-    "media-src 'self' https:; worker-src 'self' blob:; object-src 'none'"
-)
+REPORT_ONLY = "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https: http:; img-src 'self' data: blob: https: http:; frame-src 'self' https://www.youtube.com; media-src 'self' blob: https: http:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 ENFORCED = "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
 CASES = [
     ("/", 200),
@@ -168,7 +163,6 @@ DocumentRoot "{document_root}"
     AllowOverride All
     Options FollowSymLinks
     AcceptPathInfo On
-    Header always set Content-Security-Policy-Report-Only "{REPORT_ONLY}"
 </Directory>
 """,
         encoding="utf-8",
@@ -212,7 +206,7 @@ DocumentRoot "{document_root}"
             check(headers.get("content-security-policy") == ENFORCED,
                   f"{mode}: existing enforcing CSP unchanged on {path}")
             check(headers.get("content-security-policy-report-only") == REPORT_ONLY,
-                  f"{mode}: candidate CSP is Report-Only on {path}")
+                  f"{mode}: shipped CSP is Report-Only on {path}")
             if path.endswith(".css") or path.endswith(".js"):
                 check(headers.get("cache-control") == "public, max-age=31536000, immutable",
                       f"{mode}: versioned static asset keeps immutable Cache-Control")
