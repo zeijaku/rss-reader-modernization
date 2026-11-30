@@ -100,8 +100,11 @@
         }
     }
 
-    function refreshConnectionStatus() {
-        return apiRequest('x.config.status', {}, 5000)
+    function refreshConnectionStatus(initial) {
+        var core = window.IGuguruDashboardCore;
+        return (initial === true && core && typeof core.scheduleInitialRead === 'function'
+            ? core.scheduleInitialRead('x.config.status', {}, 5000)
+            : apiRequest('x.config.status', {}, 5000))
             .done(function (data) {
                 if (responseOk(data) && data.data && data.data.x_api) {
                     applyConnectionStatus(data.data.x_api);
@@ -534,7 +537,7 @@
         injectUi();
         bindEvents();
         applyConnectionStatus(connectionStatus);
-        refreshConnectionStatus();
+        refreshConnectionStatus(true);
         loadWidgets();
     }
 
