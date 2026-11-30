@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """D3 real HTTP boundary, synthetic two-user fixture, no external connections."""
 import csv
+import base64
+import hashlib
+import hmac
 import http.client
 import json
 import os
@@ -109,12 +112,32 @@ def api(port, action, session=None, fields=None, expected=None, code=None, endpo
     COUNTS["api"]+=1
     return obj
 
+def mfa_api(port, action, session, fields, expected, code=None):
+    # Never print a secret, password, or Recovery Code even on assertion failure.
+    data={"action":action,"csrf_token":session[1],**fields}
+    status,headers,body=call(port,"POST","/api_v1.php",data,session[0])
+    check(status==expected,("MFA HTTP",action,expected,status))
+    check("no-store" in headers.get("cache-control","").lower(),("MFA no-store",action,status))
+    obj=json.loads(body)
+    if code: check(obj.get("error",{}).get("code")==code,("MFA code",action,code))
+    if expected!=200:
+        check(not any(k in obj.get("data",{}) for k in ("secret","otpauth_uri","recovery_codes")),("MFA disclosure",action))
+    COUNTS["api"]+=1
+    return obj
+
+def fixture_totp(secret, step):
+    digest=hmac.new(secret,step.to_bytes(8,"big"),hashlib.sha1).digest()
+    offset=digest[-1]&15
+    return f"{(int.from_bytes(digest[offset:offset+4],'big')&0x7fffffff)%1000000:06d}"
+
 def start(root, policy):
     env={k:v for k,v in os.environ.items() if not k.startswith(("APP_","DB_","AUTH_","SESSION_","RSS_","OPENAI_"))}
     env.update({"APP_ENV":"testing","APP_DEBUG":"false","APP_HASH_KEY":"0123456789abcdef"*4,
         "DB_DRIVER":"sqlite","DB_SQLITE_PATH":str(root/"fixture.sqlite"),"DB_TABLE_PREFIX":"ig_",
         "RSS_D3_ROOT":str(root),"APP_API_RATE_LIMIT_ENABLED":"false","APP_OPENAI_USER_ID":"42",
-        "APP_MAIL_ALLOWED_USER_IDS":policy,"APP_REMOTE_ALLOWED_USER_IDS":policy})
+        "APP_MAIL_ALLOWED_USER_IDS":policy,"APP_REMOTE_ALLOWED_USER_IDS":policy,
+        "APP_TOTP_SECRET_KEY_ID":"http-test-key",
+        "APP_TOTP_SECRET_KEY_B64":base64.b64encode(bytes(range(32))).decode("ascii")})
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
     proc=subprocess.Popen(["php","-S",f"127.0.0.1:{port}","-t",str(root/"public"),str(ROOT/"tests/d3_authorization_router.php")],
@@ -575,6 +598,64 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             check(db.execute("SELECT * FROM ig_user_info ORDER BY user_id").fetchall()==account_before,"rejected account requests changed user records")
             check(db.execute("SELECT COUNT(*) FROM ig_auth_totp").fetchone()[0]==0,"rejected account requests created TOTP state")
             check(db.execute("SELECT COUNT(*) FROM ig_auth_recovery_code").fetchone()[0]==0,"rejected account requests created recovery state")
+        # Real loopback HTTP + SQLite state (synthetic credentials only). Exercise
+        # the new MFA reauthentication boundary and actual secret/code lifecycle.
+        pw={"current_password":"fixture-session-password"}
+        wrong={"current_password":"wrong-fixture-password"}
+        mfa_api(port,"account.totp.begin",a,wrong,403,"current_password_invalid")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT COUNT(*) FROM ig_auth_totp").fetchone()[0]==0,"wrong password created enrollment")
+        started=mfa_api(port,"account.totp.begin",a,pw,200)["data"]
+        check(started.get("state")=="pending" and "secret" not in started,"begin must not return provisioning secret")
+        mfa_api(port,"account.totp.provisioning",a,{},403,"current_password_invalid")
+        mfa_api(port,"account.totp.provisioning",a,wrong,403,"current_password_invalid")
+        mfa_api(port,"account.totp.provisioning",b,{**pw,"user_id":"42","owner_id":"42"},409,"totp_not_pending")
+        # A separately logged-in owner session must independently prove the password.
+        owner_resume=login(port,"a")
+        mfa_api(port,"account.totp.provisioning",owner_resume,{},403,"current_password_invalid")
+        provision=mfa_api(port,"account.totp.provisioning",owner_resume,pw,200)["data"]
+        secret=base64.b32decode(provision["secret"])
+        check(len(secret)==20 and provision["otpauth_uri"].startswith("otpauth://totp/"),"fixture provisioning shape")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            pending=db.execute("SELECT auth_totp_user_id,auth_totp_secret,auth_totp_enabled_at,auth_totp_last_used_step FROM ig_auth_totp").fetchall()
+        check(len(pending)==1 and pending[0][0]==42 and pending[0][2] is None and pending[0][3] is None,"owner pending state")
+        check(provision["secret"] not in pending[0][1],"plaintext secret stored")
+        step=int(time.time())//30
+        code=fixture_totp(secret,step)
+        mfa_api(port,"account.totp.confirm",a,{"code":code},403,"current_password_invalid")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT auth_totp_enabled_at,auth_totp_last_used_step FROM ig_auth_totp").fetchone()==(None,None),"missing password enabled MFA")
+        # Recompute immediately before the positive request; the existing window
+        # permits an adjacent step and the subsequent code is strictly newer.
+        step=int(time.time())//30
+        code=fixture_totp(secret,step)
+        mfa_api(port,"account.totp.confirm",a,{**pw,"code":code},200)
+        mfa_api(port,"account.totp.provisioning",a,pw,409,"totp_already_enabled")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            enabled=db.execute("SELECT auth_totp_enabled_at,auth_totp_last_used_step FROM ig_auth_totp").fetchone()
+        check(enabled[0] is not None and enabled[1]>=step-1,"MFA enabled and factor consumed")
+        next_step=max(int(time.time())//30,enabled[1]+1)
+        next_code=fixture_totp(secret,next_step)
+        # Rare adjacent collision: use next valid time step only if necessary.
+        if next_code==code:
+            next_step+=1
+            remaining=max(0,next_step*30-time.time()-29)
+            if remaining>0: time.sleep(min(remaining+0.1,31))
+            next_code=fixture_totp(secret,next_step)
+        mfa_api(port,"account.totp.recovery.generate",a,{**wrong,"code":next_code},403,"current_password_invalid")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT auth_totp_last_used_step FROM ig_auth_totp").fetchone()[0]==enabled[1],"wrong password consumed factor")
+            check(db.execute("SELECT COUNT(*) FROM ig_auth_recovery_code").fetchone()[0]==0,"wrong password generated codes")
+        recovery=mfa_api(port,"account.totp.recovery.generate",a,{**pw,"code":next_code},200)["data"]
+        codes=recovery["recovery_codes"]
+        check(len(codes)==10 and len(set(codes))==10 and recovery["remaining"]==10,"ten unique recovery codes")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            code_rows=db.execute("SELECT auth_recovery_code_user_id,auth_recovery_code_hash,auth_recovery_code_used_at FROM ig_auth_recovery_code ORDER BY auth_recovery_code_id").fetchall()
+        check(len(code_rows)==10 and all(row[0]==42 and re.fullmatch("[a-f0-9]{64}",row[1]) and row[2] is None for row in code_rows),"owner-scoped hashed recovery storage")
+        mfa_api(port,"account.totp.recovery.generate",a,{**pw,"code":next_code},403,"totp_code_invalid")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(db.execute("SELECT auth_recovery_code_user_id,auth_recovery_code_hash,auth_recovery_code_used_at FROM ig_auth_recovery_code ORDER BY auth_recovery_code_id").fetchall()==code_rows,"replay replaced recovery set")
+        print("PASS: D5 real HTTP MFA password checks, owner-scoped pending QR, no-store, factor replay and hashed recovery state")
         # Disabled account with a previously valid session must be rejected on next request.
         with sqlite3.connect(root/"fixture.sqlite") as db:
             db.execute("UPDATE ig_user_info SET user_flag=1 WHERE user_id=99")
