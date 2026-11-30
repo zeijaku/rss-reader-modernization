@@ -9,6 +9,17 @@ require_once dirname(__DIR__) . '/app/mail/mail_target.php';
 require_once dirname(__DIR__) . '/app/mail/mail_account.php';
 require_once dirname(__DIR__) . '/app/mail/mail_google_oauth.php';
 
+// Authorization-code callback uses a top-level GET redirect. Reject other
+// methods before opening or consuming any pending OAuth session challenge.
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+    http_response_code(405);
+    header('Allow: GET');
+    header('Content-Type: text/plain; charset=UTF-8');
+    app_send_private_no_store_headers();
+    echo 'Method Not Allowed';
+    exit;
+}
+
 app_session_start();
 app_send_private_no_store_headers();
 
