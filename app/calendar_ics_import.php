@@ -155,6 +155,18 @@ function calendar_import_token(int $owner,string $raw,array $options,array $stat
 
 function calendar_import_apply(PDO $pdo,int $owner,array $options,array $plan): void
 {
+    // Keep SQL identifiers independent of the import plan, even if a future
+    // caller changes how that plan is assembled.
+    $fields=['title','note','start_date','end_date','all_day','start_time','end_time',
+        'url','location','repeat_type','repeat_until','color','deadline_highlight','reminder'];
+    $assign=array_map(static fn(string $field): string => 'calendar_event_'.$field.'=:v_'.$field,$fields);
+    $expected=array_fill_keys($fields,true);
+    foreach ($plan['actions'] as $action) {
+        $values=$action['values'];
+        if (!is_array($values)||array_diff_key($values,$expected)!==[]||array_diff_key($expected,$values)!==[]) {
+            throw new InvalidArgumentException('Calendar import fields are invalid.');
+        }
+    }
     $source=$options['source_id'];
     if ($options['target']==='new') $source=calendar_source_create($owner,$options['name'],$options['color']);
     $table=db_table_identifier('calendar_event');
@@ -168,9 +180,8 @@ function calendar_import_apply(PDO $pdo,int $owner,array $options,array $plan): 
             calendar_event_exception_assert_series_change_allowed($pdo,$owner,$current,$v['start_date'],$v['end_date'],
                 ['repeat_type'=>$v['repeat_type'],'repeat_until'=>$v['repeat_until']]);
         }
-        // All keys come from the validated fixed server schema above.
-        $assign=[]; $params=[':id'=>$id,':owner'=>$owner,':source'=>$source,':uid'=>$action['uid'],':updated'=>app_now()];
-        foreach ($v as $key=>$value) { $assign[]='calendar_event_'.$key.'=:v_'.$key; $params[':v_'.$key]=$value; }
+        $params=[':id'=>$id,':owner'=>$owner,':source'=>$source,':uid'=>$action['uid'],':updated'=>app_now()];
+        foreach ($fields as $field) { $params[':v_'.$field]=$v[$field]; }
         $q=$pdo->prepare("UPDATE $table SET ".implode(',',$assign).',calendar_event_source_id=:source,calendar_event_ics_uid=:uid,calendar_event_updated_at=:updated'
             .' WHERE calendar_event_owner=:owner AND calendar_event_id=:id AND calendar_event_flag=0');
         $q->execute($params);
