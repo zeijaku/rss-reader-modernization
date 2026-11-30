@@ -15,6 +15,7 @@ from package_runtime_state import is_generated_runtime_file, check_empty_placeho
 ROOT = Path(__file__).resolve().parents[1]
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 SEMVER = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
+PREVIEW_VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+-dev\.[1-9][0-9]*')
 FORBIDDEN_EXACT = {'config/local.php', '.env', 'rss.sql', 'rss.zip'}
 FORBIDDEN_SUFFIXES = ('.sqlite', '.sqlite3', '.db', '.dump', '.bak', '.backup', '.log', '.pid', '.zip')
 EXCLUDED_TOP = {'.git', 'dist', 'build', 'deliverables', '.idea', '.vscode'}
@@ -28,9 +29,10 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def validate_release(value: str) -> str:
-    if not SEMVER.fullmatch(value):
-        fail('--release must be a final semantic version such as X.Y.Z')
+def validate_release(value: str, mode: str = 'final') -> str:
+    pattern = PREVIEW_VERSION if mode == 'preview' else SEMVER
+    if not pattern.fullmatch(value):
+        fail('--release must match the explicitly selected package mode')
     return value
 
 
@@ -45,7 +47,8 @@ def read_version() -> tuple[str, str, str]:
     return values['APP_VERSION'], values['APP_VERSION_LABEL'], values['APP_ASSET_REVISION']
 
 
-def collect(release: str) -> tuple[str, dict[str, bytes]]:
+def collect(release: str, mode: str = 'final') -> tuple[str, dict[str, bytes]]:
+    validate_release(release, mode)
     version, label, asset_revision = read_version()
     if version != release:
         fail(f'complete package requires APP_VERSION={release}')
@@ -97,9 +100,9 @@ def collect(release: str) -> tuple[str, dict[str, bytes]]:
         f'application_label=RSS Reader Modernization {release}',
         f'application_asset_revision={release}',
         f'intended_release={release}',
-        f'intended_tag=v{release}',
-        'package_status=FINAL',
-        'publishable=yes',
+        f'intended_tag=v{release}' if mode == 'final' else 'intended_tag=none',
+        'package_status=FINAL' if mode == 'final' else 'package_status=PREVIEW',
+        'publishable=yes' if mode == 'final' else 'publishable=no',
         'runtime_data=excluded',
         'manifest=SOURCE_MANIFEST.sha256',
         '',
@@ -120,13 +123,14 @@ def info(name: str) -> zipfile.ZipInfo:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description='Build deterministic complete RSS Reader source package.')
-    parser.add_argument('--release', required=True, help='Intended final version, for example X.Y.Z')
+    parser.add_argument('--release', required=True, help='Final X.Y.Z or explicit preview X.Y.Z-dev.N')
+    parser.add_argument('--mode', choices=('final', 'preview'), default='final')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'dist')
     args = parser.parse_args()
-    release = validate_release(args.release)
+    release = validate_release(args.release, args.mode)
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    artifact, payload = collect(release)
+    artifact, payload = collect(release, args.mode)
     zip_path = output / f'{artifact}.zip'
     sidecar = output / f'{artifact}.zip.sha256'
     if zip_path.exists():
