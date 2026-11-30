@@ -383,3 +383,21 @@ Individual/all-other Session revocation now requires the current password for ev
 ### D5 TOTP enrollment concurrency
 
 Confirmation and enabled-code consumption now compare the exact verified encrypted Secret envelope in the conditional UPDATE, in addition to owner, enabled state and replay step. If a concurrent change or re-encryption occurs, the proof fails closed and the user retries. Recovery generation binds the verified enrollment snapshot to its replacement transaction; the transaction locks the same TOTP row as disable, rechecks enabled state and envelope hash, and refuses stale issuance before deleting or inserting recovery rows. No key/secret format, TOTP clock-skew window, schema or prior enrollment changes. Synthetic fixtures inject changes between SELECT and UPDATE; full simultaneous production workload not exercised.
+
+
+## D5: 運用ログと保持方針の確認
+
+以下はApplication sourceで確認したLog sinkの一覧です。Hostingで実際に設定されたPathや転送先・権限を確認した結果ではありません。
+
+| Sink | 保存先・形式 | 保持・アクセス上の確認事項 |
+|---|---|---|
+| Communication telemetry | `var/log/communication/requests-0.log` ～ `requests-6.log`、UTC JSONL | Opt-in。最大7ファイル、各最大10 MiB、1～7日のローテーション（書込み時）。0700/0600とbounded lock。無通信期間中の定期削除を保証しない |
+| Legacy access log | `APP_LOG_PATH`、既定 `var/log/access.log`、JST offset付きテキスト | Opt-in。Application内のローテーションなし。Hosting側で容量・保持・権限を設定 |
+| PHP/application error | `APP_ERROR_LOG_PATH`、既定 `var/log/error.log`、PHP log形式 | 設定先が書込み可能な場合に適用。PHP/Hosting側のfallbackやstartup log、時刻、ローテーションも確認 |
+| Authentication audit | Prefix付き `auth_audit_log` DB table、固定イベント・結果・認証方式等 | Owner別UI表示は最新20件まで（DB保持件数の制限ではない）。DB上のtimestampはtimezone offsetなし。自動削除・改ざん防止・監査書込み失敗の本番監視は未確立 |
+| Mail/provider diagnostic | PHP/application error sink | 固定分類や例外classを使う観測済み経路。全providerの間接的なログ情報の安全性は未確認 |
+| Web server / reverse proxy / DB / OS | Hosting依存 | Path、形式、外部転送先、権限、保持期間、時計の同期を運用者が確認 |
+
+Productionに適用する前に、(1) 保存先がWeb公開範囲外か、(2) 実行userと管理user以外が読めないか、(3) Request body、Cookie、認証Header、秘密URLやcredentialがHostingのaccess/error logに含まれないか、(4) 容量・保持期間とバックアップの扱い、(5) UTC/JST等の解釈と時計同期、(6) 監査書込み失敗や容量不足の通知経路、(7) 独立保護されたログ保存先が必要か、を確認します。
+
+認証監査DBの削除期間やLegacy/PHPログの自動削除は今回設定しません。証跡の消失を避けるため、保管目的・容量・運用者の承認に基づいて別途実施してください。File Libraryの論理Quotaと物理ディスクの監視は別の対策です。
