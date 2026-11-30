@@ -88,8 +88,8 @@ def seed(db):
             calendar_source_name="CALENDAR_PRIVATE_99",calendar_source_color="blue",calendar_source_default=1)
         conn.commit()
 
-def call(port, method, path, fields=None, cookie="", json_body=False):
-    headers={}
+def call(port, method, path, fields=None, cookie="", json_body=False, extra_headers=None):
+    headers=dict(extra_headers or {})
     body=None
     if fields is not None:
         body=json.dumps(fields) if json_body else urlencode(fields,doseq=True)
@@ -215,6 +215,44 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         for path in ("/remote_file_upload_api.php","/remote_file_bulk_zip.php"):
             direct(port,b,"POST",path,403,{"csrf_token":b[1]})
         direct(port,b,"POST","/remote_file_editor_api.php",403,{"csrf_token":b[1]},True)
+        # Direct entry points: valid query token must never substitute for a
+        # POST/body token; wrong methods must fail before resource operations.
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            protected_tables=("ig_user_file","ig_remote_connection","ig_mail_account","ig_content_stock")
+            before={t:db.execute("SELECT * FROM "+t+" ORDER BY 1").fetchall() for t in protected_tables}
+        post_only=("/api_v1.php","/calendar_color_api.php","/calendar_recurrence_api.php",
+                   "/calendar_source_api.php","/file_upload_api.php","/remote_file_upload_api.php",
+                   "/remote_file_bulk_zip.php","/logout.php")
+        origin={"Origin":"https://foreign.example.invalid"}
+        for endpoint in post_only:
+            for method in ("GET","PUT","OPTIONS"):
+                status,headers,body=call(port,method,endpoint,cookie=a[0],extra_headers=origin)
+                check(status==405 and headers.get("allow")=="POST",("method boundary",endpoint,method,status))
+                check("no-store" in headers.get("cache-control",""),("cache boundary",endpoint))
+                check("access-control-allow-origin" not in headers,("unexpected application CORS header",endpoint))
+                COUNTS["direct"]+=1
+            status,headers,body=call(port,"POST",endpoint+"?"+urlencode({"csrf_token":a[1]}),
+                                    {"action":"delete","file_id":"1"},a[0],extra_headers=origin)
+            check(status==403,("query-only CSRF was accepted",endpoint,status))
+            COUNTS["direct"]+=1
+        get_only=("/file_content.php","/file_preview_api.php","/remote_file_content.php",
+                  "/remote_file_preview_api.php","/reader_image.php","/connection_probe.php","/mail_oauth_google.php")
+        for endpoint in get_only:
+            for method in ("POST","PUT","OPTIONS"):
+                status,headers,body=call(port,method,endpoint,{"csrf_token":a[1]},a[0],extra_headers=origin)
+                check(status==405 and headers.get("allow")=="GET",("GET boundary",endpoint,method,status))
+                check("no-store" in headers.get("cache-control",""),("GET cache boundary",endpoint))
+                COUNTS["direct"]+=1
+        direct(port,a,"POST","/remote_file_editor_api.php?"+urlencode({"csrf_token":a[1]}),403,
+               {"remote_connection_id":"1","path":"/fixture.txt"},True)
+        direct(port,a,"PUT","/remote_file_editor_api.php",405)
+        direct(port,a,"POST","/file-library.php?"+urlencode({"csrf_token":a[1]}),403,
+               {"action":"delete","file_id":"1"})
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            check(all(db.execute("SELECT * FROM "+t+" ORDER BY 1").fetchall()==v for t,v in before.items()),
+                  "rejected direct requests changed protected data")
+        api(port,"x.config.status",a,expected=200)
+        print("PASS: D5 direct endpoint method/CSRF/cache boundaries, unchanged protected data and retained session")
         print("PASS: D3 every inventoried action has anonymous/CSRF rejection; configured features deny all foreign-account action paths")
     finally: stop(proc)
     proc,port=start(root,"*")
