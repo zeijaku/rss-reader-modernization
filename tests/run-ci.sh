@@ -8,7 +8,7 @@ python3 "$ROOT/tests/test_version_dependency_hygiene.py"
 python3 "$ROOT/tests/test_workflow_hygiene.py"
 python3 "$ROOT/tests/test_release_flow.py"
 
-php "$ROOT/tests/test_current_credential_rotation_crypto.php"
+php "$ROOT/tests/test_current_credential_rotation_db.php"
 
 echo '== CI regression: current product contract =='
 bash "$ROOT/tests/run-current.sh"
