@@ -134,6 +134,10 @@
     var scheduledReads = ['feed.fetch', 'widget.search.fetch', 'widget.allrss.fetch',
         'widget.infoboard.fetch', 'weather.forecast', 'x.timeline.fetch',
         'earthquake.latest', 'sunmoon.current', 'airquality.current'];
+    // Initial discovery only: share the existing three-slot queue without adding
+    // any retry paths. Notification discovery may materialize reminders.
+    var initialReads = ['widget.list', 'notification.list', 'widget.openai.get', 'mail.widget.list'];
+    var pendingWidgetLists = Object.create(null);
     var readScheduler = null;
 
     function createReadScheduler(limit) {
@@ -204,7 +208,7 @@
             var code = xhr && xhr.responseJSON && xhr.responseJSON.error && xhr.responseJSON.error.code;
             var ref = header(xhr, 'X-Request-ID');
             var after = header(xhr, 'Retry-After');
-            if (job.attempts !== 1 || textStatus === 'abort' || !xhr) { return null; }
+            if (initialReads.indexOf(job.action) !== -1 || job.attempts !== 1 || textStatus === 'abort' || !xhr) { return null; }
             var preHandler = xhr.status === 429 && code === 'rate_limited' &&
                 header(xhr, 'X-Dashboard-Retry-Safe') === 'pre-dispatch' &&
                 typeof ref === 'string' && /^[a-f0-9]{24}$/.test(ref) &&
@@ -321,7 +325,7 @@
 
     function scheduleDashboardRead(action, data, timeout, card, manual) {
         // Keep mutations and unreviewed action families outside the queue.
-        if (scheduledReads.indexOf(action) < 0 || typeof $.Deferred !== 'function') {
+        if ((scheduledReads.indexOf(action) < 0 && initialReads.indexOf(action) < 0) || typeof $.Deferred !== 'function') {
             return window.IGuguruDashboardCore.apiRequest(action,data,timeout);
         }
         if (!readScheduler) {
@@ -344,13 +348,42 @@
             }, key);
     }
 
+    function scheduleInitialRead(action, data, timeout) {
+        if (initialReads.indexOf(action) === -1) {
+            return window.IGuguruDashboardCore.apiRequest(action, data, timeout);
+        }
+        return scheduleDashboardRead(action, data, timeout, null, false);
+    }
+
+    // Only simultaneous initial discovery callers share a wire request. Never
+    // cache a completed response or coalesce interactive/post-mutation reads.
+    function initialWidgetList(location) {
+        var key = String(location);
+        if (!/^[0-3]$/.test(key)) {
+            return window.IGuguruDashboardCore.apiRequest('widget.list', {widget_location:key}, 5000);
+        }
+        var request = pendingWidgetLists[key];
+        if (!request) {
+            request = scheduleInitialRead('widget.list', {widget_location:key}, 5000);
+            pendingWidgetLists[key] = request;
+            request.always(function () {
+                if (pendingWidgetLists[key] === request) { delete pendingWidgetLists[key]; }
+            });
+        }
+        // Independent Deferred chains isolate consumer callbacks. Each receives
+        // its own JSON data object; one widget cannot modify another's input.
+        return request.then(function (data) {
+            return JSON.parse(JSON.stringify(data));
+        });
+    }
+
     function readSchedulerSnapshot() {
         return readScheduler ? readScheduler.snapshot() : {limit:3,active:0,pending:0,peak_active:0};
     }
 
-    function apiRequestPromise(action, data, timeout) {
+    function apiRequestPromise(action, data, timeout, initial) {
         return new Promise(function (resolve, reject) {
-            apiRequest(action, data, timeout)
+            (initial === true ? scheduleInitialRead(action, data, timeout) : apiRequest(action, data, timeout))
                 .done(function (response) {
                     resolve(response);
                 })
@@ -579,6 +612,8 @@
         apiResponseOk: apiResponseOk,
         apiRequest: apiRequest,
         scheduleDashboardRead: scheduleDashboardRead,
+        scheduleInitialRead: scheduleInitialRead,
+        initialWidgetList: initialWidgetList,
         readSchedulerSnapshot: readSchedulerSnapshot,
         createReadScheduler: createReadScheduler,
         apiRequestPromise: apiRequestPromise,
