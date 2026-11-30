@@ -98,8 +98,8 @@ check('CURLOPT_BINARYTRANSFER' not in (ROOT / 'app' / 'http_fetch.php').read_tex
 
 # SB-12-03/04: PHP 8 policy/gate.
 check('error_reporting(E_ALL);' in bootstrap, 'runtime error policy enables E_ALL')
-check("ini_set('display_errors', APP_DEBUG ? '1' : '0');" in bootstrap, 'display_errors follows APP_DEBUG')
-check("ini_set('display_startup_errors', APP_DEBUG ? '1' : '0');" in bootstrap, 'display_startup_errors follows APP_DEBUG')
+check("ini_set('display_errors', $displayDebug ? '1' : '0');" in bootstrap and "APP_DEBUG && in_array(strtolower(trim((string) APP_ENV)), ['development', 'testing'], true)" in bootstrap, 'display_errors requires explicit development/testing and APP_DEBUG')
+check("ini_set('display_startup_errors', $displayDebug ? '1' : '0');" in bootstrap, 'display_startup_errors follows gated debug policy')
 check("ini_set('html_errors', '0');" in bootstrap, 'HTML-formatted PHP errors are disabled')
 check('PHP_VERSION_ID < 80100' in common_conf, 'runtime health check enforces PHP 8.1+ used by the codebase')
 check('strtotime($date)' not in feed_parser + feed_date, 'parser no longer passes nullable dates through strtotime/date')
