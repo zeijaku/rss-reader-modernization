@@ -8,6 +8,19 @@ const MAIL_RECEIVED_ATTACHMENT_MAX_COUNT = 50;
 const MAIL_RECEIVED_ATTACHMENT_MAX_DOWNLOAD_BYTES = 26214400; // 25 MiB decoded content
 const MAIL_RECEIVED_ATTACHMENT_MAX_TRANSFER_BYTES = 83886080; // 80 MiB transfer-encoded safety cap
 
+function mail_received_attachment_transfer_limit(mixed $encoding): int
+{
+    $name = strtolower(trim(is_string($encoding) ? $encoding : ''));
+    return $name === '' || in_array($name, ['7bit', '8bit', 'binary'], true)
+        ? MAIL_RECEIVED_ATTACHMENT_MAX_DOWNLOAD_BYTES
+        : MAIL_RECEIVED_ATTACHMENT_MAX_TRANSFER_BYTES;
+}
+
+function mail_received_attachment_transfer_fits(int $size, mixed $encoding): bool
+{
+    return $size >= 0 && $size <= mail_received_attachment_transfer_limit($encoding);
+}
+
 function mail_received_attachment_validate_part_id(mixed $value): ?string
 {
     $partId = is_string($value) ? trim($value) : '';
@@ -109,9 +122,7 @@ function mail_received_attachment_metadata_from_part(object $part): ?array
     }
     $identityEncoding = $encoding === '' || in_array($encoding, ['7bit', '8bit', 'binary'], true);
     $displaySize = $identityEncoding ? $transferSize : null;
-    $transferLimit = $identityEncoding
-        ? MAIL_RECEIVED_ATTACHMENT_MAX_DOWNLOAD_BYTES
-        : MAIL_RECEIVED_ATTACHMENT_MAX_TRANSFER_BYTES;
+    $transferLimit = mail_received_attachment_transfer_limit($encoding);
 
     $contentType = null;
     try {
@@ -280,6 +291,13 @@ function mail_received_attachment_read(
                 $encoding = method_exists($partObject, 'encoding') ? $partObject->encoding() : null;
             } catch (Throwable) {
                 $encoding = null;
+            }
+            // The remote size is only a hint. Validate the actual transfer
+            // size before decoding/allocating a second buffer. The provider
+            // retrieval itself is still buffered; transport bounds are separate.
+            if (!mail_received_attachment_transfer_fits(strlen($raw), $encoding)) {
+                $mailbox->disconnect();
+                return ['ok' => false, 'code' => 'attachment_too_large'];
             }
             $content = mail_received_attachment_decode($raw, $encoding);
             if ($content === null) {

@@ -201,6 +201,20 @@ foreach (['image.png' => 'not an image', 'binary.log' => "\x00", 'archive.zip' =
     }
     openai_test_check($rejected, 'Rejects invalid attachment ' . $filename);
 }
+// Minimal synthetic PNG header with valid IHDR checksum, no pixel allocation.
+foreach ([[12001, 1], [1, 12001], [7000, 7000]] as [$width, $height]) {
+    $ihdr = 'IHDR' . pack('NNCCCCC', $width, $height, 8, 2, 0, 0, 0);
+    $header = "\x89PNG\r\n\x1a\n" . pack('N', 13) . $ihdr . pack('N', crc32($ihdr));
+    $info = getimagesizefromstring($header);
+    openai_test_check(is_array($info) && $info[0] === $width && $info[1] === $height, 'Synthetic PNG describes intended image dimensions');
+    $rejected = false;
+    try {
+        openai_attachment_content('oversize.png', $header);
+    } catch (InvalidArgumentException) {
+        $rejected = true;
+    }
+    openai_test_check($rejected, 'Rejects oversized image dimensions without decoding pixels');
+}
 $timeout = $dispatch('send', $next, 7, static fn(): array =>
     ['status' => 0, 'timeout' => true]);
 openai_test_check($timeout['status'] === 504 && $timeout['body']['error']['usage']['unpriced'] === 1
