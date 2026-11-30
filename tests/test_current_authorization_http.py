@@ -566,6 +566,7 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         api(port,"account.email.update",b,{**forged,"new_email":"changed@example.invalid","current_password":"wrong-fixture-password"},403,"current_password_invalid")
         api(port,"account.password.update",b,{**forged,"current_password":"wrong-fixture-password","new_password":"New-fixture-password-2026!","new_password_confirmation":"New-fixture-password-2026!"},403,"current_password_invalid")
         api(port,"account.security.totp.disable",b,forged,403,"step_up_required")
+        api(port,"account.totp.begin",b,forged,403,"current_password_invalid")
         api(port,"account.totp.provisioning",b,forged,409,"totp_not_pending")
         api(port,"account.totp.confirm",b,{**forged,"code":"123456"},409,"totp_not_pending")
         api(port,"account.totp.recovery.generate",b,{**forged,"code":"123456"},409,"totp_not_enabled")

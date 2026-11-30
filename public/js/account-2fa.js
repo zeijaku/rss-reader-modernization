@@ -40,6 +40,10 @@
         return String(secret || '').replace(/(.{4})(?=.)/g, '$1 ');
     }
 
+    function securityUiEpoch($container) {
+        return Number($container.data('security-ui-epoch') || 0);
+    }
+
     function provisioningButton($container) {
         return $container.find('[data-account-totp-provisioning-show]').first();
     }
@@ -66,7 +70,7 @@
             }
         }
         $container.find('[data-account-totp-secret]').first().text('');
-        $container.find('[data-account-totp-code]').first().val('');
+        $container.find('[data-account-totp-code], [data-account-enrollment-password], [data-account-enrollment-confirm-password]').val('');
         $panel.prop('hidden', true).removeAttr('data-account-totp-loaded');
         setProvisioningButton(provisioningButton($container), false);
     }
@@ -99,6 +103,7 @@
 
         clearProvisioning($container);
         $container.attr('data-account-totp-status', 'enabled');
+        $container.find('[data-account-enrollment-reauth]').prop('hidden', true);
         $badge
             .removeClass('bg-secondary bg-warning text-dark')
             .addClass('bg-success')
@@ -125,10 +130,17 @@
 
     function confirmEnrollment($container) {
         var $input = $container.find('[data-account-totp-code]').first();
+        var $password = $container.find('[data-account-enrollment-confirm-password]').first();
+        var password = String($password.val() || '');
         var $button = $container.find('[data-account-totp-confirm-button]').first();
         var code = String($input.val() || '').trim();
 
         if ($container.attr('data-account-totp-status') !== 'pending' || $button.data('confirm-request-pending') === true) {
+            return;
+        }
+        if (!password) {
+            showNotice('現在のパスワードを入力してください。', 'danger');
+            $password.focus();
             return;
         }
         if (!/^[0-9]{6}$/.test(code)) {
@@ -137,6 +149,8 @@
             return;
         }
 
+        $password.val('');
+        $input.val('');
         $button.data('confirm-request-pending', true).prop('disabled', true)
             .html('<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> 確認中');
 
@@ -149,6 +163,7 @@
             data: {
                 action: 'account.totp.confirm',
                 csrf_token: csrfToken(),
+                current_password: password,
                 code: code
             }
         })
@@ -173,17 +188,27 @@
             });
     }
 
-    function loadProvisioning($container) {
+    function loadProvisioning($container, verifiedPassword) {
         var $button = provisioningButton($container);
         var $panel = $container.find('[data-account-totp-provisioning]').first();
+        var $password = $container.find('[data-account-enrollment-password]').first();
+        var password = typeof verifiedPassword === 'string' ? verifiedPassword : String($password.val() || '');
+        var epoch = securityUiEpoch($container);
 
         if ($container.attr('data-account-totp-status') !== 'pending' || $button.data('provisioning-request-pending') === true) {
             return;
         }
         if ($panel.attr('data-account-totp-loaded') === '1') {
             $panel.prop('hidden', false);
+            $password.val('');
             return;
         }
+        if (!password) {
+            showNotice('QRコードを表示するため、現在のパスワードを入力してください。', 'danger');
+            $password.focus();
+            return;
+        }
+        $password.val('');
 
         $button.data('provisioning-request-pending', true);
         setProvisioningButton($button, true);
@@ -196,10 +221,14 @@
             timeout: 4000,
             data: {
                 action: 'account.totp.provisioning',
-                csrf_token: csrfToken()
+                csrf_token: csrfToken(),
+                current_password: password
             }
         })
             .done(function (data) {
+                if (securityUiEpoch($container) !== epoch || $container.attr('data-account-totp-status') !== 'pending') {
+                    return;
+                }
                 var secret = data && data.data ? String(data.data.secret || '') : '';
                 var otpauthUri = data && data.data ? String(data.data.otpauth_uri || '') : '';
                 if (!data || data.ok !== true || !data.data || data.data.state !== 'pending') {
@@ -316,6 +345,7 @@
         var $button = $panel.find('[data-account-recovery-generate]').first();
         var code = String($input.val() || '').trim();
         var idleButtonHtml = $button.html();
+        var epoch = securityUiEpoch($container);
 
         if ($container.attr('data-account-totp-status') !== 'enabled' || $button.data('recovery-request-pending') === true) {
             return;
@@ -350,6 +380,9 @@
             }
         })
             .done(function (data) {
+                if (securityUiEpoch($container) !== epoch || $container.attr('data-account-totp-status') !== 'enabled') {
+                    return;
+                }
                 var codes = data && data.data && Array.isArray(data.data.recovery_codes)
                     ? data.data.recovery_codes.map(function (value) { return String(value || ''); })
                     : [];
@@ -539,6 +572,7 @@
         clearRecoveryPlaintext($container);
         resetStepUpUi($container);
         $container.attr('data-account-totp-status', 'unconfigured');
+        $container.find('[data-account-enrollment-reauth]').prop('hidden', false);
         $badge.removeClass('bg-success bg-warning text-dark').addClass('bg-secondary').text('未設定');
         $help.text('設定を開始するとAuthenticator用Secretを暗号化して保存し、このBrowser内で登録用QRコードを生成します。');
         var $recovery = $container.find('[data-account-recovery-codes]').first();
@@ -737,6 +771,15 @@
                 return;
             }
 
+            var $password = $container.find('[data-account-enrollment-password]').first();
+            var password = String($password.val() || '');
+            var epoch = securityUiEpoch($container);
+            if (!password) {
+                showNotice('2FA設定を開始するため、現在のパスワードを入力してください。', 'danger');
+                $password.focus();
+                return;
+            }
+            $password.val('');
             $button.data('setup-request-pending', true).prop('disabled', true);
 
             $.ajax({
@@ -747,7 +790,8 @@
                 timeout: 4000,
                 data: {
                     action: 'account.totp.begin',
-                    csrf_token: csrfToken()
+                    csrf_token: csrfToken(),
+                    current_password: password
                 }
             })
                 .done(function (data) {
@@ -758,14 +802,18 @@
                     }
                     markPending($container, $button);
                     showNotice('2FAの設定を開始しました。QRコードを準備します。', 'success');
-                    loadProvisioning($container);
+                    if (securityUiEpoch($container) === epoch) {
+                        loadProvisioning($container, password);
+                    }
                 })
                 .fail(function (xhr, textStatus) {
                     if (xhr && xhr.status === 409 && xhr.responseJSON && xhr.responseJSON.error
                         && xhr.responseJSON.error.code === 'totp_enrollment_pending') {
                         markPending($container, $button);
                         showNotice('2FAの設定は既に開始されています。', 'info');
-                        loadProvisioning($container);
+                        if (securityUiEpoch($container) === epoch) {
+                        loadProvisioning($container, password);
+                    }
                         return;
                     }
                     showNotice(errorMessage(xhr, textStatus, '2FA設定を開始出来ませんでした。'), 'danger');
@@ -788,8 +836,8 @@
         .on('click.iguguruAccountTotpConfirm', '[data-account-totp-confirm-button]', function () {
             confirmEnrollment($(this).closest('[data-account-totp-status]'));
         })
-        .off('keydown.iguguruAccountTotpConfirm', '[data-account-totp-code]')
-        .on('keydown.iguguruAccountTotpConfirm', '[data-account-totp-code]', function (event) {
+        .off('keydown.iguguruAccountTotpConfirm', '[data-account-totp-code], [data-account-enrollment-confirm-password]')
+        .on('keydown.iguguruAccountTotpConfirm', '[data-account-totp-code], [data-account-enrollment-confirm-password]', function (event) {
             if (event.key === 'Enter') {
                 event.preventDefault();
                 confirmEnrollment($(this).closest('[data-account-totp-status]'));
@@ -873,6 +921,7 @@
         .on('hidden.bs.modal.iguguruAccountTotp', '#accountSettings', function () {
             $(this).find('[data-account-totp-status]').each(function () {
                 var $container = $(this);
+                $container.data('security-ui-epoch', securityUiEpoch($container) + 1);
                 clearProvisioning($container);
                 clearRecoveryPlaintext($container);
                 $container.find('[data-account-stepup-password], [data-account-stepup-code], [data-account-session-password]').val('');

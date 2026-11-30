@@ -15,6 +15,9 @@ $GLOBALS['password_throw'] = false;
 $GLOBALS['password_failures'] = 0;
 $GLOBALS['password_successes'] = 0;
 $GLOBALS['factor_calls'] = 0;
+$GLOBALS['begin_calls'] = 0;
+$GLOBALS['provision_calls'] = 0;
+$GLOBALS['enable_calls'] = 0;
 $GLOBALS['throttle'] = ['blocked' => false, 'retry_after' => 0];
 $GLOBALS['failures'] = 0;
 $GLOBALS['successes'] = 0;
@@ -46,9 +49,9 @@ function auth_step_up_verify_password(int $userId, string $password): bool {
 function api_account_settings_record_failure(int $userId): void { $GLOBALS['password_failures']++; }
 function api_account_settings_record_success(int $userId): void { $GLOBALS['password_successes']++; }
 function auth_totp_status(int $userId): array { return $GLOBALS['totp_status']; }
-function auth_totp_begin_enrollment(int $userId): array { return ['ok' => true]; }
-function auth_totp_pending_provisioning(int $userId): array { return ['ok' => true, 'secret' => str_repeat('A', 32), 'otpauth_uri' => 'otpauth://totp/test']; }
-function auth_totp_enable_with_code(int $userId, string $code): array { return ['ok' => true]; }
+function auth_totp_begin_enrollment(int $userId): array { $GLOBALS['begin_calls']++; return ['ok' => true]; }
+function auth_totp_pending_provisioning(int $userId): array { $GLOBALS['provision_calls']++; return ['ok' => true, 'secret' => str_repeat('A', 32), 'otpauth_uri' => 'otpauth://totp/test']; }
+function auth_totp_enable_with_code(int $userId, string $code): array { $GLOBALS['enable_calls']++; return $code === '123456' ? ['ok' => true] : ['ok' => false, 'reason' => 'invalid_code']; }
 function auth_totp_verify_enabled_code(int $userId, string $code): bool
 {
     $GLOBALS['factor_calls']++;
@@ -134,5 +137,32 @@ $GLOBALS['verify_throw'] = new AppTotpException('private-secret-detail');
 $response = api_account_totp_recovery_generate(1, ['code' => '222222', 'current_password' => 'fixture-current']);
 $encoded = json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 $check($response['status'] === 503 && is_string($encoded) && !str_contains($encoded, 'private-secret-detail') && !str_contains($encoded, '222222'), 'TOTP verification failure stays generic and does not expose sensitive input');
+
+// Enrollment operations must prove the current account password independently.
+$GLOBALS['totp_status'] = ['configured' => false, 'enabled' => false];
+$response = api_account_totp_dispatch('account.totp.begin', 1, []);
+$check($response['status'] === 403 && $GLOBALS['begin_calls'] === 0, 'enrollment without password cannot create pending state');
+$response = api_account_totp_dispatch('account.totp.begin', 1, ['current_password' => 'fixture-wrong']);
+$check($response['status'] === 403 && $GLOBALS['begin_calls'] === 0, 'wrong password cannot create enrollment');
+$response = api_account_totp_dispatch('account.totp.begin', 1, ['current_password' => 'fixture-current']);
+$check($response['status'] === 200 && $GLOBALS['begin_calls'] === 1 && !isset($response['body']['data']['secret']), 'verified begin creates pending state without disclosing secret');
+
+$GLOBALS['totp_status'] = ['configured' => true, 'enabled' => false];
+$response = api_account_totp_dispatch('account.totp.provisioning', 1, []);
+$check($response['status'] === 403 && $GLOBALS['provision_calls'] === 0, 'pending QR requires fresh password even after begin');
+$response = api_account_totp_dispatch('account.totp.provisioning', 2, ['current_password' => 'fixture-current']);
+$check($response['status'] === 403 && $GLOBALS['provision_calls'] === 0, 'another account password cannot disclose pending secret');
+$response = api_account_totp_dispatch('account.totp.provisioning', 1, ['current_password' => 'fixture-current']);
+$check($response['status'] === 200 && $GLOBALS['provision_calls'] === 1 && isset($response['body']['data']['secret']), 'verified owner can resume pending QR');
+$response = api_account_totp_dispatch('account.totp.confirm', 1, ['code' => '123456']);
+$check($response['status'] === 403 && $GLOBALS['enable_calls'] === 0, 'new TOTP alone cannot enable account MFA');
+$GLOBALS['password_blocked'] = true;
+$response = api_account_totp_dispatch('account.totp.confirm', 1, ['code' => '123456', 'current_password' => 'fixture-current']);
+$check($response['status'] === 429 && $GLOBALS['enable_calls'] === 0, 'password throttle blocks confirmation before factor verification');
+$GLOBALS['password_blocked'] = false;
+$response = api_account_totp_dispatch('account.totp.confirm', 1, ['code' => '111111', 'current_password' => 'fixture-current']);
+$check($response['status'] === 403, 'wrong new TOTP cannot enable MFA even with valid password');
+$response = api_account_totp_dispatch('account.totp.confirm', 1, ['code' => '123456', 'current_password' => 'fixture-current']);
+$check($response['status'] === 200 && ($response['body']['data']['state'] ?? '') === 'enabled', 'valid password and new TOTP enable MFA');
 
 exit($failed === 0 ? 0 : 1);

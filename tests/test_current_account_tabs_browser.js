@@ -46,6 +46,8 @@ function formContract() {
                 if (url.pathname === '/') return route.fulfill({contentType:'text/html',body:html(source, mode, theme)});
                 if (url.pathname === '/api_v1.php') {
                     const data = Object.fromEntries(new URLSearchParams(route.request().postData() || '')); requests.push(data);
+                    if (data.action === 'account.totp.begin') return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,data:{state:'pending'}})});
+                    if (data.action === 'account.totp.confirm') return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,data:{state:'enabled'}})});
                     if (data.action === 'account.totp.provisioning') return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,data:{state:'pending',secret:'A'.repeat(32),otpauth_uri:'otpauth://totp/Test:fixture?secret='+ 'A'.repeat(32)+'&issuer=Test'}})});
                     if (data.action === 'account.session.revoke') return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,data:{revoked:true,session_id:2}})});
                     if (data.action === 'account.email.update' && requireStepup) return route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({ok:false,error:{code:'step_up_required',message:'テスト用: 本人確認'}})});
@@ -133,11 +135,29 @@ function formContract() {
                 await page.locator('[data-account-stepup-password]').fill('fixture-password');await page.locator('[data-account-stepup-code]').fill('123456');
                 await page.locator('[data-account-recovery-password]').fill('fixture-unsent-password');
             }
-            if(mode==='pending') {
-                await page.locator('#accountSecurityTab').click();await page.locator('[data-account-totp-provisioning-show]').click();
+            if(mode==='pending' || mode==='unconfigured') {
+                await page.locator('#accountSecurityTab').click();
+                const selector=mode==='pending'?'[data-account-totp-provisioning-show]':'[data-account-totp-setup]';
+                const enrollmentRequestCount=requests.length;
+                await page.locator(selector).click();
+                check(requests.length===enrollmentRequestCount,'missing enrollment password prevents API call: '+tag);
+                await page.locator('[data-account-enrollment-password]').fill('fixture-enrollment-password');
+                await page.locator(selector).click();
                 await page.waitForSelector('[data-account-totp-loaded="1"]');
+                check(requests.at(-1).action==='account.totp.provisioning' && requests.at(-1).current_password==='fixture-enrollment-password','QR requires fresh password: '+tag);
+                if(mode==='unconfigured') check(requests.at(-2).action==='account.totp.begin' && requests.at(-2).current_password==='fixture-enrollment-password','begin and automatic provisioning both require password: '+tag);
+                check(await page.locator('[data-account-enrollment-password]').inputValue()==='', 'enrollment password cleared after request: '+tag);
                 check(await page.locator('[data-account-totp-qr] svg').count()===1,'local QR provisioning still works in Security tab: '+tag);
                 await page.locator('[data-account-totp-code]').fill('123456');
+                if(mode==='unconfigured') {
+                    await page.locator('[data-account-enrollment-confirm-password]').fill('fixture-confirm-password');
+                    await page.locator('[data-account-totp-confirm-button]').click();
+                    await page.waitForSelector('[data-account-totp-status="enabled"]');
+                    check(requests.at(-1).action==='account.totp.confirm' && requests.at(-1).current_password==='fixture-confirm-password' && requests.at(-1).code==='123456','MFA confirmation submits password and new factor: '+tag);
+                    check(await page.locator('[data-account-enrollment-confirm-password]').inputValue()==='', 'confirmation password cleared: '+tag);
+                } else {
+                    await page.locator('[data-account-enrollment-confirm-password]').fill('fixture-unsent-password');
+                }
             }
             if(mode==='enabled') {
                 await page.locator('[data-account-recovery-list]').evaluate(n=>n.textContent='fixture-only-recovery');await page.locator('[data-account-recovery-result]').evaluate(n=>n.hidden=false);
@@ -146,6 +166,7 @@ function formContract() {
             check(await page.inputValue('#accountCurrentPassword')==='' && await page.locator('[data-account-stepup-password]').evaluateAll(ns=>ns.every(n=>n.value==='')),'close clears password / security-factor inputs: '+tag);
             check(await page.locator('[data-account-recovery-password]').evaluateAll(ns=>ns.every(n=>n.value==='')),'close clears unsent recovery password: '+tag);
             check(await page.locator('[data-account-recovery-list]').evaluateAll(ns=>ns.every(n=>n.childNodes.length===0)) && await page.locator('[data-account-recovery-result]').evaluateAll(ns=>ns.every(n=>n.hidden)),'close clears Recovery Code plaintext: '+tag);
+            check(await page.locator('[data-account-enrollment-password], [data-account-enrollment-confirm-password]').evaluateAll(ns=>ns.every(n=>n.value==='')),'close clears unsent enrollment passwords: '+tag);
             check(await page.locator('[data-account-totp-secret]').evaluateAll(ns=>ns.every(n=>n.textContent==='')) && await page.locator('[data-account-totp-qr]').evaluateAll(ns=>ns.every(n=>n.childNodes.length===0)),'close removes provisioning secret / QR: '+tag);
             await page.locator('#open').click();await page.waitForSelector('#accountSettings.show');await page.waitForFunction(()=>document.getElementById('accountSettings').contains(document.activeElement));check(await page.locator('#accountBasicTab').getAttribute('aria-selected')==='true','reopen resets to Basic: '+tag);
             await page.evaluate(()=>document.documentElement.style.fontSize='32px');check(await page.locator('#accountSettings .modal-content').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'200% text does not overflow modal: '+tag);await page.evaluate(()=>document.documentElement.style.fontSize='16px');

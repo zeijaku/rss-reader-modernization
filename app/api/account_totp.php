@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /** @return array{status:int,body:array<string,mixed>} */
-function api_account_totp_begin(int $userId): array
+function api_account_totp_begin(int $userId, array $input): array
 {
     if ($userId <= 0) {
         return api_error('unauthenticated', 'Authentication is required.', 401);
@@ -16,6 +16,11 @@ function api_account_totp_begin(int $userId): array
         }
         if (($status['configured'] ?? false) === true) {
             return api_error('totp_enrollment_pending', '2段階認証の設定は既に開始されています。', 409);
+        }
+
+        $passwordError = api_account_totp_password_error($userId, $input);
+        if ($passwordError !== null) {
+            return $passwordError;
         }
 
         $result = auth_totp_begin_enrollment($userId);
@@ -43,13 +48,26 @@ function api_account_totp_begin(int $userId): array
 }
 
 /** @return array{status:int,body:array<string,mixed>} */
-function api_account_totp_provisioning(int $userId): array
+function api_account_totp_provisioning(int $userId, array $input): array
 {
     if ($userId <= 0) {
         return api_error('unauthenticated', 'Authentication is required.', 401);
     }
 
     try {
+        $status = auth_totp_status($userId);
+        if (($status['enabled'] ?? false) === true) {
+            return api_error('totp_already_enabled', '2段階認証は既に有効です。', 409);
+        }
+        if (($status['configured'] ?? false) !== true) {
+            return api_error('totp_not_pending', '2FA設定が開始されていません。', 409);
+        }
+
+        $passwordError = api_account_totp_password_error($userId, $input);
+        if ($passwordError !== null) {
+            return $passwordError;
+        }
+
         $result = auth_totp_pending_provisioning($userId);
         if (($result['ok'] ?? false) !== true) {
             $reason = (string) ($result['reason'] ?? '');
@@ -111,6 +129,11 @@ function api_account_totp_confirm(int $userId, array $input): array
             return api_error('totp_not_pending', '2FA設定が開始されていません。', 409);
         }
 
+        $passwordError = api_account_totp_password_error($userId, $input);
+        if ($passwordError !== null) {
+            return $passwordError;
+        }
+
         $throttle = auth_2fa_throttle_status($userId, $ipAddress, null, true);
         if (($throttle['blocked'] ?? false) === true) {
             return api_error('totp_throttled', '試行回数が多いため、しばらく待ってから再度お試しください。', 429);
@@ -121,7 +144,7 @@ function api_account_totp_confirm(int $userId, array $input): array
             $reason = (string) ($result['reason'] ?? '');
             if ($reason === 'invalid_code') {
                 auth_2fa_throttle_record_failure($userId, $ipAddress);
-                auth_audit_log_record('totp_enable', 'failure', $userId, null, 'totp');
+                auth_audit_log_record('totp_enable', 'failure', $userId, null, 'password+totp');
                 return api_error('totp_code_invalid', '6桁コードを確認してください。', 403);
             }
             if ($reason === 'already_enabled' || $reason === 'state_changed') {
@@ -150,7 +173,7 @@ function api_account_totp_confirm(int $userId, array $input): array
             error_log('Account TOTP remember-cookie cleanup failed: ' . $exception::class);
         }
 
-        auth_audit_log_record('totp_enable', 'success', $userId, null, 'totp');
+        auth_audit_log_record('totp_enable', 'success', $userId, null, 'password+totp');
         return api_success(['state' => 'enabled']);
     } catch (AppTotpException $exception) {
         error_log('Account TOTP confirmation unavailable: ' . $exception::class);
@@ -276,8 +299,8 @@ function api_account_totp_recovery_generate(int $userId, array $input): array
 function api_account_totp_dispatch(string $action, int $userId, array $input): array
 {
     return match ($action) {
-        'account.totp.begin' => api_account_totp_begin($userId),
-        'account.totp.provisioning' => api_account_totp_provisioning($userId),
+        'account.totp.begin' => api_account_totp_begin($userId, $input),
+        'account.totp.provisioning' => api_account_totp_provisioning($userId, $input),
         'account.totp.confirm' => api_account_totp_confirm($userId, $input),
         'account.totp.recovery.generate' => api_account_totp_recovery_generate($userId, $input),
         default => api_error('unknown_action', 'Unknown API action.', 400),

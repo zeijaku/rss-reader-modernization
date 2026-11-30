@@ -226,6 +226,15 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
                 <p class="small text-muted mt-2 mb-0" data-account-totp-help>2FA状態を読み込めませんでした。Migration 022とサーバー設定を確認してください。</p>
             <?php endif; ?>
 
+            <?php if ($totpAvailable): ?>
+                <div class="mt-3" data-account-enrollment-reauth<?php echo $totpState === 'enabled' ? ' hidden' : ''; ?>>
+                    <label class="form-label small fw-bold w-100">現在のパスワード（2FA設定・QR表示）
+                        <input type="password" class="form-control mt-1" autocomplete="current-password" maxlength="<?php echo $passwordMaxLength; ?>" data-account-enrollment-password>
+                    </label>
+                    <p class="small text-muted mb-0">設定開始またはQRコードの表示前に、現在のパスワードを入力してください。</p>
+                </div>
+            <?php endif; ?>
+
             <div class="border-top mt-3 pt-3" data-account-recovery-codes data-account-recovery-remaining="<?php echo $recoveryRemaining; ?>"<?php echo $totpState === 'enabled' ? '' : ' hidden'; ?>>
                 <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-start gap-2">
                     <div>
@@ -260,7 +269,7 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
                 <?php endif; ?>
             </div>
 
-            <?php if ($totpAvailable && $totpState !== 'enabled'): ?>
+            <?php if ($totpAvailable): ?>
                 <div class="border-top mt-3 pt-3" data-account-totp-provisioning hidden>
                     <p class="small mb-2"><strong>AuthenticatorアプリでQRコードを読み取ってください。</strong></p>
                     <div class="text-center mb-2">
@@ -273,12 +282,15 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
                         <code class="d-block border rounded bg-light p-2 text-break user-select-all" data-account-totp-secret></code>
                     </details>
                     <div class="border-top mt-3 pt-3" data-account-totp-confirm>
+                        <label class="form-label small fw-bold w-100">現在のパスワード
+                            <input type="password" class="form-control mt-1" autocomplete="current-password" maxlength="<?php echo $passwordMaxLength; ?>" data-account-enrollment-confirm-password>
+                        </label>
                         <label class="form-label small fw-bold">Authenticatorに表示された6桁コード</label>
                         <div class="input-group">
                             <input type="text" class="form-control" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="123456" aria-label="Authenticatorの6桁コード" data-account-totp-code>
                             <button type="button" class="btn btn-primary" data-account-totp-confirm-button><i class="fas fa-check" aria-hidden="true"></i> 2FAを有効にする</button>
                         </div>
-                        <p class="small text-muted mt-2 mb-0">最初の6桁コードが一致したときだけ2FAを有効にします。</p>
+                        <p class="small text-muted mt-2 mb-0">現在のパスワードと最初の6桁コードが一致したときだけ2FAを有効にします。</p>
                     </div>
                 </div>
             <?php endif; ?>
