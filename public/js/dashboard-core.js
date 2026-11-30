@@ -136,7 +136,7 @@
         'earthquake.latest', 'sunmoon.current', 'airquality.current'];
     // Initial discovery only: share the existing three-slot queue without adding
     // any retry paths. Notification discovery may materialize reminders.
-    var initialReads = ['widget.list', 'notification.list', 'widget.openai.get', 'mail.widget.list'];
+    var initialReads = ['widget.list', 'notification.list', 'widget.openai.get', 'mail.widget.list', 'x.config.status'];
     var pendingWidgetLists = Object.create(null);
     var readScheduler = null;
 
