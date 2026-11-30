@@ -54,6 +54,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             assert.equal(errors.length,0,errors.join('\n'));
             // Queue pressure, per-location sharing, independent consumer objects,
             // and fresh CSRF at dispatch. Hold all scheduled requests in flight.
+            await page.evaluate(()=>new Promise(resolve=>IGuguruDashboardCore.scheduleDashboardRead('feed.fetch',{content_id:99},5000,null,false).always(resolve)));
             seen.length=0;peak=0;hold=true;let release;gate=new Promise(r=>{release=r;});
             await page.evaluate(()=>{
                 const c=IGuguruDashboardCore;
@@ -78,6 +79,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             assert.ok((await page.evaluate(()=>results)).includes('independent'));
             assert.equal(seen.find(d=>d.action==='widget.openai.get').csrf_token,'b'.repeat(64));
             assert.equal(seen.find(d=>d.action==='mail.widget.list').csrf_token,'b'.repeat(64));
+            await sleep(100);
             assert.ok(peak<=3);
             // No persistent cache: a later read hits the server, and a shared
             // failure settles all subscribers without replaying ambiguous POSTs.
