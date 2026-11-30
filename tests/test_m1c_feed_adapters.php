@@ -85,6 +85,8 @@ $liveParserAvailable = function_exists('simplexml_load_string')
     && function_exists('mb_convert_encoding');
 
 if ($liveParserAvailable) {
+    echo 'D5 XML runtime: PHP ' . PHP_VERSION . ', libxml ' . LIBXML_DOTTED_VERSION
+        . ', LIBXML_NO_XXE=' . (defined('LIBXML_NO_XXE') ? 'available' : 'unavailable') . PHP_EOL;
     $fixtureCases = [
         'rss2_zero.xml' => ['rss2', 0, 'https://example.test/zero'],
         'rss2_four.xml' => ['rss2', 4, 'https://example.test/four'],
