@@ -12,6 +12,7 @@ sys.dont_write_bytecode = True
 from package_runtime_state import is_generated_runtime_file, check_empty_placeholder
 
 SEMVER = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
+PREVIEW_VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+-dev\.[1-9][0-9]*')
 FORBIDDEN_EXACT = {'config/local.php', '.env', 'rss.sql', 'rss.zip'}
 FORBIDDEN_SUFFIXES = ('.sqlite', '.sqlite3', '.db', '.dump', '.bak', '.backup', '.log', '.pid', '.zip')
 REQUIRED = {
@@ -37,18 +38,20 @@ def check(ok: bool, message: str) -> None:
         raise AssertionError(message)
 
 
-def validate_release(value: str) -> str:
-    check(SEMVER.fullmatch(value) is not None, 'requested release version is valid semantic version')
+def validate_release(value: str, mode: str = 'final') -> str:
+    pattern = PREVIEW_VERSION if mode == 'preview' else SEMVER
+    check(pattern.fullmatch(value) is not None, 'requested release version matches package mode')
     return value
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description='Verify complete RSS Reader source package.')
-    parser.add_argument('--release', required=True, help='Expected final version, for example X.Y.Z')
+    parser.add_argument('--release', required=True, help='Expected final X.Y.Z or explicit preview X.Y.Z-dev.N')
+    parser.add_argument('--mode', choices=('final', 'preview'), default='final')
     parser.add_argument('zip_path', type=Path)
     parser.add_argument('sha256_sidecar', type=Path)
     args = parser.parse_args()
-    release = validate_release(args.release)
+    release = validate_release(args.release, args.mode)
     top = f'rss-reader-modernization-{release}-complete'
     zip_path = args.zip_path.resolve()
     sidecar = args.sha256_sidecar.resolve()
@@ -93,9 +96,14 @@ def main() -> int:
         check(metadata.get('application_label') == f'RSS Reader Modernization {release}', 'source metadata application label matches requested release')
         check(metadata.get('application_asset_revision') == release, 'source metadata asset revision matches requested release')
         check(metadata.get('intended_release') == release, 'source metadata intended release matches requested release')
-        check(metadata.get('intended_tag') == f'v{release}', 'source metadata intended tag matches requested release')
-        check(metadata.get('package_status') == 'FINAL', 'complete package status is FINAL')
-        check(metadata.get('publishable') == 'yes', 'complete package is marked publishable')
+        if args.mode == 'final':
+            check(metadata.get('intended_tag') == f'v{release}', 'source metadata intended tag matches requested release')
+            check(metadata.get('package_status') == 'FINAL', 'complete package status is FINAL')
+            check(metadata.get('publishable') == 'yes', 'complete package is marked publishable')
+        else:
+            check(metadata.get('intended_tag') == 'none', 'complete preview has no intended tag')
+            check(metadata.get('package_status') == 'PREVIEW', 'complete package status is PREVIEW')
+            check(metadata.get('publishable') == 'no', 'complete preview is not publishable')
 
         version_text = archive.read(relative['app/version.php']).decode('utf-8')
         for name, expected in (
