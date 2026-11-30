@@ -117,7 +117,7 @@ function api_account_password_update(int $userId, array $input): array
 /** @return array{blocked:bool,retry_after:int} */
 function api_account_settings_rate_status(int $userId): array
 {
-    return login_throttle_status(account_settings_throttle_identity($userId), api_account_settings_remote_ip());
+    return login_throttle_status(account_settings_throttle_identity($userId), api_account_settings_remote_ip(), null, true);
 }
 
 function api_account_settings_record_failure(int $userId): void

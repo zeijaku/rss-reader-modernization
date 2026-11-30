@@ -111,7 +111,7 @@ function api_account_totp_confirm(int $userId, array $input): array
             return api_error('totp_not_pending', '2FA設定が開始されていません。', 409);
         }
 
-        $throttle = auth_2fa_throttle_status($userId, $ipAddress);
+        $throttle = auth_2fa_throttle_status($userId, $ipAddress, null, true);
         if (($throttle['blocked'] ?? false) === true) {
             return api_error('totp_throttled', '試行回数が多いため、しばらく待ってから再度お試しください。', 429);
         }
@@ -182,7 +182,7 @@ function api_account_totp_recovery_generate(int $userId, array $input): array
             return api_error('totp_not_enabled', '2段階認証が有効ではありません。', 409);
         }
 
-        $throttle = auth_2fa_throttle_status($userId, $ipAddress);
+        $throttle = auth_2fa_throttle_status($userId, $ipAddress, null, true);
         if (($throttle['blocked'] ?? false) === true) {
             return api_error('totp_throttled', '試行回数が多いため、しばらく待ってから再度お試しください。', 429);
         }

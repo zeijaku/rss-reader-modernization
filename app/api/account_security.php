@@ -33,7 +33,7 @@ function api_account_security_step_up_verify(int $userId, array $input): array
 
     $ipAddress = api_account_security_remote_ip();
     $accountRate = api_account_settings_rate_status($userId);
-    $factorRate = auth_2fa_throttle_status($userId, $ipAddress);
+    $factorRate = auth_2fa_throttle_status($userId, $ipAddress, null, true);
     if (($accountRate['blocked'] ?? false) === true || ($factorRate['blocked'] ?? false) === true) {
         return api_error('step_up_throttled', '試行回数が多いため、しばらく待ってから再度お試しください。', 429);
     }

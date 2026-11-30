@@ -36,7 +36,7 @@ if ($token === 'login' && !$authCsrfInvalid) {
     $rememberRequested = persistent_login_is_requested($_POST['remember_me'] ?? null);
     $ipAddress = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
     $throttleIdentity = auth_throttle_identity($email);
-    $throttle = login_throttle_status($throttleIdentity, $ipAddress);
+    $throttle = login_throttle_status($throttleIdentity, $ipAddress, null, true);
 
     if (!$throttle['blocked']) {
         if ($authTrapFilled) {
@@ -106,7 +106,7 @@ if ($token === 'login' && !$authCsrfInvalid) {
     }
 
     $ipAddress = substr((string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'), 0, 128);
-    $factorThrottle = auth_2fa_throttle_status($pendingUserId, $ipAddress);
+    $factorThrottle = auth_2fa_throttle_status($pendingUserId, $ipAddress, null, true);
     if (!$factorThrottle['blocked']) {
         try {
             if ($token === '2fa_recovery') {
