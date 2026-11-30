@@ -2,7 +2,7 @@
 -- Sanitized schema only. Contains NO production rows or credentials.
 -- Target: MySQL / MariaDB, InnoDB, utf8mb4.
 -- Fresh installs use this file only; historical migrations remain upgrade-only for existing databases.
--- The schema includes all current tables and columns introduced through migrations 001-038.
+-- The schema includes all current tables and columns introduced through migrations 001-039.
 -- See docs/installation.md and docs/update-history.md.
 --
 -- IMPORTANT: Set @table_prefix to the SAME value as DB_TABLE_PREFIX in
@@ -195,7 +195,7 @@ SET @sql = CONCAT(
   '`ics_owner` INT UNSIGNED NOT NULL,',
   '`ics_name` VARCHAR(40) NOT NULL,',
   '`ics_color` VARCHAR(16) NOT NULL DEFAULT ''blue'',',
-  '`ics_url` VARCHAR(2048) NOT NULL,',
+  '`ics_url` TEXT NOT NULL,',
   '`ics_raw` MEDIUMTEXT NULL,',
   '`ics_status` VARCHAR(12) NOT NULL DEFAULT ''pending'',',
   '`ics_error_code` VARCHAR(40) NOT NULL DEFAULT '''',',

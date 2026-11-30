@@ -6,6 +6,10 @@
  * Environment variables take precedence over values in this file.
  */
 return [
+    'APP_ICS_URL_CRYPTO_MODE' => 'legacy',
+    'APP_ICS_URL_KEY_ID' => 'primary',
+    'APP_ICS_URL_KEY_B64' => '',
+    'APP_ICS_URL_OLD_KEYS_JSON' => '{}',
     'APP_ENV' => 'production',
     'APP_DEBUG' => false,
     'APP_LOG_ENABLED' => false,

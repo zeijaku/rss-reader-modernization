@@ -6,6 +6,8 @@ declare(strict_types=1);
  * ICS subscriptions: owner-scoped metadata, bounded HTTPS-only retrieval,
  * safe caching and user-initiated / lazy automatic refresh.
  */
+require_once __DIR__ . '/calendar_ics_crypto.php';
+
 const CALENDAR_ICS_MAX_ACTIVE = 10;
 const CALENDAR_ICS_MAX_BYTES = 1048576;
 const CALENDAR_ICS_MIN_REFRESH_SECONDS = 60;
@@ -45,7 +47,11 @@ function calendar_ics_schema_ready(PDO $pdo): bool
 /** @return array<string,mixed> */
 function calendar_ics_safe_row(array $row): array
 {
-    $host = parse_url((string) ($row['ics_url'] ?? ''), PHP_URL_HOST);
+    $host = '';
+    try {
+        $url = calendar_ics_crypto_read((int)($row['ics_owner'] ?? 0), (int)$row['ics_id'], (string)($row['ics_url'] ?? ''));
+        $host = parse_url($url, PHP_URL_HOST);
+    } catch (RuntimeException $e) { /* Never disclose an invalid envelope or secret URL. */ }
     return [
         'ics_id' => (int) $row['ics_id'],
         'name' => (string) $row['ics_name'],
@@ -71,7 +77,7 @@ function calendar_ics_list(int $ownerId): array
         throw new RuntimeException('ICS subscription migration is required.');
     }
     $stmt = $pdo->prepare(
-        'SELECT ics_id, ics_name, ics_color, ics_url, ics_status, ics_error_code, '
+        'SELECT ics_id, ics_owner, ics_name, ics_color, ics_url, ics_status, ics_error_code, '
         . 'ics_last_checked_at, ics_last_success_at, LENGTH(ics_raw) AS cached_bytes '
         . 'FROM ' . db_table_identifier('calendar_ics_subscription')
         . ' WHERE ics_owner = :owner ORDER BY ics_id ASC LIMIT ' . CALENDAR_ICS_MAX_ACTIVE
@@ -127,6 +133,9 @@ function calendar_ics_create(int $ownerId, array $settings): int
         throw new LengthException('ICS購読は最大10件です。');
     }
     $now = app_now();
+    $protected = calendar_ics_crypto_mode() !== 'legacy';
+    if ($protected) { $pdo->beginTransaction(); }
+    try {
     $stmt = $pdo->prepare(
         'INSERT INTO ' . db_table_identifier('calendar_ics_subscription')
         . ' (ics_owner, ics_name, ics_color, ics_url, ics_status, ics_created_at, ics_updated_at)'
@@ -134,9 +143,20 @@ function calendar_ics_create(int $ownerId, array $settings): int
     );
     $stmt->execute([
         ':owner' => $ownerId, ':name' => $settings['name'], ':color' => $settings['color'],
-        ':url' => $settings['url'], ':created_at' => $now, ':updated_at' => $now,
+        ':url' => $protected ? '' : $settings['url'], ':created_at' => $now, ':updated_at' => $now,
     ]);
-    return (int) $pdo->lastInsertId();
+    $id = (int)$pdo->lastInsertId();
+    if ($protected) {
+        $update = $pdo->prepare('UPDATE ' . db_table_identifier('calendar_ics_subscription') . ' SET ics_url = :url WHERE ics_id = :id AND ics_owner = :owner');
+        $update->execute([':url'=>calendar_ics_crypto_encrypt($ownerId,$id,$settings['url']), ':id'=>$id, ':owner'=>$ownerId]);
+        if ($update->rowCount() !== 1) { throw new RuntimeException('ICS URL save failed.'); }
+        $pdo->commit();
+    }
+    return $id;
+    } catch (Throwable $e) {
+        if ($protected && $pdo->inTransaction()) { $pdo->rollBack(); }
+        throw $e;
+    }
 }
 
 function calendar_ics_update(int $ownerId, int $id, string $name, string $color, ?string $url): bool
@@ -146,11 +166,15 @@ function calendar_ics_update(int $ownerId, int $id, string $name, string $color,
     if ($owned === null) {
         return false;
     }
-    $newUrl = $url ?? (string) $owned['ics_url'];
+    $previousUrl = calendar_ics_crypto_read($ownerId,$id,(string)$owned['ics_url']);
+    $newUrl = $url ?? $previousUrl;
     if (calendar_ics_validate_settings($name, $color, $newUrl) === null) {
         throw new InvalidArgumentException('ICS設定が不正です。');
     }
-    $urlChanged = !hash_equals((string) $owned['ics_url'], $newUrl);
+    $urlChanged = !hash_equals($previousUrl, $newUrl);
+    $stored = (!$urlChanged && (str_starts_with((string)$owned['ics_url'],'v1.') || calendar_ics_crypto_mode()==='legacy'))
+        ? (string)$owned['ics_url'] : calendar_ics_crypto_write($ownerId,$id,$newUrl);
+    if (str_starts_with((string)$owned['ics_url'],'v1.') && !str_starts_with($stored,'v1.')) { throw new RuntimeException('ICS protection downgrade refused.'); }
     $sql = 'UPDATE ' . db_table_identifier('calendar_ics_subscription')
         . ' SET ics_name = :name, ics_color = :color, ics_url = :url, ics_updated_at = :now';
     if ($urlChanged) {
@@ -158,10 +182,10 @@ function calendar_ics_update(int $ownerId, int $id, string $name, string $color,
         $sql .= ", ics_raw = NULL, ics_status = 'pending', ics_error_code = '',"
             . ' ics_last_checked_at = NULL, ics_last_success_at = NULL';
     }
-    $sql .= ' WHERE ics_id = :id AND ics_owner = :owner';
+    $sql .= ' WHERE ics_id = :id AND ics_owner = :owner AND ics_url = :previous';
     $stmt = $pdo->prepare($sql);
     $stmt->execute([
-        ':name' => $name, ':color' => $color, ':url' => $newUrl, ':now' => app_now(),
+        ':name' => $name, ':color' => $color, ':url' => $stored, ':now' => app_now(), ':previous'=>(string)$owned['ics_url'],
         ':id' => $id, ':owner' => $ownerId,
     ]);
     return true;
@@ -253,7 +277,11 @@ function calendar_ics_refresh(int $ownerId, int $id, ?array &$state = null): boo
     if ($claim->rowCount() === 0) {
         return true; // Already checked recently; preserve previous status/cache.
     }
-    $result = calendar_ics_fetch((string) $owned['ics_url']);
+    try {
+        $result = calendar_ics_fetch(calendar_ics_crypto_read($ownerId,$id,(string)$owned['ics_url']));
+    } catch (RuntimeException $e) {
+        $result = ['ok'=>false,'body'=>'','error_code'=>'url_protection_error'];
+    }
     $ok = $result['ok'] === true;
     $state['attempted'] = true;
     $state['failed'] = !$ok;

@@ -4,9 +4,9 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 ini_set('display_errors','0');
 ini_set('zend.exception_ignore_args','1');
 try {
-    if ($argc !== 3 || !in_array($argv[1], ['mail','smtp','remote','totp'], true)
+    if ($argc !== 3 || !in_array($argv[1], ['mail','smtp','remote','totp','ics'], true)
         || !in_array($argv[2], ['--dry-run','--apply'], true)) {
-        fwrite(STDERR, "Usage: php tools/rotate_credentials.php mail|smtp|remote|totp --dry-run|--apply\n");
+        fwrite(STDERR, "Usage: php tools/rotate_credentials.php mail|smtp|remote|totp|ics --dry-run|--apply\n");
         exit(2);
     }
     require_once dirname(__DIR__) . '/app/common/common_conf.php';
@@ -14,6 +14,8 @@ try {
     require_once dirname(__DIR__) . '/app/mail/mail_crypto.php';
     require_once dirname(__DIR__) . '/app/auth_totp.php';
     require_once dirname(__DIR__) . '/app/remote_file/remote_bootstrap.php';
+    require_once dirname(__DIR__) . '/app/validation.php';
+    require_once dirname(__DIR__) . '/app/calendar_ics.php';
     require_once dirname(__DIR__) . '/app/credential_rotation.php';
     $pdo = conn_db();
     if ($argv[2] === '--apply') {

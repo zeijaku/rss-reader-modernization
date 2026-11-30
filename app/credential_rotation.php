@@ -8,6 +8,7 @@ function credential_rotation_targets(): array
         'mail' => ['mail_account','mail_account_id','mail_account_owner','mail_account_secret','mail_crypto_key_id','mail_crypto_decrypt','mail_crypto_encrypt'],
         'smtp' => ['mail_account','mail_account_id','mail_account_owner','mail_account_smtp_secret','mail_crypto_key_id','mail_crypto_decrypt_smtp','mail_crypto_encrypt_smtp'],
         'remote' => ['remote_connection','remote_connection_id','remote_connection_owner','remote_connection_secret','remote_crypto_key_id','remote_crypto_decrypt','remote_crypto_encrypt'],
+        'ics' => ['calendar_ics_subscription','ics_id','ics_owner','ics_url','calendar_ics_crypto_key_id','calendar_ics_crypto_read','calendar_ics_crypto_encrypt'],
         'totp' => ['auth_totp','auth_totp_user_id','auth_totp_user_id','auth_totp_secret','auth_totp_crypto_key_id','auth_totp_decrypt_secret','auth_totp_encrypt_secret'],
     ];
 }
@@ -40,6 +41,7 @@ function credential_rotation_run(PDO $pdo, string $target, bool $apply, int $bat
     [$table, $id, $owner, $column, $activeFn, $decrypt, $encrypt] = $targets[$target];
     $table = db_table_identifier($table);
     $active = $activeFn();
+    if ($target === 'ics' && calendar_ics_crypto_mode()==='legacy') { throw new RuntimeException('ICS migration mode required.'); }
     $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
     if (!in_array($driver, ['mysql','sqlite'], true)) {
         throw new RuntimeException('unsupported_driver');
@@ -70,7 +72,7 @@ function credential_rotation_run(PDO $pdo, string $target, bool $apply, int $bat
                 try {
                     if (!is_string($previous)) { throw new RuntimeException('invalid_envelope'); }
                     $plain = credential_rotation_plain($target, $decrypt, (int)$row['row_owner'], $last, $previous);
-                    if (explode('.', $previous)[1] === $active) {
+                    if (str_starts_with($previous,'v1.') && (explode('.', $previous)[1] ?? '') === $active) {
                         $counts['current']++;
                         continue;
                     }
