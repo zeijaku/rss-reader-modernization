@@ -45,12 +45,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
                 return route.fulfill({contentType:u.pathname.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(file)});
             });
             await page.goto('http://startup.test/');
-            await page.waitForFunction(()=>window.IGuguruDashboardCore&&IGuguruDashboardCore.readSchedulerSnapshot().completed>=3);
+            await page.waitForFunction(()=>window.IGuguruDashboardCore&&IGuguruDashboardCore.readSchedulerSnapshot().completed>=4);
             await sleep(500);
             assert.equal(seen.filter(d=>d.action==='widget.list'&&d.widget_location==='0').length,1,'seven simultaneous real startup discovery modules use one request');
             assert.equal(seen.filter(d=>d.action==='notification.list').length,1);
             assert.equal(seen.filter(d=>d.action==='mail.widget.list').length,1);
-            assert.ok(peak<=3);
+            assert.equal(seen.filter(d=>d.action==='x.config.status').length,1);
+            assert.ok(peak<=3, JSON.stringify({peak,actions:seen.map(d=>d.action)}));
             assert.equal(errors.length,0,errors.join('\n'));
             // Queue pressure, per-location sharing, independent consumer objects,
             // and fresh CSRF at dispatch. Hold all scheduled requests in flight.
