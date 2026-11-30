@@ -36,6 +36,7 @@ return [
     // Keep this key separate from APP_REMOTE_CREDENTIAL_KEY_B64.
     'APP_TOTP_SECRET_KEY_ID' => 'primary',
     'APP_TOTP_SECRET_KEY_B64' => 'replace-with-base64-encoded-32-byte-key',
+    'APP_TOTP_SECRET_OLD_KEYS_JSON' => '{}',
     'APP_TOTP_ISSUER' => 'iGuguru',
 
     'REGISTRATION_RATE_WINDOW' => '900',
@@ -90,6 +91,7 @@ return [
     'APP_REMOTE_ALLOWED_USER_IDS' => '*',
     'APP_MAIL_CREDENTIAL_KEY_ID' => 'primary',
     'APP_MAIL_CREDENTIAL_KEY_B64' => 'replace-with-base64-encoded-32-byte-key',
+    'APP_MAIL_CREDENTIAL_OLD_KEYS_JSON' => '{}',
     'APP_MAIL_IMAP_TIMEOUT_SECONDS' => '5',
     'APP_MAIL_SMTP_TIMEOUT_SECONDS' => '5',
     'APP_MAIL_GOOGLE_OAUTH_CLIENT_ID' => '',
@@ -103,6 +105,7 @@ return [
     // Do not use an arbitrary 32/64-character string; strict Base64 decoding must yield exactly 32 bytes.
     'APP_REMOTE_CREDENTIAL_KEY_ID' => 'primary',
     'APP_REMOTE_CREDENTIAL_KEY_B64' => 'replace-with-base64-encoded-32-byte-key',
+    'APP_REMOTE_CREDENTIAL_OLD_KEYS_JSON' => '{}',
     'APP_REMOTE_ALLOWED_PORTS' => '21,22,443',
     // Set false to disable unencrypted FTP for both existing and new connections.
     'APP_REMOTE_PLAINTEXT_FTP_ENABLED' => true,
