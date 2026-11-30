@@ -91,6 +91,12 @@ try:
     check(re.search(r'Reference: [a-f0-9]{12}', payload['error']['message']) is not None, 'unhandled API exception includes a safe reference id')
     check('<html' not in body.lower() and 'sensitive-test-message' not in body and 'password=secret' not in body, 'unhandled API exception does not become HTML or leak details')
 
+    status, _, body = request(port, '/__production-debug')
+    check(status == 200 and json.loads(body)['display_errors'] is False, 'production suppresses display_errors even when APP_DEBUG=true')
+    check('private-debug-canary' not in body and '/srv/private/' not in body, 'production warning never appears in response')
+    status, _, body = request(port, '/__development-debug')
+    check(status == 200 and json.loads(body)['display_errors'] is True, 'explicit development debug mode remains available')
+
     print('All V1.2-A common error HTTP checks passed.')
 finally:
     proc.terminate()

@@ -120,6 +120,11 @@ acheck(auth_email_is_valid($email), 'valid email accepted');
 acheck(!auth_email_is_valid('not-an-email'), 'invalid email rejected');
 acheck(!auth_password_is_valid_for_registration('short'), 'short registration password rejected');
 acheck(auth_password_is_valid_for_registration($password), 'valid registration password accepted');
+acheck(!auth_password_is_valid_for_registration(str_repeat('日', AUTH_PASSWORD_MIN_LENGTH - 1)), 'UTF-8 byte length cannot bypass character minimum');
+acheck(auth_password_is_valid_for_registration(str_repeat('日', AUTH_PASSWORD_MIN_LENGTH)), 'Unicode password satisfying character minimum accepted');
+acheck(!auth_password_is_valid_for_registration(str_repeat('日', 25)), 'bcrypt byte ceiling rejects overlong Unicode input');
+acheck(!auth_password_is_valid_for_registration(str_repeat('a', 12) . "\0"), 'embedded NUL rejected for new credential');
+acheck(!auth_password_is_valid_for_registration(str_repeat('a', 12) . "\xFF"), 'invalid UTF-8 rejected for new credential');
 acheck(!auth_password_is_valid_for_registration(str_repeat('x', AUTH_PASSWORD_MAX_LENGTH + 1)), 'overlong registration password rejected');
 
 $registration = auth_register($email, $password);
@@ -138,6 +143,7 @@ acheck(($duplicate['ok'] ?? true) === false && ($duplicate['reason'] ?? '') === 
 $login = auth_authenticate($email, $password);
 acheck(($login['ok'] ?? false) === true && (int) ($login['user_id'] ?? 0) === $userId, 'correct password authenticates');
 acheck((auth_authenticate($email, 'this password is wrong')['ok'] ?? true) === false, 'wrong password is rejected');
+acheck((auth_authenticate($email, $password . "\0suffix")['ok'] ?? true) === false, 'login rejects embedded NUL without throwing');
 acheck((auth_authenticate('missing@example.com', $password)['ok'] ?? true) === false, 'unknown identity is rejected');
 
 $pdo->users[$userId]['user_flag'] = 1;

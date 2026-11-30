@@ -36,10 +36,15 @@ function auth_identity_key(string $email): string
 
 function auth_password_is_valid_for_registration(string $password): bool
 {
-    $length = strlen($password);
-    return $length >= AUTH_PASSWORD_MIN_LENGTH
-        && $length <= AUTH_PASSWORD_MAX_LENGTH
-        && strpos($password, "\0") === false;
+    // PASSWORD_DEFAULT is bcrypt on the supported PHP 8.1–8.4 matrix.
+    // Reject a new credential before hashing if bcrypt would truncate it.
+    // Count Unicode code points for the minimum; keep the byte ceiling.
+    $bytes = strlen($password);
+    if ($bytes > min(72, AUTH_PASSWORD_MAX_LENGTH) || strpos($password, "\0") !== false) {
+        return false;
+    }
+    $characters = preg_match_all('/./us', $password);
+    return $characters !== false && $characters >= AUTH_PASSWORD_MIN_LENGTH;
 }
 
 function auth_password_hash(string $password): string
@@ -62,7 +67,7 @@ function auth_is_password_hash(string $stored): bool
  */
 function auth_authenticate(string $email, string $password): array
 {
-    if (!auth_email_is_valid($email) || $password === '' || strlen($password) > AUTH_PASSWORD_MAX_LENGTH) {
+    if (!auth_email_is_valid($email) || $password === '' || strlen($password) > AUTH_PASSWORD_MAX_LENGTH || strpos($password, "\0") !== false) {
         auth_dummy_password_verify($password);
         return ['ok' => false, 'reason' => 'invalid_credentials'];
     }
@@ -99,7 +104,9 @@ function auth_dummy_password_verify(string $password): void
     if (!is_string($dummyHash)) {
         $dummyHash = auth_password_hash('dummy-password-value-never-used-for-login');
     }
-    password_verify($password, $dummyHash);
+    // Invalid input must not reach bcrypt with an embedded NUL or huge input.
+    $candidate = strlen($password) <= 72 && strpos($password, "\0") === false ? $password : 'invalid-password-input';
+    password_verify($candidate, $dummyHash);
 }
 
 /**

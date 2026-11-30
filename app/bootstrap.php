@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+// Do not expose warnings from bootstrap or private configuration loading.
+ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
+
 require_once __DIR__ . '/communication_log.php';
 AppCommunicationLog::startHttpRoute();
 
@@ -55,8 +59,10 @@ set_exception_handler(static function (Throwable $exception): void {
 require_once __DIR__ . '/common/common_conf.php';
 
 error_reporting(E_ALL);
-ini_set('display_errors', APP_DEBUG ? '1' : '0');
-ini_set('display_startup_errors', APP_DEBUG ? '1' : '0');
+// Debug output requires an explicitly non-production environment as well.
+$displayDebug = APP_DEBUG && in_array(strtolower(trim((string) APP_ENV)), ['development', 'testing'], true);
+ini_set('display_errors', $displayDebug ? '1' : '0');
+ini_set('display_startup_errors', $displayDebug ? '1' : '0');
 ini_set('html_errors', '0');
 ini_set('log_errors', '1');
 

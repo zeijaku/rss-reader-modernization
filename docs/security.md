@@ -203,7 +203,7 @@ Legacy版はStock登録時に記事ページをserver-side fetchしてtitleを�
 
 ## Error handling / logging
 
-Productionは `APP_DEBUG=false`。
+Productionは `APP_DEBUG=false`。HTTPでのDebug出力は `APP_ENV=development` または `testing` と `APP_DEBUG=true` の両方が必要です。Productionおよび未認識の環境名では、設定にかかわらずPHP Warning等をHTTP Responseへ出力しません。PHP起動前のHosting設定も別途確認してください。
 
 - unexpected exceptionはgeneric response
 - detailはprivate error logへ
