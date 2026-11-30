@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Check exact shipped third-party versions not covered by Composer audit.
 
-Only public package identifiers and versions are sent; no application data or token.
+Only public package identifiers and versions are queried. CI may authenticate with
+its ephemeral read-only job token; no application credentials or data are sent.
 GitHub reviewed, non-withdrawn advisories are a bounded source, not proof of safety.
 """
 import json
+import os
 import urllib.parse
 import urllib.request
 
@@ -18,8 +20,21 @@ PACKAGES = {
 }
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward the CI credential to a redirected destination."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def main():
     findings = 0
+    opener = urllib.request.build_opener(NoRedirect())
+    headers = {"Accept": "application/vnd.github+json",
+               "User-Agent": "rss-reader-runtime-dependency-audit",
+               "X-GitHub-Api-Version": "2022-11-28"}
+    token = os.environ.get("RSS_DEPENDENCY_AUDIT_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = "Bearer " + token
     for ecosystem, packages in PACKAGES.items():
         params = urllib.parse.urlencode({
             "ecosystem": ecosystem, "affects": ",".join(packages),
@@ -27,11 +42,9 @@ def main():
         })
         request = urllib.request.Request(
             "https://api.github.com/advisories?" + params,
-            headers={"Accept": "application/vnd.github+json",
-                     "User-Agent": "rss-reader-runtime-dependency-audit",
-                     "X-GitHub-Api-Version": "2022-11-28"},
+            headers=headers,
         )
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with opener.open(request, timeout=30) as response:
             if 'rel="next"' in response.headers.get("Link", ""):
                 raise RuntimeError("Advisory result exceeds single page; manual review required")
             payload = json.load(response)

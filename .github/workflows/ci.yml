@@ -56,6 +56,8 @@ jobs:
           python3 tests/test_current_memo_http.py
 
       - name: Audit exact vendored dependency versions
+        env:
+          RSS_DEPENDENCY_AUDIT_TOKEN: ${{ github.token }}
         run: python3 tools/audit_vendored_dependencies.py
 
   regression:
