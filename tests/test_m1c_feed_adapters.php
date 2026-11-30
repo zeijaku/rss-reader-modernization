@@ -156,6 +156,27 @@ if ($liveParserAvailable) {
     $xxeDescription = (string) ($xxe['channel']['description'] ?? '');
     m1c_check(!str_contains($xxeDescription, 'root:') && !str_contains($xxeDescription, 'm1c-should-not-fetch'), 'external entity is not expanded into feed output');
 
+    // Use only an isolated synthetic file, never an actual system secret.
+    $canaryPath = tempnam(sys_get_temp_dir(), 'rss-xxe-');
+    if ($canaryPath === false) {
+        throw new RuntimeException('XXE fixture temp file failed');
+    }
+    try {
+        $canary = 'RSS_D5_LOCAL_ENTITY_CANARY';
+        file_put_contents($canaryPath, $canary);
+        $entityXml = '<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY local SYSTEM "file://' . $canaryPath
+            . '">]><rss version="2.0"><channel><title>Fixture</title><link>https://example.test/</link>'
+            . '<description>&local;</description><item><title>Normal item</title><link>https://example.test/item</link>'
+            . '</item></channel></rss>';
+        $entityFeed = $parser->parse_normalized($entityXml);
+        m1c_check(($entityFeed['type'] ?? null) === 'rss2' && count($entityFeed['item'] ?? []) === 1,
+            'D5 local entity fixture preserves ordinary RSS item and format');
+        m1c_check(!str_contains((string) ($entityFeed['channel']['description'] ?? ''), $canary),
+            'D5 local external entity contents are not disclosed in RSS');
+    } finally {
+        unlink($canaryPath);
+    }
+
     $afterError = $parser->parse_normalized(file_get_contents($root . '/tests/fixtures/atom_zero.xml'));
     m1c_check(($afterError['type'] ?? null) === 'atom' && $parser->last_error === null, 'successful parse clears previous parser error state');
 } else {
