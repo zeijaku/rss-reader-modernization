@@ -150,7 +150,11 @@ final class WebDavProvider extends RemoteCurlProvider
         }
         $previous = libxml_use_internal_errors(true);
         try {
-            $root = simplexml_load_string($xml, SimpleXMLElement::class, LIBXML_NONET | LIBXML_NOBLANKS);
+            $flags = LIBXML_NONET | LIBXML_NOBLANKS;
+            if (defined('LIBXML_NO_XXE')) {
+                $flags |= constant('LIBXML_NO_XXE');
+            }
+            $root = simplexml_load_string($xml, SimpleXMLElement::class, $flags);
         } finally {
             libxml_clear_errors();
             libxml_use_internal_errors($previous);
