@@ -48,6 +48,9 @@
         if (xhr && xhr.responseJSON && xhr.responseJSON.error && xhr.responseJSON.error.message) {
             return xhr.responseJSON.error.message;
         }
+        if (xhr && xhr.status === 503) {
+            return 'サーバーが一時的に利用できません。少し時間をおいて状態を確認してください';
+        }
         return '通信に失敗しました';
     }
 
