@@ -129,6 +129,13 @@ return [
     'APP_FILE_QUOTA_MAX_BYTES' => '0',
     'APP_FILE_QUOTA_MAX_COUNT' => '0',
 
+    // D6-A optional GPT monthly caps (USD, unset/empty = disabled).
+    // 'APP_OPENAI_USER_ID' => '7',
+    // 'APP_OPENAI_MODEL' => 'gpt-6-luna',
+    // 'OPENAI_API_KEY' => '',
+    // 'APP_OPENAI_MONTHLY_LIMIT_USD' => '5.00',
+    // 'APP_OPENAI_OWNER_MONTHLY_LIMIT_USD' => '5.00',
+
     'DB_DRIVER' => 'mysql',
     'DB_HOST' => 'replace-with-your-db-host',
     'DB_PORT' => '3306',

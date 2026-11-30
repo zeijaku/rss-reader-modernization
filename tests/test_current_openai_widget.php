@@ -263,3 +263,49 @@ openai_test_check($dispatch('delete', $widget)['status'] === 200 && $dispatch('g
     && $db->query("SELECT widget_config FROM {$table} LIMIT 1")->fetchColumn() === '{"schema":1,"threads":[]}',
     'Deleting a GPT Widget removes access and clears its transcript');
 openai_test_check($dispatch('layout', $layout)['status'] === 404, 'Appearance changes cannot target a deleted widget');
+
+
+// D6-A: shared monthly gate is separate from editable credit baseline.
+$monthPath = OPENAI_WIDGET_USAGE_ROOT . '/monthly-' . gmdate('Y-m') . '.json';
+$ledger = openai_monthly_read($monthPath);
+openai_test_check($ledger !== null && $ledger['total']['spent'] > 0 && $ledger['total']['held'] > 0
+    && $ledger['total'] === $ledger['owners'][7], 'Monthly ledger tracks actual and ambiguous charges independently of balance reset');
+putenv('OPENAI_API_KEY=' . $fixtureKey);
+putenv('APP_OPENAI_MONTHLY_LIMIT_USD=0');
+openai_test_check($dispatch('article', $article, 7, $deniedTransport)['body']['error']['code'] === 'openai_monthly_limit',
+    'Zero installation budget rejects before provider I/O');
+putenv('APP_OPENAI_MONTHLY_LIMIT_USD=500.00');
+putenv('APP_OPENAI_OWNER_MONTHLY_LIMIT_USD=0');
+openai_test_check($dispatch('article', $article, 7, $deniedTransport)['body']['error']['code'] === 'openai_monthly_limit',
+    'Owner budget also rejects before provider I/O');
+putenv('APP_OPENAI_OWNER_MONTHLY_LIMIT_USD=bad');
+openai_test_check($dispatch('article', $article, 7, $deniedTransport)['status'] === 503,
+    'Invalid configured cap fails closed');
+putenv('APP_OPENAI_OWNER_MONTHLY_LIMIT_USD');
+$before = openai_monthly_read($monthPath);
+$overlap = static function (string $key, array $request) use ($dispatch, $article, $deniedTransport, $articleTransport): array {
+    openai_test_check($dispatch('article', $article, 7, $deniedTransport)['status'] === 409,
+        'Overlapping article send cannot contact provider');
+    return $articleTransport($key, $request);
+};
+openai_test_check($dispatch('article', $article, 7, $overlap)['status'] === 200,
+    'Capped request settles successful usage');
+$after = openai_monthly_read($monthPath);
+openai_test_check($after['total']['spent'] - $before['total']['spent'] === 3000000
+    && $after['total']['held'] === $before['total']['held'], 'Successful settlement releases its reservation and records actual cost');
+$before = $after;
+$dispatch('article', $article, 7, static fn(): array => ['status' => 502, 'body' => '{}']);
+$after = openai_monthly_read($monthPath);
+openai_test_check($after['total']['held'] > $before['total']['held']
+    && $after['total']['spent'] === $before['total']['spent'], 'Ambiguous non-timeout server error retains its reservation');
+$before = $after;
+$dispatch('article', $article, 7, static fn(): array => ['status' => 429, 'body' => '{}']);
+openai_test_check(openai_monthly_read($monthPath) === $before, 'Explicit provider rejection releases reservation');
+putenv('APP_OPENAI_MODEL=unpriced-custom-model');
+openai_test_check($dispatch('article', array_replace($article, ['model_id' => '']), 7, $deniedTransport)['body']['error']['code'] === 'openai_model_unpriced',
+    'Unknown model cannot bypass an enabled monthly cap');
+putenv('APP_OPENAI_MODEL=gpt-6-luna');
+putenv('APP_OPENAI_MONTHLY_LIMIT_USD');
+file_put_contents($monthPath, '{"corrupt":true}');
+openai_test_check($dispatch('article', $article, 7, $deniedTransport)['status'] === 503,
+    'Corrupt monthly ledger fails closed before external call');

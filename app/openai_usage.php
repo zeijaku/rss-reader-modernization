@@ -3,15 +3,20 @@
 declare(strict_types=1);
 
 /** Standard short-context rates in billionths of a USD per token (2026-11-26). */
-function openai_usage_cost(string $model, string $responseBody): ?int
+function openai_usage_rates(): array
 {
-    $rates = [
+    return [
         'gpt-6.2-sol' => [2000, 100, 2500, 10000],
         'gpt-6.2-astra' => [8000, 400, 10000, 40000],
         'gpt-6.1-sol' => [2000, 100, 2500, 10000],
         'gpt-6.1-terra' => [1000, 50, 1250, 5000],
         'gpt-6-luna' => [100, 10, 125, 500],
     ];
+}
+
+function openai_usage_cost(string $model, string $responseBody): ?int
+{
+    $rates = openai_usage_rates();
     $response = json_decode($responseBody, true, 24);
     if (($response['service_tier'] ?? 'default') !== 'default') {
         return null;
@@ -27,7 +32,7 @@ function openai_usage_cost(string $model, string $responseBody): ?int
     $cached = $usage['input_tokens_details']['cached_tokens'] ?? 0;
     $writes = $usage['input_tokens_details']['cache_write_tokens'] ?? 0;
     foreach ([$input, $output, $cached, $writes] as $count) {
-        if (!is_int($count) || $count < 0 || $count > 1000000) {
+        if (!is_int($count) || $count < 0 || $count > 1050000) {
             return null;
         }
     }
@@ -133,4 +138,220 @@ function openai_usage_record(int $ownerId, ?int $cost): ?array
         }
         return $state;
     });
+}
+
+
+/** Separate from the editable credit estimate. All amounts are integer nanodollars. */
+function openai_monthly_limit(string $key): ?int
+{
+    $raw = app_env($key);
+    if ($raw === null) {
+        return null;
+    }
+    $value = openai_usage_baseline($raw);
+    if ($value === null) {
+        throw new InvalidArgumentException('Invalid monthly GPT limit');
+    }
+    return $value;
+}
+
+/**
+ * Conservative local reservation, not provider billing or a tokenizer.
+ * Text uses UTF-8 JSON byte length plus framing headroom; opaque files/images
+ * use the documented 1,050,000-token context ceiling of the built-in models.
+ * Reserve long-context and 12-hour cache-write rates where applicable.
+ * Unknown model IDs are deliberately not priced by guessing.
+ */
+function openai_monthly_reservation(array $payload): ?int
+{
+    $rates = openai_usage_rates();
+    $model = $payload['model'] ?? null;
+    $output = $payload['max_output_tokens'] ?? null;
+    if (!is_string($model) || !isset($rates[$model]) || !is_int($output) || $output < 1 || $output > 1000) {
+        return null;
+    }
+    $opaque = false;
+    foreach ($payload['input'] ?? [] as $message) {
+        if (is_array($message['content'] ?? null)) {
+            foreach ($message['content'] as $part) {
+                if (($part['type'] ?? null) !== 'input_text') {
+                    $opaque = true;
+                }
+            }
+        }
+    }
+    $tokens = $opaque ? 1050000 : min(1050000, strlen(json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) + 4096);
+    [$inputRate, , , $outputRate] = $rates[$model];
+    // 12-hour cache writes may cost 2.5x regular input; round upward.
+    $maxInputRate = intdiv(5 * $inputRate + 1, 2);
+    return $tokens > 272000
+        ? 2 * $tokens * $maxInputRate + intdiv(3 * $output * $outputRate + 1, 2)
+        : $tokens * $maxInputRate + $output * $outputRate;
+}
+
+function openai_monthly_empty_counter(): array
+{
+    return ['spent' => 0, 'held' => 0, 'unbounded' => 0];
+}
+
+function openai_monthly_valid_counter(mixed $counter): bool
+{
+    if (!is_array($counter) || count($counter) !== 3) {
+        return false;
+    }
+    foreach (['spent', 'held', 'unbounded'] as $key) {
+        if (!is_int($counter[$key] ?? null) || $counter[$key] < 0 || $counter[$key] > 1000000000000000) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function openai_monthly_read(string $path): ?array
+{
+    if (is_link($path)) {
+        return null;
+    }
+    if (!file_exists($path)) {
+        return ['total' => openai_monthly_empty_counter(), 'owners' => []];
+    }
+    $raw = @file_get_contents($path, false, null, 0, 65537);
+    $state = is_string($raw) && strlen($raw) <= 65536 ? json_decode($raw, true, 8) : null;
+    if (!is_array($state) || !openai_monthly_valid_counter($state['total'] ?? null) || !is_array($state['owners'] ?? null)) {
+        return null;
+    }
+    $sum = openai_monthly_empty_counter();
+    foreach ($state['owners'] as $owner => $counter) {
+        if (!is_int($owner) || $owner <= 0 || !openai_monthly_valid_counter($counter)) {
+            return null;
+        }
+        foreach ($sum as $key => $value) {
+            $sum[$key] += $counter[$key];
+            if ($sum[$key] > 1000000000000000) {
+                return null;
+            }
+        }
+    }
+    return $sum === $state['total'] ? $state : null;
+}
+
+function openai_monthly_write(string $dir, string $path, array $state): bool
+{
+    $encoded = json_encode($state, JSON_THROW_ON_ERROR);
+    if (strlen($encoded) > 65536 || is_link($path)) {
+        return false;
+    }
+    $temp = @tempnam($dir, 'monthly-');
+    if ($temp === false) {
+        return false;
+    }
+    try {
+        return @file_put_contents($temp, $encoded) === strlen($encoded) && @rename($temp, $path);
+    } finally {
+        if (is_file($temp)) {
+            @unlink($temp);
+        }
+    }
+}
+
+function openai_monthly_fits(array $counter, ?int $limit, ?int $reservation): bool
+{
+    return $limit === null || ($reservation !== null && $counter['unbounded'] === 0
+        && $counter['spent'] + $counter['held'] <= $limit
+        && $reservation <= $limit - $counter['spent'] - $counter['held']);
+}
+
+/**
+ * One nonblocking, installation-wide provider lane, across widgets and article
+ * requests. Persist the reservation before I/O; never replay the provider call.
+ * Process termination or an ambiguous response leaves the reservation charged
+ * against the local monthly budget. The existing credit estimate is independent.
+ *
+ * @return array{error?:string,response?:array,usage?:?array}
+ */
+function openai_monthly_execute(int $ownerId, string $key, array $payload, callable $transport): array
+{
+    try {
+        $limit = openai_monthly_limit('APP_OPENAI_MONTHLY_LIMIT_USD');
+        $ownerLimit = openai_monthly_limit('APP_OPENAI_OWNER_MONTHLY_LIMIT_USD');
+    } catch (InvalidArgumentException) {
+        return ['error' => 'configuration'];
+    }
+    $estimate = openai_monthly_reservation($payload);
+    if (($limit !== null || $ownerLimit !== null) && $estimate === null) {
+        return ['error' => 'unpriced'];
+    }
+    $dir = defined('OPENAI_WIDGET_USAGE_ROOT') ? OPENAI_WIDGET_USAGE_ROOT : dirname(__DIR__) . '/var/security/openai-usage';
+    if ($ownerId <= 0 || is_link($dir) || (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir))) {
+        return ['error' => 'unavailable'];
+    }
+    $lock = $dir . '/monthly.lock';
+    if (is_link($lock)) {
+        return ['error' => 'unavailable'];
+    }
+    $mask = umask(0077);
+    try {
+        $handle = @fopen($lock, 'c');
+    } finally {
+        umask($mask);
+    }
+    if ($handle === false) {
+        return ['error' => 'unavailable'];
+    }
+    try {
+        $blocked = 0;
+        if (!flock($handle, LOCK_EX | LOCK_NB, $blocked)) {
+            return ['error' => $blocked ? 'busy' : 'unavailable'];
+        }
+        // UTC calendar month at admission. Use the same file for settlement
+        // even if the request finishes across the month boundary.
+        $path = $dir . '/monthly-' . gmdate('Y-m') . '.json';
+        $state = openai_monthly_read($path);
+        if ($state === null) {
+            return ['error' => 'unavailable'];
+        }
+        $owner = $state['owners'][$ownerId] ?? openai_monthly_empty_counter();
+        if (!openai_monthly_fits($state['total'], $limit, $estimate) || !openai_monthly_fits($owner, $ownerLimit, $estimate)) {
+            return ['error' => 'limit'];
+        }
+        $field = $estimate === null ? 'unbounded' : 'held';
+        $amount = $estimate ?? 1;
+        $state['total'][$field] += $amount;
+        $owner[$field] += $amount;
+        $state['owners'][$ownerId] = $owner;
+        if (!openai_monthly_write($dir, $path, $state)) {
+            return ['error' => 'unavailable'];
+        }
+
+        $response = $transport($key, $payload);
+        $status = $response['status'] ?? 0;
+        $cost = openai_usage_cost($payload['model'], (string) ($response['body'] ?? ''));
+        // Only explicit provider rejections with no reported usage release
+        // the entire reservation. Transport errors and server failures do not.
+        $rejected = in_array($status, [400, 401, 403, 404, 413, 422, 429], true)
+            && $cost === null && ($response['timeout'] ?? false) !== true;
+        $settled = $cost ?? ($rejected ? 0 : null);
+        if ($settled !== null) {
+            $state['total'][$field] -= $amount;
+            $owner[$field] -= $amount;
+            $state['total']['spent'] += $settled;
+            $owner['spent'] += $settled;
+            // A cost beyond the reservation invalidates the local price/bound
+            // assumptions; stop capped traffic pending operator review.
+            if ($estimate !== null && $settled > $estimate) {
+                $state['total']['unbounded']++;
+                $owner['unbounded']++;
+            }
+            $state['owners'][$ownerId] = $owner;
+            if (!openai_monthly_write($dir, $path, $state)) {
+                // The durable pre-call hold remains. Do not turn a successful
+                // provider answer into a retryable failure.
+                error_log('GPT monthly settlement unavailable; reservation retained');
+            }
+        }
+        $usage = $rejected ? openai_usage_state($ownerId) : openai_usage_record($ownerId, $cost);
+        return ['response' => $response, 'usage' => $usage];
+    } finally {
+        fclose($handle);
+    }
 }
