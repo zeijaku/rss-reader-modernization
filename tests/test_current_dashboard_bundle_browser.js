@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rss-dashboard-bundles-'));
 const revision = 'bundle-fixture';
 const index = fs.readFileSync(path.join(root, 'public/index.php'), 'utf8');
-const start = index.indexOf('<!-- Bootstrap -->');
+const start = index.lastIndexOf('<!-- Bootstrap -->');
 const end = index.indexOf('</body>', start);
 assert.ok(start >= 0 && end > start);
 const template = index.slice(start, end);
@@ -50,7 +50,7 @@ function names(html) {
             for (const useBundle of [false,true]) {
                 const context=await browser.newContext({viewport:{width,height:800}});
                 const page=await context.newPage(), errors=[], fetched=[];
-                const scripts=useBundle?render(false,false):render(false,false).replace(/<script src="\/js\/dashboard-[^"]+\.bundle\.bundle-fixture\.js\?v=bundle-fixture"><\/script>/g,'');
+                const scripts=useBundle?render(false,false):'';
                 // Baseline uses the original individually versioned source scripts.
                 const tags=useBundle?scripts:original.filter(x=>!['article-openai.js','openai-widget.js'].includes(x)).map(x=>'<script src="/js/'+x+'?v='+revision+'"></script>').join('');
                 const html='<!doctype html><html><head><meta name="csrf-token" content="'+'a'.repeat(64)+'"></head><body><div id="app-notice" hidden></div><main id="main-content" data-dashboard-user-id="7"></main><script id="rssHighlightKeywordData" type="application/json">{"available":true,"keywords":[],"max_keywords":20}</script>'+tags+'</body></html>';
