@@ -27,6 +27,7 @@ def seed(db):
     # Use current column names from the sanitized MySQL DDL. SQLite fixture is
     # deliberately not a schema compatibility claim; defaults/constraints not under test.
     schema=(ROOT/"database/schema.sql").read_text()
+    fixture_password_hash = subprocess.check_output(['php','-r','echo password_hash("fixture-session-password", PASSWORD_DEFAULT);'], text=True)
     with sqlite3.connect(db) as conn:
         for match in re.finditer(r"'CREATE TABLE ', @t_([a-z_]+), ' \(',\n(.*?)\n  '\) ENGINE=",schema,re.S):
             table, block=match.groups()
@@ -50,7 +51,7 @@ def seed(db):
                          ",".join("?" for _ in fields)+")",tuple(fields.values()))
         for owner,idx in ((42,1),(99,2)):
             add("user_info",user_id=owner,user_flag=0,user_date="2026-01-01",
-                user_email="fixture"+str(owner),user_password="unused-fixture")
+                user_email="fixture"+str(owner),user_password=fixture_password_hash)
             add("content",content_id=idx,content_owner=owner,content_flag=0,content_date="2026-01-01",
                 content_location=0,content_style="success",content_value="https://example.invalid/"+str(owner))
             add("content_stock",stock_id=idx,stock_owner=owner,stock_flag=0)
@@ -546,10 +547,15 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             direct(port,b,"GET",path,404)
         with sqlite3.connect(root/"fixture.sqlite") as db:
             session_id=db.execute("SELECT auth_session_id FROM ig_auth_session WHERE auth_session_user_id=42 ORDER BY auth_session_id DESC LIMIT 1").fetchone()[0]
-        api(port,"account.session.revoke",b,{"session_id":str(session_id)},404,"session_not_found")
+        api(port,"account.session.revoke",b,{"session_id":str(session_id)},403,"current_password_invalid")
+        api(port,"account.session.revoke",b,{"session_id":str(session_id),"current_password":"fixture-session-password"},404,"session_not_found")
+        api(port,"account.session.revoke",b,{"session_id":str(session_id)+"x","current_password":"fixture-session-password"},422,"validation_error")
         api(port,"x.config.status",a,expected=200)
         other_a=login(port,"a")
-        api(port,"account.session.revoke_others",a,expected=200)
+        api(port,"account.session.revoke_others",a,expected=403,code="current_password_invalid")
+        api(port,"account.session.revoke_others",a,{"current_password":"wrong-fixture-password"},403,"current_password_invalid")
+        api(port,"x.config.status",other_a,expected=200)
+        api(port,"account.session.revoke_others",a,{"current_password":"fixture-session-password"},expected=200)
         api(port,"x.config.status",other_a,expected=401,code="unauthenticated")
         api(port,"x.config.status",a,expected=200)
         api(port,"x.config.status",b,expected=200)

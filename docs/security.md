@@ -375,3 +375,7 @@ New Recovery Codes contain 24 independently generated base32 characters (120 bit
 ### D5 sensitive account changes
 
 Email/password update APIs check current MFA state on the server before reserving a password attempt or entering the existing mutation service. Enrolled accounts must have an active owner-matched recent MFA Step-up grant; current-password verification is still mandatory within the mutation. Non-enrolled accounts retain the existing current-password flow. Unavailable/malformed MFA policy returns generic 503, not a bypass. A successful update rotates the session/CSRF and clears the grant as before. Dashboard and Settings guide users to the existing Security tab and reset stale Step-up UI when the API rejects. No forced MFA enrollment or new settings/migration. Concurrent factor-state changes across sessions and all other MFA management/session-revocation operations still need separate review.
+
+### D5 session revocation reauthentication
+
+Individual/all-other Session revocation now requires the current password for every request (one fresh factor). The existing password attempt admission and failure buckets are reused; invalid/missing password cannot revoke a Session, a valid password cannot override owner scoping, and strict positive Session IDs reject malformed inputs. Password is cleared from the input before the request and on Account Settings close; never recorded in audit telemetry. Normal logout of the current Session is unchanged. No schema/config change.

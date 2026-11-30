@@ -609,6 +609,7 @@
         $management.find('[data-account-session-count]').first().text(String($rows.length) + '件');
         $management.find('[data-account-session-empty]').first().prop('hidden', $rows.length > 0);
         $management.find('[data-account-session-revoke-others]').first().prop('hidden', otherCount === 0);
+        $management.find('[data-account-session-password-wrap]').first().prop('hidden', otherCount === 0);
     }
 
     function revokeAccountSession($container, $button) {
@@ -619,6 +620,15 @@
         if (!window.confirm('このSessionをLogoutします。続行しますか？')) {
             return;
         }
+
+        var $password = $container.find('[data-account-session-password]').first();
+        var password = String($password.val() || '');
+        if (!password) {
+            showNotice('現在のパスワードを入力してください。', 'danger');
+            $password.focus();
+            return;
+        }
+        $password.val('');
 
         $button.data('session-revoke-pending', true).prop('disabled', true)
             .html('<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Logout中');
@@ -632,7 +642,8 @@
             data: {
                 action: 'account.session.revoke',
                 csrf_token: csrfToken(),
-                session_id: String(sessionId)
+                session_id: String(sessionId),
+                current_password: password
             }
         })
             .done(function (data) {
@@ -661,6 +672,15 @@
             return;
         }
 
+        var $password = $container.find('[data-account-session-password]').first();
+        var password = String($password.val() || '');
+        if (!password) {
+            showNotice('現在のパスワードを入力してください。', 'danger');
+            $password.focus();
+            return;
+        }
+        $password.val('');
+
         $button.data('session-revoke-pending', true).prop('disabled', true)
             .html('<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Logout中');
 
@@ -672,7 +692,8 @@
             timeout: 4000,
             data: {
                 action: 'account.session.revoke_others',
-                csrf_token: csrfToken()
+                csrf_token: csrfToken(),
+                current_password: password
             }
         })
             .done(function (data) {
@@ -846,7 +867,7 @@
                 var $container = $(this);
                 clearProvisioning($container);
                 clearRecoveryPlaintext($container);
-                $container.find('[data-account-stepup-password], [data-account-stepup-code]').val('');
+                $container.find('[data-account-stepup-password], [data-account-stepup-code], [data-account-session-password]').val('');
             });
         });
 }(jQuery, window, document));

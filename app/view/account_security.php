@@ -346,6 +346,11 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
             <?php if (!$sessionsAvailable): ?>
                 <p class="small text-warning mt-3 mb-0">Session Managementを読み込めませんでした。Migration 023が適用されていることを確認してください。</p>
             <?php else: ?>
+                <div class="mt-3" data-account-session-password-wrap<?php echo $otherSessionCount > 0 ? '' : ' hidden'; ?>>
+                    <label class="form-label small fw-bold" for="accountSessionCurrentPassword">他のSessionをLogoutするための現在のパスワード</label>
+                    <input type="password" id="accountSessionCurrentPassword" class="form-control" maxlength="<?php echo $passwordMaxLength; ?>" autocomplete="current-password" data-account-session-password>
+                    <p class="small text-muted mt-1 mb-0">操作ごとに本人確認します。現在のBrowserの通常Logoutは従来どおりです。</p>
+                </div>
                 <div class="mt-3" data-account-session-list>
                     <?php foreach ($sessions as $session): ?>
                         <?php

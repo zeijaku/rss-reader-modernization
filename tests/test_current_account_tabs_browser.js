@@ -84,8 +84,8 @@ function formContract() {
             await page.keyboard.press('End');check(await page.locator('#accountActivityTab').getAttribute('aria-selected')==='true','End selects final tab: '+tag);
             await page.keyboard.press('Home');check(await page.locator('#accountBasicTab').getAttribute('aria-selected')==='true','Home selects Basic: '+tag);
             if(mode==='enabled') {
-                await page.locator('#accountSecurityTab').click();await page.locator('[data-account-session-revoke]').click();await page.waitForFunction(()=>document.querySelectorAll('[data-account-session-row]').length===1);
-                check(requests.at(-1).action==='account.session.revoke' && requests.at(-1).session_id==='2','session action still delegates from security scope: '+tag);
+                await page.locator('#accountSecurityTab').click();await page.locator('[data-account-session-password]').fill('fixture-session-password');await page.locator('[data-account-session-revoke]').click();await page.waitForFunction(()=>document.querySelectorAll('[data-account-session-row]').length===1);
+                check(requests.at(-1).action==='account.session.revoke' && requests.at(-1).session_id==='2' && requests.at(-1).current_password==='fixture-session-password','session action delegates with fresh password from security scope: '+tag);
                 await page.locator('[data-account-security-manage]').evaluate(n=>n.open=true);
                 await page.locator('[data-account-stepup-password]').fill('fixture-password');await page.locator('[data-account-stepup-code]').fill('123456');
             }
