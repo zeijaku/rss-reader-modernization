@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/remote_file/remote_bootstrap.php';
 
 function remote_zip_fail(int $status, string $message): never
@@ -46,6 +47,10 @@ foreach ($names as $name) {
 }
 if (count(array_unique($names)) !== count($names)) {
     remote_zip_fail(422, 'Duplicate selection.');
+}
+$limit = api_rate_limit_direct_error($userId, 'remote.direct.bulkzip');
+if ($limit !== null) {
+    remote_zip_fail($limit['status'], $limit['message']);
 }
 // Reject foreign or disabled connections before allocating ZIP resources.
 try {

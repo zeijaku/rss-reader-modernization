@@ -5,6 +5,7 @@ declare(strict_types=1);
 define('APP_RESPONSE_FORMAT', 'json');
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/user_file.php';
 
 /** @param array<string,mixed> $body */
@@ -79,6 +80,10 @@ if ($contentLength !== null && $contentLength > APP_FILE_UPLOAD_MAX_REQUEST_BYTE
     file_upload_error('request_too_large', 'Upload request is too large.', 413);
 }
 
+$limit = api_rate_limit_direct_error($userId, 'file.direct.upload');
+if ($limit !== null) {
+    file_upload_error($limit['code'], $limit['message'], $limit['status']);
+}
 $file = $_FILES['file'] ?? null;
 if (!is_array($file)) {
     // PHP can clear both POST and FILES when post_max_size is exceeded. If a

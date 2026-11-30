@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/api.php';
 require_once dirname(__DIR__) . '/app/remote_file/remote_bootstrap.php';
 
@@ -42,6 +43,10 @@ $path = remote_path_normalize_relative($_GET['path'] ?? null);
 $mode = app_validate_enum($_GET['mode'] ?? 'download', ['download', 'view', 'preview']);
 if ($connectionId === null || $path === null || $path === '/' || $mode === null) {
     remote_content_error(404, 'File not found.');
+}
+$limit = api_rate_limit_direct_error($userId, 'remote.direct.content');
+if ($limit !== null) {
+    remote_content_error($limit['status'], $limit['message']);
 }
 // Reject unowned/disabled connections before binary headers are emitted.
 try {

@@ -46,6 +46,11 @@ if ($uri === '/calendar_source_api.php') {
     return true;
 }
 
+if (in_array($uri, ['/remote_file_content.php', '/remote_file_preview_api.php', '/remote_file_editor_api.php', '/remote_file_upload_api.php', '/remote_file_bulk_zip.php', '/file_upload_api.php', '/file_preview_api.php', '/file_content.php', '/reader_image.php'], true)) {
+    require $root . '/public' . $uri;
+    return true;
+}
+
 if ($uri === '/calendar_color_api.php') {
     require $root . '/public/calendar_color_api.php';
     return true;

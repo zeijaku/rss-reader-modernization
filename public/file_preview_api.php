@@ -5,6 +5,7 @@ declare(strict_types=1);
 define('APP_RESPONSE_FORMAT', 'json');
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/user_file.php';
 require_once dirname(__DIR__) . '/app/file_library.php';
 require_once dirname(__DIR__) . '/app/file_preview.php';
@@ -55,6 +56,10 @@ if ($fileId === null || $mode === null) {
     file_preview_error('not_found', 'File not found.', 404);
 }
 
+$limit = api_rate_limit_direct_error($userId, 'file.direct.preview');
+if ($limit !== null) {
+    file_preview_error($limit['code'], $limit['message'], $limit['status']);
+}
 app_session_release();
 
 try {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 define('APP_RESPONSE_FORMAT', 'json');
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/api.php';
 require_once dirname(__DIR__) . '/app/remote_file/remote_bootstrap.php';
 
@@ -39,6 +40,10 @@ $path = remote_path_normalize_relative($_GET['path'] ?? null);
 $mode = app_validate_enum($_GET['mode'] ?? '', ['text', 'csv']);
 if ($connectionId === null || $path === null || $path === '/' || $mode === null) {
     remote_preview_emit(404, ['ok' => false, 'error' => ['code' => 'not_found', 'message' => 'File not found.']]);
+}
+$limit = api_rate_limit_direct_error($userId, 'remote.direct.preview');
+if ($limit !== null) {
+    remote_preview_emit($limit['status'], ['ok' => false, 'error' => ['code' => $limit['code'], 'message' => $limit['message']]]);
 }
 app_session_release();
 

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/reader/reader_image_proxy.php';
 
 function reader_image_error(int $status, string $message): never
@@ -36,6 +37,10 @@ if ($token === null) {
     reader_image_error(404, 'Image not found.');
 }
 
+$limit = api_rate_limit_direct_error($userId, 'reader.direct.image');
+if ($limit !== null) {
+    reader_image_error($limit['status'], $limit['message']);
+}
 // Release the PHP session lock before cache/dns/network I/O.
 app_session_release();
 

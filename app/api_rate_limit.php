@@ -113,3 +113,23 @@ function api_rate_limit_consume(int $userId, string $action, ?int $now = null): 
     }
     return api_rate_limit_consume_bucket($userId, 'network', APP_API_RATE_NETWORK_MAX, APP_API_RATE_WINDOW, $now);
 }
+
+/**
+ * Direct endpoints keep their existing JSON or binary-error contract. Call only
+ * after authentication, capability and (for writes) CSRF checks, before I/O.
+ * @return array{status:int,code:string,message:string}|null
+ */
+function api_rate_limit_direct_error(int $userId, string $action): ?array
+{
+    try {
+        $limit = api_rate_limit_consume($userId, $action);
+    } catch (Throwable $exception) {
+        error_log('Direct API rate limit failed: ' . $exception::class);
+        return ['status' => 503, 'code' => 'rate_limit_unavailable', 'message' => 'Request limit could not be checked.'];
+    }
+    if ($limit['allowed']) {
+        return null;
+    }
+    header('Retry-After: ' . $limit['retry_after']);
+    return ['status' => 429, 'code' => 'rate_limited', 'message' => 'Too many requests. Please try again later.'];
+}
