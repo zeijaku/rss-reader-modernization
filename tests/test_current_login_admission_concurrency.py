@@ -26,7 +26,7 @@ if ($kind === 'factor') {
     $result = auth_2fa_throttle_status(123, $ip, 1000, true);
 } elseif ($kind === 'success') {
     login_throttle_record_success($key, $ip);
-    $result = login_throttle_status($key, $ip, 1001, true);
+    $result = login_throttle_status($key, $ip, 1000, true);
 } else {
     $result = login_throttle_status($key, $ip, 1000, true);
 }
