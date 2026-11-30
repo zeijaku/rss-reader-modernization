@@ -101,6 +101,11 @@ function auth_audit_log_record(
     }
 
     try {
+        // Resolve a uniquely active target at event time, not when displaying it.
+        // This is the subject of a failed attempt, never an authenticated actor.
+        if ($userId === null && $identityHash !== null && $event === 'login' && $result === 'failure') {
+            $userId = auth_audit_log_target_user_id($identityHash);
+        }
         $stmt = conn_db()->prepare(
             'INSERT INTO ' . db_table_identifier('auth_audit_log') . ' ('
             . 'auth_audit_log_user_id, auth_audit_log_identity_hash, auth_audit_log_event, '
@@ -131,26 +136,23 @@ function auth_audit_log_record(
     }
 }
 
-/** Return the current keyed login identity stored for one active account. */
-function auth_audit_log_user_identity_hash(int $userId): ?string
+/** Resolve only a unique active target from the already keyed identity. */
+function auth_audit_log_target_user_id(string $identityHash): ?int
 {
-    if ($userId <= 0) {
-        return null;
-    }
-
     $stmt = conn_db()->prepare(
-        'SELECT user_email FROM ' . db_table_identifier('user_info') . ' '
-        . 'WHERE user_id = :user_id AND user_flag = 0 LIMIT 1'
+        'SELECT user_id FROM ' . db_table_identifier('user_info') . ' '
+        . 'WHERE user_email = :identity_hash AND user_flag = 0 LIMIT 2'
     );
-    $stmt->execute([':user_id' => $userId]);
-    $identity = $stmt->fetchColumn();
-    return is_string($identity) && preg_match('/\A[a-f0-9]{64}\z/D', $identity) === 1 ? $identity : null;
+    $stmt->execute([':identity_hash' => $identityHash]);
+    $first = $stmt->fetchColumn();
+    $second = $stmt->fetchColumn();
+    return $first !== false && $second === false && (int) $first > 0 ? (int) $first : null;
 }
 
 /**
  * Recent owner-scoped Security Activity.
- * Login failures are associated through the same keyed identity used by login;
- * raw email addresses are never stored or queried from the audit table.
+ * Use only the immutable subject user ID, never the currently owned email hash.
+ * Historical unbound rows remain in the database but are not shown to a user.
  *
  * @return list<array{event:string,result:string,method:?string,client_label:string,created_at:string}>
  */
@@ -160,17 +162,11 @@ function auth_audit_log_list(int $userId, int $limit = AUTH_AUDIT_LOG_LIST_LIMIT
         return [];
     }
     $limit = max(1, min(AUTH_AUDIT_LOG_LIST_LIMIT, $limit));
-    $identityHash = auth_audit_log_user_identity_hash($userId);
-
     $sql = 'SELECT auth_audit_log_event, auth_audit_log_result, auth_audit_log_method, '
         . 'auth_audit_log_client_label, auth_audit_log_created_at '
         . 'FROM ' . db_table_identifier('auth_audit_log') . ' '
         . 'WHERE auth_audit_log_user_id = :user_id';
     $params = [':user_id' => $userId];
-    if ($identityHash !== null) {
-        $sql .= ' OR auth_audit_log_identity_hash = :identity_hash';
-        $params[':identity_hash'] = $identityHash;
-    }
     $sql .= ' ORDER BY auth_audit_log_id DESC LIMIT ' . $limit;
 
     $stmt = conn_db()->prepare($sql);

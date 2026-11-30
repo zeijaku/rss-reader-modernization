@@ -430,6 +430,7 @@ function account_security_activity_render(array $state): void
                     <?php endforeach; ?>
                 <?php endif; ?>
                 <p class="small text-muted mt-2 mb-0">Password、認証コード、Recovery Code、Secret、Session ID、IP Address全文はSecurity Activityへ保存しません。</p>
+                <p class="small text-muted mb-0">アカウントに紐付いた履歴のみ表示します。以前の帰属不明なログイン失敗履歴は表示されません。</p>
             </div>
         </div>
     <?php

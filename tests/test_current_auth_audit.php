@@ -75,22 +75,24 @@ final class HAuditStatement extends PDOStatement
             return true;
         }
 
-        if (str_starts_with($this->sql, 'SELECT user_email FROM `ig_user_info`')) {
-            $userId = (int) ($params[':user_id'] ?? 0);
-            if (isset($this->pdo->userIdentity[$userId])) {
-                $this->rows[] = ['user_email' => $this->pdo->userIdentity[$userId]];
+        if (str_starts_with($this->sql, 'SELECT user_id FROM `ig_user_info`')) {
+            foreach ($this->pdo->userIdentity as $id => $identity) {
+                if ($identity === ($params[':identity_hash'] ?? null)) {
+                    $this->rows[] = ['user_id' => $id];
+                }
             }
+            $this->rows = array_slice($this->rows, 0, 2);
             return true;
         }
 
         if (str_starts_with($this->sql, 'SELECT auth_audit_log_event, auth_audit_log_result')) {
             $userId = (int) ($params[':user_id'] ?? 0);
-            $identity = $params[':identity_hash'] ?? null;
+            if (str_contains($this->sql, ' OR ') || isset($params[':identity_hash'])) {
+                throw new RuntimeException('Audit read must never match identity hash');
+            }
             $matches = [];
             foreach ($this->pdo->auditRows as $row) {
-                if ((int) ($row['auth_audit_log_user_id'] ?? 0) === $userId
-                    || (is_string($identity) && is_string($row['auth_audit_log_identity_hash'] ?? null)
-                        && hash_equals($identity, (string) $row['auth_audit_log_identity_hash']))) {
+                if ((int) ($row['auth_audit_log_user_id'] ?? 0) === $userId) {
                     $matches[] = $row;
                 }
             }
@@ -135,10 +137,10 @@ $_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWe
 $identity = auth_identity_key('Owner@example.test');
 $GLOBALS['h_audit_pdo']->userIdentity[7] = $identity;
 
-$check(auth_audit_log_record('login', 'failure', null, $identity, 'password'), 'anonymous credential failure is recorded by keyed identity only');
+$check(auth_audit_log_record('login', 'failure', null, $identity, 'password'), 'anonymous credential failure records the uniquely active target subject');
 $first = $GLOBALS['h_audit_pdo']->auditRows[1] ?? [];
 $check(($first['auth_audit_log_identity_hash'] ?? null) === $identity, 'failed login stores the existing keyed identity');
-$check(array_key_exists('auth_audit_log_user_id', $first) && $first['auth_audit_log_user_id'] === null, 'failed login does not invent an authenticated user id');
+$check(($first['auth_audit_log_user_id'] ?? null) === 7 && ($first['auth_audit_log_result'] ?? null) === 'failure', 'failed login is associated with target owner, not authenticated actor');
 $check(($first['auth_audit_log_client_label'] ?? '') === 'Chrome 152 / Windows', 'full User-Agent is reduced to bounded Browser/platform label');
 $check(preg_match('/^[a-f0-9]{64}$/', (string) ($first['auth_audit_log_ip_hash'] ?? '')) === 1, 'IP address is stored only as a keyed digest');
 $check(($first['auth_audit_log_ip_hash'] ?? '') !== $_SERVER['REMOTE_ADDR'], 'raw IP address is not persisted');
@@ -149,13 +151,31 @@ $check(!auth_audit_log_record('unknown_event', 'success', 7, null, 'password'), 
 $check(!auth_audit_log_record('login', 'maybe', 7, null, 'password'), 'unknown result values are rejected');
 
 $list = auth_audit_log_list(7);
-$check(count($list) === 3, 'owner activity includes authenticated events and matching keyed login failures');
+$check(count($list) === 3, 'owner activity includes authenticated events and subject-bound login failures');
 $check(($list[0]['event'] ?? '') === 'step_up' && ($list[2]['event'] ?? '') === 'login', 'activity is returned newest first');
 $serialized = json_encode($list, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 $check(is_string($serialized) && !str_contains($serialized, $identity), 'activity response never exposes keyed login identity');
 $check(is_string($serialized) && !str_contains($serialized, '203.0.113.55'), 'activity response never exposes raw IP');
 $check(is_string($serialized) && !str_contains($serialized, 'AppleWebKit'), 'activity response never exposes full User-Agent');
 
+// Simulate an identity reassignment and legacy unbound history.
+$oldIdentity = $identity;
+$GLOBALS['h_audit_pdo']->userIdentity[7] = auth_identity_key('Changed@example.test');
+$GLOBALS['h_audit_pdo']->userIdentity[8] = $oldIdentity;
+$legacy = $first;
+$legacy['auth_audit_log_id'] = 1000;
+$legacy['auth_audit_log_user_id'] = null;
+$GLOBALS['h_audit_pdo']->auditRows[1000] = $legacy;
+$check(count(auth_audit_log_list(7)) === 3, 'original owner retains subject-bound history after email change');
+$check(auth_audit_log_list(8) === [], 'reassigned identity cannot read former owner or historical unbound events');
+$check(auth_audit_log_record('login', 'failure', null, $oldIdentity, 'password'), 'new failed attempt is recorded for new owner');
+$check(count(auth_audit_log_list(8)) === 1 && count(auth_audit_log_list(7)) === 3, 'new and former owner histories remain separate');
+$unknown = auth_identity_key('Unknown@example.test');
+$check(auth_audit_log_record('login', 'failure', null, $unknown, 'password'), 'unknown identity attempt remains available in private audit table');
+$GLOBALS['h_audit_pdo']->userIdentity[9] = $unknown;
+$check(auth_audit_log_list(9) === [], 'later registration cannot inherit previously unbound failures');
+$GLOBALS['h_audit_pdo']->userIdentity[10] = $unknown;
+$check(auth_audit_log_record('login', 'failure', null, $unknown, 'password') && auth_audit_log_list(9) === [] && auth_audit_log_list(10) === [], 'ambiguous target remains unbound');
 $GLOBALS['h_audit_pdo']->failAudit = true;
 $check(auth_audit_log_record('logout', 'success', 7, null, null) === false, 'audit-table outage is best-effort and does not throw into authentication flow');
 
