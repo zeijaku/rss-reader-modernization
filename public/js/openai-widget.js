@@ -478,7 +478,7 @@
                     requestBody.set('openai_attachment', file);
                 }
                 const result = await core.apiRequestPromise('widget.openai.' + action, requestBody,
-                    action === 'send' ? 45000 : 6000);
+                    action === 'send' ? 45000 : 6000, action === 'get');
                 if (result?.ok && result.data) {
                     if (action === 'send') creditExhausted = false;
                     return result.data;
