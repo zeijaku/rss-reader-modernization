@@ -58,13 +58,14 @@ function mail_crypto_key(): string
     return mail_crypto_decode_key((string) APP_MAIL_CREDENTIAL_KEY_B64);
 }
 
-function mail_crypto_read_key(string $id): string
+function mail_crypto_read_key(string $id, bool $smtp = false): string
 {
     try {
         return app_crypto_read_key(mail_crypto_key_id(), (string) APP_MAIL_CREDENTIAL_KEY_B64,
             'APP_MAIL_CREDENTIAL_OLD_KEYS_JSON', $id, 'mail_crypto_decode_key');
     } catch (RuntimeException $exception) {
-        throw new AppMailCredentialException('key_mismatch');
+        if ($exception instanceof AppMailCredentialException) { throw $exception; }
+        throw new AppMailCredentialException($smtp ? 'smtp_key_mismatch' : 'key_mismatch');
     }
 }
 
@@ -181,7 +182,7 @@ function mail_crypto_decrypt_smtp(int $ownerId, int $accountId, string $envelope
         throw new AppMailCredentialException('smtp_envelope_invalid');
     }
 
-    $key = mail_crypto_read_key($parts[1]);
+    $key = mail_crypto_read_key($parts[1], true);
     try {
         $plaintext = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(
             $ciphertext,
