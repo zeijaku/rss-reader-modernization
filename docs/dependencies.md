@@ -76,3 +76,8 @@ Composer package/license の正本は lock 内の `packages` と各 vendor 同�
 - hls.jsはApache-2.0 noticeを維持する
 
 正確なVersion、Path、License copyは [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) を参照してください。
+
+
+## D5 dependency maintenance policy
+
+Review advisories on every CI Runtime build and review dependency updates at least monthly. Target remediation from discovery: critical (including known exploitation) triage within 24 hours and patch or mitigate within 7 days; high within 14 days; medium within 30 days; low within 90 days. If an applicable fix is unavailable, record affected version, exposure, compensating control, owner, review date and rationale; do not silently waive the finding. Ordinary supported dependency updates are reviewed quarterly and tested before changing the pinned lock or vendored assets. These are engineering review targets, not proof of historical compliance or automatic production changes.
