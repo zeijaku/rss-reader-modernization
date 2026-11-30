@@ -117,7 +117,15 @@ function v145d_api_check(bool $condition, string $message): void
 }
 
 try {
-    $response = api_opml_import(7);
+    v145d_api_check(api_opml_uploaded_xml() === null, 'Non-HTTP local source is rejected by default');
+    $original = $_FILES['opml_file'];
+    $_FILES['opml_file']['size'] = 1;
+    v145d_api_check(api_opml_uploaded_xml(static fn(string $path): bool => true) === null, 'Declared/actual size mismatch is rejected');
+    $_FILES['opml_file'] = $original;
+    $_FILES['opml_file']['error'] = [UPLOAD_ERR_OK];
+    v145d_api_check(api_opml_uploaded_xml(static fn(string $path): bool => true) === null, 'Malformed multipart metadata is rejected');
+    $_FILES['opml_file'] = $original;
+    $response = api_opml_import(7, static fn(string $path): bool => $path === $tmp);
     $data = $response['body']['data'] ?? [];
 
     v145d_api_check(($response['status'] ?? 0) === 200 && ($response['body']['ok'] ?? false) === true, 'OPML import succeeds');

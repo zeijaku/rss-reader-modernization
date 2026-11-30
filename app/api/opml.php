@@ -67,26 +67,37 @@ function api_opml_list(int $userId): array
     return api_success(['feeds' => $feeds, 'count' => count($feeds)]);
 }
 
-function api_opml_uploaded_xml(): ?string
+/** The optional upload checker is a test seam only; dispatch never accepts one. */
+function api_opml_uploaded_xml(?callable $isUploaded = null): ?string
 {
     $file = $_FILES['opml_file'] ?? null;
     if (!is_array($file)) {
         return null;
     }
-    $error = isset($file['error']) ? (int) $file['error'] : UPLOAD_ERR_NO_FILE;
-    $size = isset($file['size']) ? (int) $file['size'] : 0;
-    $tmpName = isset($file['tmp_name']) && is_string($file['tmp_name']) ? $file['tmp_name'] : '';
-    if ($error !== UPLOAD_ERR_OK || $size <= 0 || $size > OPML_MAX_IMPORT_BYTES || $tmpName === '') {
+    $error = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+    $size = $file['size'] ?? 0;
+    $tmpName = $file['tmp_name'] ?? '';
+    if (!is_int($error) || $error !== UPLOAD_ERR_OK || !is_int($size) || $size <= 0
+        || $size > OPML_MAX_IMPORT_BYTES || !is_string($tmpName) || $tmpName === ''
+        || str_contains($tmpName, "\0")) {
+        return null;
+    }
+    $checker = $isUploaded ?? static fn(string $path): bool => is_uploaded_file($path);
+    if (!$checker($tmpName) || !is_file($tmpName) || !is_readable($tmpName)) {
+        return null;
+    }
+    $actualSize = filesize($tmpName);
+    if (!is_int($actualSize) || $actualSize <= 0 || $actualSize > OPML_MAX_IMPORT_BYTES || $actualSize !== $size) {
         return null;
     }
     $xml = file_get_contents($tmpName, false, null, 0, OPML_MAX_IMPORT_BYTES + 1);
-    return is_string($xml) && strlen($xml) <= OPML_MAX_IMPORT_BYTES ? $xml : null;
+    return is_string($xml) && strlen($xml) === $actualSize ? $xml : null;
 }
 
 /** @return array{status:int,body:array<string,mixed>} */
-function api_opml_import(int $userId): array
+function api_opml_import(int $userId, ?callable $isUploaded = null): array
 {
-    $xml = api_opml_uploaded_xml();
+    $xml = api_opml_uploaded_xml($isUploaded);
     if ($xml === null) {
         return api_validation_error('A valid OPML file up to 512 KiB is required.');
     }

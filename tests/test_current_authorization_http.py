@@ -112,6 +112,20 @@ def api(port, action, session=None, fields=None, expected=None, code=None, endpo
     COUNTS["api"]+=1
     return obj
 
+def opml_multipart(port, session, xml):
+    boundary="rss-d5-opml-fixture"
+    parts=[]
+    for key,value in (("action","opml.import"),("csrf_token",session[1])):
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode())
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="opml_file"; filename="fixture.opml"\r\nContent-Type: text/x-opml\r\n\r\n'.encode()+xml.encode()+b"\r\n")
+    parts.append(f'--{boundary}--\r\n'.encode())
+    client=http.client.HTTPConnection("127.0.0.1",port,timeout=10)
+    try:
+        client.request("POST","/api_v1.php",b"".join(parts),{"Content-Type":"multipart/form-data; boundary="+boundary,"Cookie":session[0]})
+        response=client.getresponse()
+        return response.status,json.loads(response.read())
+    finally: client.close()
+
 def mfa_api(port, action, session, fields, expected, code=None):
     # Never print a secret, password, or Recovery Code even on assertion failure.
     data={"action":action,"csrf_token":session[1],**fields}
@@ -275,6 +289,9 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
         # OPML export ignores forged owner and contains only the session owner's feed.
         opml=api(port,"opml.export",b,{"owner_id":"42"},200)["data"]["content"]
         check("example.invalid/99" in opml and "example.invalid/42" not in opml,"OPML leaked another owner's feed")
+        status, imported=opml_multipart(port,b,opml)
+        check(status==200 and imported.get("data",{}).get("added")==0 and imported.get("data",{}).get("duplicate",0)>0,"D5 real OPML HTTP reimport did not preserve duplicate behavior")
+        print("PASS: D5 real multipart OPML upload and duplicate preservation")
         api(port,"calendar.transfer.export",b,{"scope":"single","source_id":"1"},404,"not_found")
         exported=api(port,"calendar.transfer.export",b,{"scope":"single","source_id":"2"},200)["data"]["ics"]
         check("CALENDAR_PRIVATE_99" in exported and "CALENDAR_PRIVATE_42" not in exported,"ICS leaked another owner's calendar")
