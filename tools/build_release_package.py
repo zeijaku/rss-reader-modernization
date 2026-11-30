@@ -11,6 +11,7 @@ import zipfile
 
 sys.dont_write_bytecode = True
 from runtime_sbom import encode_inventory
+from dashboard_bundles import build_dashboard_bundles, is_dashboard_bundle
 from package_runtime_state import is_generated_runtime_file, check_empty_placeholder
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,7 +123,7 @@ def collect_source_files(mail_dependencies_dir: Path | None = None) -> dict[str,
             if not path.is_file():
                 continue
             rel = path.relative_to(ROOT).as_posix()
-            if is_generated_runtime_file(rel):
+            if is_generated_runtime_file(rel) or is_dashboard_bundle(rel):
                 continue
             if path.is_symlink():
                 fail(f'symlink is not allowed in release package: {rel}')
@@ -220,6 +221,7 @@ def build(mode: str, release: str, output_dir: Path, mail_dependencies_dir: Path
     payload: dict[str, bytes] = {
         rel: path.read_bytes() for rel, path in source_files.items()
     }
+    payload.update(build_dashboard_bundles(payload['public/index.php'].decode('utf-8'), asset_revision, payload.__getitem__))
     payload['RELEASE_BUILD.txt'] = build_text
     payload['RUNTIME_SBOM.json'] = encode_inventory(version, payload, payload.__getitem__)
     manifest_lines = [
