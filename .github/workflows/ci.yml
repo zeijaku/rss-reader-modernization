@@ -2501,7 +2501,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          baseline=593522d16f219e7480672fdd0f003ade9ac2b0f0
+          baseline=c3bf3131ce137e34bf88a283d15ea52bb3e3d75d
           if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
             echo 'build=yes' >> "$GITHUB_OUTPUT"
           else
