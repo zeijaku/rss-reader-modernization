@@ -21,6 +21,7 @@ const formattedAnswer = [
     '[無効なリンク](javascript:alert(1))、<img src="https://example.test/tracker" onerror="alert(1)">',
     '![画像](https://example.test/pixel.png)',
     '[安全そうなログイン先](https://not-trusted.test/credential)',
+    '[制御文字入り](https://not-trusted.test/\u202ecredential)',
     '[認証情報付きURL](https://user:password@not-trusted.test/)',
     '[危険なデータURL](data:text/html,evil)',
     '<iframe src="https://not-trusted.test/frame"></iframe>',

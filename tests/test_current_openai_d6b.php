@@ -22,7 +22,7 @@ d6b_check($payload['instructions'] === OPENAI_WIDGET_INSTRUCTIONS . "\n" . OPENA
     && !str_contains($payload['instructions'], $hostile) && $payload['input'][0]['role'] === 'user'
     && $parts[0]['text'] === $question && json_decode($parts[1]['text'], true)['summary'] === $hostile
     && json_decode($parts[1]['text'], true)['title'] === $hostile
-    && $payload['store'] === false && !isset($payload['tools'], $payload['previous_response_id']),
+    && $payload['store'] === false && !isset($payload['tools']) && !isset($payload['previous_response_id']),
     'D6-B hostile article is separate user data, not developer instructions or tool configuration');
 
 $attachment = openai_attachment_content('quoted"filename.txt', $hostile);

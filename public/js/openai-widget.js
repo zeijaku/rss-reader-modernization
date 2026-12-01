@@ -63,7 +63,8 @@
             link.rel = 'noopener noreferrer';
             // The model can forge a trusted-looking label. Show the real host,
             // and require a deliberate confirmation before following any AI link.
-            link.textContent = label === destination ? label : label + ' [' + url.host + ']';
+            const safeLabel = label.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
+            link.textContent = label === destination && url.href === destination ? safeLabel : safeLabel + ' [' + url.host + ']';
             link.title = url.href;
             link.addEventListener('click', event => {
                 if (!window.confirm('AIが生成したリンクです。移動先を確認してください。\n' + url.href)) event.preventDefault();
