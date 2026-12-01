@@ -159,6 +159,9 @@ function japanese_holiday_safe_fetch(
     $maxRedirects = min(3, APP_HTTP_MAX_REDIRECTS);
 
     for ($hop = 0; $hop <= $maxRedirects; $hop++) {
+        if (strtolower((string) parse_url($currentUrl, PHP_URL_SCHEME)) !== 'https') {
+            return ['ok' => false, 'url' => $currentUrl, 'status' => 0, 'body' => '', 'error_code' => 'https_required'];
+        }
         $target = app_validate_fetch_target($currentUrl, $resolver);
         if (($target['ok'] ?? false) !== true) {
             return ['ok' => false, 'url' => $currentUrl, 'status' => 0, 'body' => '', 'error_code' => 'invalid_target'];

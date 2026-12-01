@@ -574,12 +574,12 @@ function app_curl_single_hop(array $request): array
             return app_curl_failure('client_configuration_failed', 'HTTP safety settings could not be applied.');
         }
         $executed = curl_exec($ch);
-    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $contentTypeInfo = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
-    $contentType = is_string($contentTypeInfo) && trim($contentTypeInfo) !== ''
-        ? trim($contentTypeInfo)
-        : null;
-    $errorNo = curl_errno($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $contentTypeInfo = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
+        $contentType = is_string($contentTypeInfo) && trim($contentTypeInfo) !== ''
+            ? trim($contentTypeInfo)
+            : null;
+        $errorNo = curl_errno($ch);
     } finally {
         curl_close($ch);
     }
@@ -682,6 +682,10 @@ function app_safe_http_fetch(
     }
 
     for ($hop = 0; $hop <= $maxRedirects; $hop++) {
+        if (($requestOptions['https_only'] ?? false) === true
+            && strtolower((string) parse_url($currentUrl, PHP_URL_SCHEME)) !== 'https') {
+            return app_fetch_result(false, $currentUrl, 0, '', 'insecure_redirect', 'HTTPS is required.');
+        }
         $target = app_validate_fetch_target($currentUrl, $resolver);
         if (($target['ok'] ?? false) !== true) {
             return app_fetch_result(

@@ -243,7 +243,7 @@ function calendar_ics_fetch(string $url, ?callable $resolver = null, ?callable $
     };
     $result = app_safe_http_fetch(
         $url, $resolver, $fetchHop, [],
-        ['accept' => 'text/calendar, text/plain;q=0.9, */*;q=0.1', 'max_bytes' => CALENDAR_ICS_MAX_BYTES]
+        ['accept' => 'text/calendar, text/plain;q=0.9, */*;q=0.1', 'max_bytes' => CALENDAR_ICS_MAX_BYTES, 'https_only' => true]
     );
     if (($result['ok'] ?? false) !== true) {
         $code = (string) ($result['error_code'] ?? 'fetch_error');

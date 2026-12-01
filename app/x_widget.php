@@ -294,6 +294,9 @@ function x_api_request_json(string $url, ?callable $fetcher = null): array
     }
 
     $body = is_string($response['body'] ?? null) ? $response['body'] : '';
+    if (strlen($body) > 524288) {
+        throw new XApiRequestException('X API response exceeded the size limit.', $status, 'x_invalid_payload');
+    }
     try {
         $json = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
     } catch (JsonException) {
