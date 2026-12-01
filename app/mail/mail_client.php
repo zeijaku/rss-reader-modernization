@@ -183,7 +183,7 @@ if (class_exists(DirectoryTree\ImapEngine\Connection\Streams\ImapStream::class))
         public function setSocketSetCrypto(bool $enabled, ?int $method): bool|int
         {
             try {
-                if ($enabled && parent::setSocketSetCrypto(true, $method) === true) {
+                if ($enabled && @parent::setSocketSetCrypto(true, $method) === true) {
                     return true;
                 }
             } catch (Throwable) {

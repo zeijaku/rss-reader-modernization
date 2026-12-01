@@ -485,7 +485,7 @@ function mail_widget_read_message_text(array $account, string $password, int $ui
 
             $stream->limitLiteralBytes(262144);
             $raw = $message->bodyPart($part->partNumber(), true);
-            if (!is_string($raw) || strlen($raw) > 262144) {
+            if (is_string($raw) && strlen($raw) > 262144) {
                 $mailbox->disconnect();
                 return array_merge($empty, ['code' => 'body_too_large']);
             }

@@ -88,3 +88,23 @@ diagnostic_check(remote_curl_target_matches($literal), 'D6-C literal IPv6 remain
 $literal['target']['ips'][] = '2606:4700:4700::1001';
 $literal['ip'] = '2606:4700:4700::1001';
 diagnostic_check(!remote_curl_target_matches($literal), 'D6-C IP literal cannot disagree with the pin');
+
+
+// Test private workspace creation with synthetic data only.
+$workspace = sys_get_temp_dir() . '/rss-d6c-' . bin2hex(random_bytes(8));
+define('APP_REMOTE_TEMP_DIR', $workspace);
+$path = null;
+$keyPath = null;
+try {
+    $path = remote_temp_create_file('fixture-');
+    $keyPath = remote_curl_write_private_key('synthetic-key-fixture');
+    diagnostic_check(dirname($path) === realpath($workspace) && dirname($keyPath) === realpath($workspace),
+        'D6-C temporary data and key files cannot fall back outside private workspace');
+    clearstatcache();
+    diagnostic_check((fileperms($path) & 0777) === 0600 && (fileperms($keyPath) & 0777) === 0600
+        && (fileperms($workspace) & 0777) === 0700, 'D6-C private workspace and file modes');
+} finally {
+    if (is_string($path)) { @unlink($path); }
+    if (is_string($keyPath)) { @unlink($keyPath); }
+    @rmdir($workspace);
+}
