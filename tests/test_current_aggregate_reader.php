@@ -75,7 +75,7 @@ foreach ([[$searchItems['Owned'], 'Owned'], [$searchItems['Common'], 'Common'], 
 $item = $searchItems['Common'];
 $commonInput = $item['reader_source'] + ['item_identity' => $item['item_identity'], 'article_url' => 'https://ignored.test/'];
 $fullTextCache = new ReaderFullTextCache(APP_READER_FULL_TEXT_CACHE_DIR, APP_READER_FULL_TEXT_CACHE_TTL_SECONDS,
-    APP_READER_FULL_TEXT_STALE_MAX_AGE_SECONDS, APP_HTTP_MAX_BYTES);
+    APP_READER_FULL_TEXT_STALE_MAX_AGE_SECONDS, APP_HTTP_MAX_BYTES, 7);
 $articleUrl = 'https://example.test/common';
 $fullText = str_repeat('The common article contains substantive text that the Reader can extract. ', 15);
 aggregate_reader_check($fullTextCache->writeSuccessfulFetch($articleUrl, ['ok' => true, 'status' => 200,

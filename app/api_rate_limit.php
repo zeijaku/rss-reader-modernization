@@ -93,7 +93,9 @@ function api_rate_limit_is_network_action(string $action): bool
         'widget.openai.article',
         'feed.reader', 'feed.reader.fulltext', 'widget.allrss.fetch', 'widget.infoboard.fetch',
         'mail.widget.fetch', 'mail.widget.folders', 'mail.widget.folder.update', 'mail.widget.message',
-        'weather.forecast', 'calendar.holiday.refresh', 'calendar.ics.refresh', 'calendar.ics.sync_due',
+        'weather.forecast', 'airquality.current', 'earthquake.latest',
+        'widget.weather.create', 'widget.weather.update', 'widget.airquality.create', 'widget.airquality.update',
+        'calendar.holiday.refresh', 'calendar.ics.refresh', 'calendar.ics.sync_due',
     ], true) || str_starts_with($action, 'remote.')
         || str_starts_with($action, 'mail.account.')
         || str_starts_with($action, 'mail.message.')
@@ -119,10 +121,16 @@ function api_rate_limit_consume(int $userId, string $action, ?int $now = null): 
  * after authentication, capability and (for writes) CSRF checks, before I/O.
  * @return array{status:int,code:string,message:string}|null
  */
-function api_rate_limit_direct_error(int $userId, string $action): ?array
+function api_rate_limit_direct_error(int $userId, string $action, bool $networkOnly = false): ?array
 {
     try {
-        $limit = api_rate_limit_consume($userId, $action);
+        // For Reader images the total bucket was charged at the endpoint.
+        // Only actual upstream admission consumes this second bucket.
+        $limit = $networkOnly
+            ? (APP_API_RATE_LIMIT_ENABLED
+                ? api_rate_limit_consume_bucket($userId, 'network', APP_API_RATE_NETWORK_MAX, APP_API_RATE_WINDOW)
+                : ['allowed' => true, 'retry_after' => 0])
+            : api_rate_limit_consume($userId, $action);
     } catch (Throwable $exception) {
         error_log('Direct API rate limit failed: ' . $exception::class);
         return ['status' => 503, 'code' => 'rate_limit_unavailable', 'message' => 'Request limit could not be checked.'];

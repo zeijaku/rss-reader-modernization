@@ -125,7 +125,7 @@ function x_api_bearer_token_raw_value(): string
 function x_api_bearer_token(): ?string
 {
     $token = x_api_bearer_token_raw_value();
-    if ($token === '' || strlen($token) > 4096 || preg_match('/[\x00-\x1F\x7F]/', $token) === 1) {
+    if ($token === '' || strlen($token) > 4096 || preg_match('/[\x00-\x20\x7F]/', $token) === 1) {
         return null;
     }
     return $token;

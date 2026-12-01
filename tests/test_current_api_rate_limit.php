@@ -38,7 +38,7 @@ try {
     assert_rate(api_rate_limit_is_network_action('feed.fetch'), 'feed network action classified');
     assert_rate(api_rate_limit_is_network_action('remote.connection.test'), 'remote network action classified');
     assert_rate(api_rate_limit_is_network_action('mail.message.send'), 'mail network action classified');
-    foreach (['feed.reader', 'feed.reader.fulltext', 'widget.allrss.fetch', 'widget.infoboard.fetch', 'mail.widget.fetch', 'mail.widget.folders', 'mail.widget.folder.update', 'mail.widget.message', 'weather.forecast', 'calendar.holiday.refresh', 'calendar.ics.refresh', 'calendar.ics.sync_due', 'remote.direct.content', 'remote.direct.preview', 'remote.direct.editor.read', 'remote.direct.editor.save', 'remote.direct.upload', 'remote.direct.bulkzip'] as $action) {
+    foreach (['feed.reader', 'feed.reader.fulltext', 'widget.allrss.fetch', 'widget.infoboard.fetch', 'mail.widget.fetch', 'mail.widget.folders', 'mail.widget.folder.update', 'mail.widget.message', 'weather.forecast', 'airquality.current', 'earthquake.latest', 'widget.weather.create', 'widget.weather.update', 'widget.airquality.create', 'widget.airquality.update', 'calendar.holiday.refresh', 'calendar.ics.refresh', 'calendar.ics.sync_due', 'remote.direct.content', 'remote.direct.preview', 'remote.direct.editor.read', 'remote.direct.editor.save', 'remote.direct.upload', 'remote.direct.bulkzip'] as $action) {
         assert_rate(api_rate_limit_is_network_action($action), $action . ' network action classified');
     }
     foreach (['calendar.event.list', 'calendar.ics.list', 'calendar.source.list', 'mail.widget.list', 'file.direct.content', 'file.direct.preview', 'file.direct.upload', 'reader.direct.image'] as $action) {

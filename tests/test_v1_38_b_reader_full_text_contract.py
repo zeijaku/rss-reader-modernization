@@ -44,7 +44,7 @@ checks = [
      and "$articleUrl = is_string($reader['article_url']" in content,
      "Full Text URL is resolved from the owned Feed Reader payload"),
     ("client-supplied article URL" in content
-     and "ReaderFullTextService::fromRuntimeConfiguration()->load($articleUrl)" in content,
+     and "ReaderFullTextService::fromRuntimeConfiguration($userId)->load($articleUrl)" in content,
      "client URL is not trusted for server-side fetch"),
     ("app_safe_http_fetch(" in service and "$sourceUrl," in service,
      "Full Text reuses the shared safe outbound HTTP boundary"),

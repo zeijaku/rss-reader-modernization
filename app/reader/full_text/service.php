@@ -10,14 +10,15 @@ final class ReaderFullTextService
     ) {
     }
 
-    public static function fromRuntimeConfiguration(): self
+    public static function fromRuntimeConfiguration(int $ownerId): self
     {
         return new self(
             new ReaderFullTextCache(
                 (string) APP_READER_FULL_TEXT_CACHE_DIR,
                 (int) APP_READER_FULL_TEXT_CACHE_TTL_SECONDS,
                 (int) APP_READER_FULL_TEXT_STALE_MAX_AGE_SECONDS,
-                (int) APP_HTTP_MAX_BYTES
+                (int) APP_HTTP_MAX_BYTES,
+                $ownerId
             ),
             (bool) APP_READER_FULL_TEXT_CACHE_ENABLED
         );
