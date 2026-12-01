@@ -87,7 +87,7 @@ function mail_reply_read_context(
 
     $username = mail_account_validate_username($account['username'] ?? null);
 
-    foreach ($target['ips'] as $ip) {
+    foreach (array_slice($target['ips'], 0, 3) as $ip) {
         $mailbox = null;
         try {
             $mailbox = new DirectoryTree\ImapEngine\Mailbox([

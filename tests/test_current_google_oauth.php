@@ -108,6 +108,8 @@ $testAccessTokens['7:41'] = [
 $requestCountBeforeCacheRead = count($requests);
 $cachedAuth = mail_account_runtime_imap_auth(7, 41, [
     'mail_account_auth_type' => 'google_oauth',
+    'mail_account_host' => 'imap.gmail.com', 'mail_account_port' => 993, 'mail_account_encryption' => 'ssl',
+    'mail_account_smtp_host' => 'smtp.gmail.com', 'mail_account_smtp_port' => 587, 'mail_account_smtp_encryption' => 'starttls',
     'mail_account_username' => 'owner@example.com',
     'mail_account_secret' => 'refresh-token-for-test',
 ], $transport);
@@ -116,6 +118,8 @@ $check(count($requests) === $requestCountBeforeCacheRead, 'session-cached runtim
 
 $runtimeAuth = mail_account_runtime_imap_auth(7, 42, [
     'mail_account_auth_type' => 'google_oauth',
+    'mail_account_host' => 'imap.gmail.com', 'mail_account_port' => 993, 'mail_account_encryption' => 'ssl',
+    'mail_account_smtp_host' => 'smtp.gmail.com', 'mail_account_smtp_port' => 587, 'mail_account_smtp_encryption' => 'starttls',
     'mail_account_username' => 'owner@example.com',
     'mail_account_secret' => 'another-refresh-token',
 ], $transport);
@@ -130,6 +134,45 @@ mail_smtp_client_apply_oauth_auth($mailer, 'owner@example.com', 'access-token-fo
 $oauthPayload = base64_decode($mailer->getOAuth()->getOauth64(), true);
 $check($mailer->AuthType === 'XOAUTH2' && $mailer->Password === '', 'SMTP selects XOAUTH2 without a password');
 $check($oauthPayload === "user=owner@example.com\x01auth=Bearer access-token-for-test\x01\x01", 'SMTP emits the Gmail SASL XOAUTH2 payload');
+
+$neverTransport = static function (): array { throw new LogicException('Unexpected external request'); };
+foreach ([
+    ['https://other.example.test/token', 'POST', [], null],
+    ['https://oauth2.googleapis.com/token', 'GET', [], null],
+    ['https://openidconnect.googleapis.com/v1/userinfo', 'GET', [], "token\r\ninjected"],
+] as [$endpoint, $method, $form, $bearer]) {
+    $rejected = false;
+    try {
+        mail_google_oauth_http_request($endpoint, $method, $form, $bearer, $neverTransport);
+    } catch (AppMailGoogleOAuthException) {
+        $rejected = true;
+    }
+    $check($rejected, 'D6-C invalid endpoint/method/bearer rejected before transport');
+}
+foreach (['', "token\nother", "token\x01other", 'token space'] as $badToken) {
+    $check(!mail_google_oauth_token_valid($badToken), 'D6-C invalid OAuth credential rejected');
+}
+$rejected = false;
+try {
+    mail_account_runtime_imap_auth(7, 42, [
+        'mail_account_auth_type' => 'google_oauth', 'mail_account_username' => 'owner@example.com',
+        'mail_account_host' => 'imap.gmail.com', 'mail_account_port' => 993, 'mail_account_encryption' => 'ssl',
+        'mail_account_smtp_host' => 'other.example.test', 'mail_account_smtp_port' => 587, 'mail_account_smtp_encryption' => 'starttls',
+        'mail_account_secret' => 'another-refresh-token',
+    ], $neverTransport);
+} catch (AppMailGoogleOAuthException $exception) {
+    $rejected = $exception->reason() === 'endpoint_invalid';
+}
+$check($rejected, 'D6-C cached OAuth credential cannot be redirected to a non-Google SMTP host');
+$rejected = false;
+try {
+    mail_google_oauth_refresh_access_token('refresh-token-for-test', static fn(): array => [
+        'ok' => true, 'status' => 200, 'body' => '{"access_token":"fixture-access-token","scope":"openid email"}'
+    ]);
+} catch (AppMailGoogleOAuthException $exception) {
+    $rejected = $exception->reason() === 'scope_missing';
+}
+$check($rejected, 'D6-C reduced refresh scope cannot be treated as a valid Mail token');
 
 $passed = 0;
 foreach ($results as [$ok, $message]) {

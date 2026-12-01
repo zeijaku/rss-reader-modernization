@@ -197,7 +197,7 @@ function mail_widget_read_latest(array $account, string $password, int $limit, ?
     }
     $username = mail_account_validate_username($account['username'] ?? null);
 
-    foreach ($target['ips'] as $ip) {
+    foreach (array_slice($target['ips'], 0, 3) as $ip) {
         $mailbox = null;
         try {
             $mailbox = new DirectoryTree\ImapEngine\Mailbox([
@@ -333,7 +333,7 @@ function mail_widget_read_folders(array $account, string $password, ?callable $r
     }
     $username = mail_account_validate_username($account['username'] ?? null);
 
-    foreach ($target['ips'] as $ip) {
+    foreach (array_slice($target['ips'], 0, 3) as $ip) {
         $mailbox = null;
         try {
             $mailbox = new DirectoryTree\ImapEngine\Mailbox([
@@ -424,7 +424,7 @@ function mail_widget_read_message_text(array $account, string $password, int $ui
     }
     $username = mail_account_validate_username($account['username'] ?? null);
 
-    foreach ($target['ips'] as $ip) {
+    foreach (array_slice($target['ips'], 0, 3) as $ip) {
         $mailbox = null;
         try {
             $mailbox = new DirectoryTree\ImapEngine\Mailbox([
@@ -483,7 +483,12 @@ function mail_widget_read_message_text(array $account, string $password, int $ui
                 return array_merge($empty, ['code' => 'body_too_large']);
             }
 
+            $stream->limitLiteralBytes(262144);
             $raw = $message->bodyPart($part->partNumber(), true);
+            if (!is_string($raw) || strlen($raw) > 262144) {
+                $mailbox->disconnect();
+                return array_merge($empty, ['code' => 'body_too_large']);
+            }
             $decoded = DirectoryTree\ImapEngine\Support\BodyPartDecoder::text($part, $raw);
             $safe = mail_widget_safe_body_text($decoded, 20000);
             $truncated = is_string($decoded) && app_text_length(trim($decoded)) > app_text_length($safe);
@@ -492,6 +497,9 @@ function mail_widget_read_message_text(array $account, string $password, int $ui
         } catch (Throwable $exception) {
             if ($mailbox instanceof DirectoryTree\ImapEngine\Mailbox) {
                 $mailbox->disconnect();
+            }
+            if ($exception instanceof AppMailImapLimitException) {
+                return array_merge($empty, ['code' => 'body_too_large']);
             }
             if (is_a($exception, DirectoryTree\ImapEngine\Exceptions\ImapCommandException::class)) {
                 return array_merge($empty, ['code' => 'imap_rejected']);

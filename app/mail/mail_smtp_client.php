@@ -239,7 +239,8 @@ function mail_smtp_client_send_plain_text(
     string $body,
     ?callable $resolver = null,
     string $replyMessageId = '',
-    array $attachments = []
+    array $attachments = [],
+    ?callable $mailerFactory = null
 ): array {
     if (!mail_smtp_client_available()) {
         return ['ok' => false, 'code' => 'smtp_dependency_unavailable'];
@@ -274,7 +275,7 @@ function mail_smtp_client_send_plain_text(
         $mailer = null;
         $connected = false;
         try {
-            $mailer = mail_smtp_client_create_mailer($target, $ip);
+            $mailer = ($mailerFactory ?? 'mail_smtp_client_create_mailer')($target, $ip);
             mail_smtp_client_apply_auth($mailer, $account, $username, $password);
 
             if (!$mailer->smtpConnect()) {

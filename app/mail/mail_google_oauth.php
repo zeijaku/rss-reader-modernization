@@ -24,7 +24,8 @@ function mail_google_oauth_configured(): bool
     return is_array($parts)
         && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
         && isset($parts['host'])
-        && !isset($parts['user'], $parts['pass'], $parts['fragment'])
+        && !isset($parts['user']) && !isset($parts['pass']) && !isset($parts['fragment'])
+        && preg_match('/[\x00-\x20\x7F]/', $redirectUri) !== 1 && !str_contains($redirectUri, '\\')
         && strlen($redirectUri) <= 2048;
 }
 
@@ -53,6 +54,13 @@ function mail_google_oauth_mail_scope_granted(mixed $value): bool
     return in_array('https://mail.google.com/', preg_split('/\s+/', trim($value)) ?: [], true);
 }
 
+/** Tokens are opaque, but whitespace/control bytes cannot be used in SASL/HTTP credentials. */
+function mail_google_oauth_token_valid(mixed $value): bool
+{
+    return is_string($value) && $value !== '' && strlen($value) <= 8192
+        && preg_match('/[\x00-\x20\x7F]/', $value) !== 1;
+}
+
 /** @return array{ok:bool,status:int,body:string} */
 function mail_google_oauth_http_request(
     string $url,
@@ -61,6 +69,14 @@ function mail_google_oauth_http_request(
     ?string $bearerToken = null,
     ?callable $transport = null
 ): array {
+    $tokenRequest = $url === 'https://oauth2.googleapis.com/token' && $method === 'POST' && $bearerToken === null;
+    $profileRequest = $url === 'https://openidconnect.googleapis.com/v1/userinfo' && $method === 'GET' && $form === [];
+    if (!$tokenRequest && !$profileRequest) {
+        throw new AppMailGoogleOAuthException('endpoint_invalid');
+    }
+    if ($profileRequest && !mail_google_oauth_token_valid($bearerToken)) {
+        throw new AppMailGoogleOAuthException('access_token_invalid');
+    }
     if ($transport !== null) {
         $result = $transport($url, $method, $form, $bearerToken);
         if (!is_array($result)) {
@@ -76,19 +92,9 @@ function mail_google_oauth_http_request(
     if (!function_exists('curl_init')) {
         throw new AppMailGoogleOAuthException('dependency_unavailable');
     }
-    if (!in_array($url, [
-        'https://oauth2.googleapis.com/token',
-        'https://openidconnect.googleapis.com/v1/userinfo',
-    ], true)) {
-        throw new AppMailGoogleOAuthException('endpoint_invalid');
-    }
-
     $body = '';
     $headers = ['Accept: application/json'];
     if ($bearerToken !== null) {
-        if ($bearerToken === '' || strlen($bearerToken) > 8192 || preg_match('/[\x00-\x20\x7F]/', $bearerToken) === 1) {
-            throw new AppMailGoogleOAuthException('access_token_invalid');
-        }
         $headers[] = 'Authorization: Bearer ' . $bearerToken;
     }
 
@@ -119,9 +125,10 @@ function mail_google_oauth_http_request(
         $options[CURLOPT_POSTFIELDS] = http_build_query($form, '', '&', PHP_QUERY_RFC3986);
         $options[CURLOPT_HTTPHEADER][] = 'Content-Type: application/x-www-form-urlencoded';
     }
-    curl_setopt_array($handle, $options);
-
     try {
+        if (!curl_setopt_array($handle, $options)) {
+            throw new AppMailGoogleOAuthException('request_init_failed');
+        }
         $executed = curl_exec($handle);
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         if ($executed !== true) {
@@ -289,10 +296,10 @@ function mail_google_oauth_complete(
     ), 'authorization_code');
     $accessToken = $tokens['access_token'] ?? null;
     $refreshToken = $tokens['refresh_token'] ?? null;
-    if (!is_string($accessToken) || $accessToken === '' || strlen($accessToken) > 8192) {
+    if (!mail_google_oauth_token_valid($accessToken)) {
         throw new AppMailGoogleOAuthException('access_token_missing');
     }
-    if (!is_string($refreshToken) || $refreshToken === '' || strlen($refreshToken) > 8192) {
+    if (!mail_google_oauth_token_valid($refreshToken)) {
         throw new AppMailGoogleOAuthException('offline_authorization_missing');
     }
     if (!mail_google_oauth_mail_scope_granted($tokens['scope'] ?? null)) {
@@ -322,7 +329,7 @@ function mail_google_oauth_complete(
 /** @return array{access_token:string,expires_at:int} */
 function mail_google_oauth_refresh_access_token_result(string $refreshToken, ?callable $transport = null): array
 {
-    if (!mail_google_oauth_configured() || $refreshToken === '' || strlen($refreshToken) > 8192) {
+    if (!mail_google_oauth_configured() || !mail_google_oauth_token_valid($refreshToken)) {
         throw new AppMailGoogleOAuthException(
             !mail_google_oauth_configured() ? 'not_configured' : 'refresh_credential_missing'
         );
@@ -340,9 +347,11 @@ function mail_google_oauth_refresh_access_token_result(string $refreshToken, ?ca
         $transport
     ), 'refresh_token');
     $accessToken = $tokens['access_token'] ?? null;
-    if (!is_string($accessToken) || $accessToken === '' || strlen($accessToken) > 8192
-        || preg_match('/[\x00-\x20\x7F]/', $accessToken) === 1) {
+    if (!mail_google_oauth_token_valid($accessToken)) {
         throw new AppMailGoogleOAuthException('access_token_missing');
+    }
+    if (array_key_exists('scope', $tokens) && !mail_google_oauth_mail_scope_granted($tokens['scope'])) {
+        throw new AppMailGoogleOAuthException('scope_missing');
     }
     $expiresInValue = $tokens['expires_in'] ?? null;
     $expiresIn = is_int($expiresInValue)
@@ -366,6 +375,18 @@ function mail_account_runtime_imap_auth(int $ownerId, int $accountId, array $acc
     $authType = (string) ($account['mail_account_auth_type'] ?? 'password');
     $username = (string) ($account['mail_account_username'] ?? '');
     $envelope = (string) ($account['mail_account_secret'] ?? '');
+    // Saved OAuth account rows must still identify the fixed Gmail endpoints.
+    // Never return an OAuth bearer for a modified/non-Google destination.
+    if ($authType === 'google_oauth' && (
+        ($account['mail_account_host'] ?? null) !== 'imap.gmail.com'
+        || (int) ($account['mail_account_port'] ?? 0) !== 993
+        || ($account['mail_account_encryption'] ?? null) !== 'ssl'
+        || ($account['mail_account_smtp_host'] ?? null) !== 'smtp.gmail.com'
+        || (int) ($account['mail_account_smtp_port'] ?? 0) !== 587
+        || ($account['mail_account_smtp_encryption'] ?? null) !== 'starttls'
+    )) {
+        throw new AppMailGoogleOAuthException('endpoint_invalid');
+    }
     $secret = mail_crypto_decrypt($ownerId, $accountId, $envelope);
 
     if ($authType === 'password') {

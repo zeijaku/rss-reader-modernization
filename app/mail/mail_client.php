@@ -94,13 +94,103 @@ function mail_client_latest_uid_values(iterable $tokens, int $limit): array
     return array_slice($uids, 0, $limit);
 }
 
+final class AppMailImapLimitException extends RuntimeException {}
+
 if (class_exists(DirectoryTree\ImapEngine\Connection\Streams\ImapStream::class)) {
     final class AppMailPinnedImapStream extends DirectoryTree\ImapEngine\Connection\Streams\ImapStream
     {
+        // Bound reads before ImapEngine allocates a server-declared literal.
+        private int $remainingBytes;
+        private const MAX_LINE_BYTES = 1048576;
+
         public function __construct(
             private string $expectedHost,
-            private string $pinnedIp
+            private string $pinnedIp,
+            private int $connectionByteLimit = 16777216,
+            private int $literalByteLimit = 8388608
         ) {
+            if ($connectionByteLimit < 1 || $connectionByteLimit > 100663296
+                || $literalByteLimit < 1 || $literalByteLimit > min($connectionByteLimit, 83886080)) {
+                throw new InvalidArgumentException('Invalid IMAP read budget.');
+            }
+            $this->remainingBytes = $connectionByteLimit;
+        }
+
+        public function limitLiteralBytes(int $limit): void
+        {
+            if ($limit < 1 || $limit > $this->literalByteLimit) {
+                throw new InvalidArgumentException('Invalid IMAP literal budget.');
+            }
+            $this->literalByteLimit = $limit;
+        }
+
+        private function readLimitExceeded(): never
+        {
+            $this->close();
+            throw new AppMailImapLimitException('IMAP response exceeds the read budget.');
+        }
+
+        public function read(int $length): string|false
+        {
+            if ($length < 0 || $length > $this->literalByteLimit || $length > $this->remainingBytes) {
+                $this->readLimitExceeded();
+            }
+            if (!$this->opened()) {
+                return false;
+            }
+            $data = '';
+            while (strlen($data) < $length) {
+                $chunk = @fread($this->stream, min(65536, $length - strlen($data)));
+                // Unlike the dependency's loop, never spin on an empty timed-out read.
+                if ($chunk === false || $chunk === '') {
+                    $this->close();
+                    throw new DirectoryTree\ImapEngine\Exceptions\ImapStreamException('Incomplete IMAP response.');
+                }
+                $this->remainingBytes -= strlen($chunk);
+                $data .= $chunk;
+            }
+            return $data;
+        }
+
+        public function fgets(): string|false
+        {
+            if (!$this->opened()) {
+                return false;
+            }
+            if ($this->remainingBytes === 0) {
+                $this->readLimitExceeded();
+            }
+            $limit = min(self::MAX_LINE_BYTES, $this->remainingBytes);
+            $line = @fgets($this->stream, $limit + 1);
+            if ($line === false || $line === '') {
+                $this->close();
+                return false;
+            }
+            $this->remainingBytes -= strlen($line);
+            if (!str_ends_with($line, "\n")) {
+                if (strlen($line) >= $limit) {
+                    $this->readLimitExceeded();
+                }
+                $this->close();
+                throw new DirectoryTree\ImapEngine\Exceptions\ImapStreamException('Incomplete IMAP line.');
+            }
+            return $line;
+        }
+
+        // The pinned dependency's STARTTLS caller does not check its return
+        // value. Fail closed here: authentication must never follow a failed
+        // or incomplete TLS upgrade, even on a blocking socket.
+        public function setSocketSetCrypto(bool $enabled, ?int $method): bool|int
+        {
+            try {
+                if ($enabled && parent::setSocketSetCrypto(true, $method) === true) {
+                    return true;
+                }
+            } catch (Throwable) {
+                // Do not propagate socket/certificate error details.
+            }
+            $this->close();
+            throw new DirectoryTree\ImapEngine\Exceptions\ImapConnectionFailedException('IMAP TLS upgrade failed.');
         }
 
         public function open(string $transport, string $host, int $port, int $timeout, array $options = []): bool
@@ -109,6 +199,7 @@ if (class_exists(DirectoryTree\ImapEngine\Connection\Streams\ImapStream::class))
                 throw new DirectoryTree\ImapEngine\Exceptions\ImapConnectionFailedException('IMAP hostname validation failed.');
             }
 
+            $this->remainingBytes = $this->connectionByteLimit;
             $address = mail_client_socket_address($transport, $this->pinnedIp, $port);
             $context = stream_context_create(mail_client_tls_context_options($this->expectedHost, $options));
             $this->stream = @stream_socket_client(
@@ -160,7 +251,7 @@ function mail_client_test_credentials(array $account, string $password, ?callabl
     $username = mail_account_validate_username($account['username'] ?? null);
     $authentication = ($account['authentication'] ?? 'plain') === 'oauth' ? 'oauth' : 'plain';
 
-    foreach ($target['ips'] as $ip) {
+    foreach (array_slice($target['ips'], 0, 3) as $ip) {
         $mailbox = null;
         try {
             $mailbox = new DirectoryTree\ImapEngine\Mailbox([
