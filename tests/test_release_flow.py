@@ -34,6 +34,13 @@ check("tr -d '[:space:]' < \"${RELEASE_REQUEST_FILE}\"" in workflow, 'Browser re
 check('GITHUB_REF_NAME' in workflow and "'main'" in workflow, 'Release workflow requires main as source ref')
 check('main moved after this Release run started' in workflow, 'Release workflow checks main SHA before long verification')
 check('main moved during Release verification' in workflow, 'Release workflow rechecks main SHA before publication')
+check('Require successful main CI for exact release commit' in workflow
+      and '-f event=push -f head_sha=' in workflow
+      and 'all seven core jobs succeeded' in workflow
+      and "release blocked." in workflow,
+      'Release requires the exact main push CI and all seven core jobs, fails closed')
+check(workflow.find('Require successful main CI for exact release commit') < workflow.find('Build and verify release packages'),
+      'Main CI gate precedes final build and publication')
 check('git ls-remote --exit-code --tags origin' in workflow, 'Release workflow checks existing tag before publication')
 check('already exists on a different commit. Refusing to overwrite it.' in workflow, 'Release workflow refuses tag overwrite')
 check('gh release view "${TAG}"' in workflow, 'Release workflow checks existing GitHub Release')

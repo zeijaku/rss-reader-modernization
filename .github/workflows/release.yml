@@ -29,6 +29,7 @@ jobs:
       contents: read
       id-token: write
       attestations: write
+      actions: read
     outputs:
       release_version: ${{ steps.release_context.outputs.release_version }}
       tag: ${{ steps.release_context.outputs.tag }}
@@ -124,6 +125,35 @@ jobs:
             fi
             echo "${TAG} already points to this release commit."
           fi
+
+      - name: Require successful main CI for exact release commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Release-request pushes trigger CI and Release independently.
+          # Only the newest CI push run for this exact main SHA is accepted.
+          for attempt in $(seq 1 120); do
+            runs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" -f branch=main -f event=push -f head_sha="${GITHUB_SHA}" -f per_page=10)"
+            run="$(jq -c --arg sha "${GITHUB_SHA}" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")] | sort_by(.id) | last // empty' <<< "$runs")"
+            if [ -n "$run" ]; then
+              status="$(jq -r '.status' <<< "$run")"
+              if [ "$status" = completed ]; then
+                id="$(jq -r '.id' <<< "$run")"
+                test "$(jq -r '.conclusion' <<< "$run")" = success
+                jobs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs/$id/jobs" -f filter=latest -f per_page=100)"
+                jq -e --argjson expected '["Packaged Runtime PHP 8.3 compatibility","PHP 8.1 regression","PHP 8.3 regression","PHP 8.4 regression","Calendar transfer desktop/mobile browser","Calendar transfer MariaDB migration","P2-B Apache isolation probe"]' '
+                  .jobs as $jobs | all($expected[]; . as $name | any($jobs[]; .name == $name and .status == "completed" and .conclusion == "success"))
+                ' <<< "$jobs" >/dev/null
+                echo "PASS: exact main CI $id and all seven core jobs succeeded"
+                exit 0
+              fi
+            fi
+            sleep 15
+          done
+          echo 'Required exact main CI did not complete successfully; release blocked.' >&2
+          exit 1
 
       - name: Set up PHP 8.3 regression runtime
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2.37.2
@@ -244,6 +274,7 @@ jobs:
           composer check-platform-reqs --working-dir="$RSS_RUNTIME_TEST_ROOT" --no-dev
           php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$RSS_RUNTIME_TEST_ROOT"
           python3 tests/test_current_memo_http.py
+          php tests/test_current_mail_imap_stream.php
 
       - name: Restore PHP 8.4 and verify actual ZIP HTTP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2.37.2
@@ -260,6 +291,7 @@ jobs:
           export RSS_RUNTIME_TEST_ROOT="${RUNNER_TEMP}/runtime-check/${RUNTIME_STEM}"
           composer check-platform-reqs --working-dir="$RSS_RUNTIME_TEST_ROOT" --no-dev
           python3 tests/test_current_memo_http.py
+          php tests/test_current_mail_imap_stream.php
 
       - name: Complete Source package clean-room checks
         shell: bash
