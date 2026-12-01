@@ -52,3 +52,6 @@ run_client() {
 php "$ROOT/tests/test_current_credential_rotation_db.php" "$SOCKET" "$TEST_ROOT"
 php "$ROOT/tests/test_current_file_quota.php" "$SOCKET" "$TEST_ROOT"
 echo 'PASS: Migration 039 repeatability, MariaDB credential rotation and encrypted restore'
+if [ -n "${RSS_D7_BASELINE_ROOT:-}" ]; then
+    python3 "$ROOT/tests/test_current_d7_schema_upgrade.py" "$SOCKET" "$TEST_ROOT" "$RSS_D7_BASELINE_ROOT"
+fi

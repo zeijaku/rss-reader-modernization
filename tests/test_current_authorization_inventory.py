@@ -50,3 +50,17 @@ for row in rows:
     capability=next((value for prefix,value in (("mail.","mail"),("remote.","remote"),("widget.openai.","openai")) if action.startswith(prefix)), "core")
     assert row["capability"] == capability, (action,row["capability"],capability)
 print(f"PASS: D3 action inventory matches all {len(actual)} explicit source routes; capability classification matches")
+
+
+# D7: reconcile the independent trace and table classification. This is a
+# lexical coverage check, not evidence that every downstream branch was run.
+with (ROOT / "docs/v1.56.0-d3-ownership-trace.tsv").open() as handle:
+    trace = list(csv.DictReader(handle, delimiter="\t"))
+trace_keys = {(row["endpoint"], row["action"]) for row in trace}
+assert len(trace) == len(trace_keys) and trace_keys == actual, "ownership trace drift"
+assert all(row["ownership_boundary"] and row["verification_scope"] for row in trace)
+print(f"PASS: D7 ownership trace reconciled for {len(trace_keys)} action keys")
+schema_tables = set(re.findall(r"^SET @t_[a-z_]+ = CONCAT\('\x60', @table_prefix, '([a-z_]+)\x60'\);$", read("database/schema.sql"), re.M))
+classified = set(re.findall(r"^\| ([a-z_]+) \| [HPO/]+ \|", read("docs/v1.56.0-d4-a-audit.md"), re.M))
+assert len(schema_tables) == 30 and schema_tables == classified, ("D7 table classification drift", schema_tables - classified, classified - schema_tables)
+print("PASS: D7 all 30 schema tables have data classification")
