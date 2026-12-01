@@ -153,6 +153,9 @@ jobs:
           node tests/test_current_secondary_dashboard_browser.js
           node tests/test_current_account_tabs_browser.js
           node tests/test_current_notification_links_browser.js
+          node tests/test_current_openai_chat_browser.js
+          node tests/test_current_article_openai_browser.js
+          node tests/test_current_openai_drawer_browser.js
 
 
   calendar_transfer_mariadb:
@@ -1581,7 +1584,7 @@ jobs:
         run: |
           set -euo pipefail
           baseline=ba43fa1cc530afbbd1998451ef474ad603d92dc6
-          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+          if [ "$(git rev-parse "$PR_HEAD^")" = "8ace4e8f677f518a073dfd8e14d95b30b885f0fc" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
             echo 'build=yes' >> "$GITHUB_OUTPUT"
           else
             echo 'build=no' >> "$GITHUB_OUTPUT"
