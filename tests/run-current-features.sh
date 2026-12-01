@@ -40,6 +40,7 @@ echo '== Current feature contracts: Security hardening =='
 python3 "$SCRIPT_DIR/test_v119c_registration_throttle.py"
 python3 "$SCRIPT_DIR/test_v119c_api_request_limit.py"
 php "$SCRIPT_DIR/test_current_api_rate_limit.php"
+php "$SCRIPT_DIR/test_current_d7_recovery.php"
 php "$SCRIPT_DIR/test_current_communication_log.php"
 php "$SCRIPT_DIR/test_current_log_inventory.php"
 php "$SCRIPT_DIR/test_current_execution_inventory.php"

@@ -54,6 +54,22 @@ try {
             echo "PASS: invalid user rejected\n";
         }
     }
+    // Reconcile the documented main dispatcher rates against the production classifier.
+    $inventory = fopen(dirname(__DIR__) . '/docs/v1.56.0-d3-action-inventory.tsv', 'r');
+    if (!is_resource($inventory)) { throw new RuntimeException('Inventory unavailable'); }
+    $fields = fgetcsv($inventory, 0, "\t", '"', '');
+    $checked = 0;
+    while (($row = fgetcsv($inventory, 0, "\t", '"', '')) !== false) {
+        $item = array_combine($fields, $row);
+        if ($item['endpoint'] !== 'public/api_v1.php') { continue; }
+        $expected = api_rate_limit_is_network_action($item['action']) ? 'total+network' : 'total';
+        if ($expected !== $item['rate_class']) {
+            throw new RuntimeException('D7 rate inventory drift: ' . $item['action']);
+        }
+        $checked++;
+    }
+    fclose($inventory);
+    assert_rate($checked > 0, 'D7 main API rate classifications match current code (' . $checked . ' actions)');
     echo "All current API rate-limit unit checks passed.\n";
 } finally {
     foreach (['all', 'network'] as $bucket) {

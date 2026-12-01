@@ -111,6 +111,19 @@ jobs:
 
       - name: Run the local CI-equivalent gate
         run: bash tests/run-ci.sh
+      - name: Checkout pinned D0 source for isolated comparison
+        if: matrix.php == '8.3' || matrix.php == '8.4'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          path: .d7-baseline
+          persist-credentials: false
+      - name: D7 paired performance and resource measurement
+        if: matrix.php == '8.3' || matrix.php == '8.4'
+        run: python3 tests/test_current_d7_performance.py --baseline .d7-baseline --repetitions 30
+      - name: Remove isolated D0 source
+        if: always() && (matrix.php == '8.3' || matrix.php == '8.4')
+        run: rm -rf -- .d7-baseline
 
 
 

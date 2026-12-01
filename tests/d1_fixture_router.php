@@ -7,6 +7,9 @@ if (PHP_SAPI !== 'cli-server' || !is_string($root) || $root === '') {
     http_response_code(404);
     exit;
 }
+$measure = getenv('RSS_D7_MEASURE') === '1';
+$legacy = getenv('RSS_D7_LEGACY') === '1';
+$usageStart = $measure ? getrusage() : [];
 require_once $root . '/app/bootstrap.php';
 require_once $root . '/app/feed/feed_fetch_service.php';
 require_once $root . '/app/feed/feed_error.php';
@@ -52,8 +55,13 @@ if (!in_array($mode, ['healthy','upstream','parse'], true)) {
 }
 $prime = ($_GET['prime'] ?? '') === '1';
 if (!$prime) {
-    AppCommunicationLog::start();
-    AppCommunicationLog::action('feed.fetch');
+    if ($legacy) {
+        if (class_exists('AppCommunicationLog', false)) { throw new RuntimeException('Legacy fixture expects pre-D1 source'); }
+        header('X-Request-ID: ' . bin2hex(random_bytes(12)));
+    } else {
+        AppCommunicationLog::start();
+        AppCommunicationLog::action('feed.fetch');
+    }
 }
 $source = FeedSource::fromValidatedValues($card, $owner,
     'https://feed.example.test/' . $_GET['key'] . '/' . $owner . '/' . $card . '.xml');
@@ -72,7 +80,18 @@ if (!$ok) {
 }
 http_response_code($status);
 header('Content-Type: application/json');
-if (!$prime) {
+if (!$prime && !$legacy) {
     AppCommunicationLog::response($status, $body);
+}
+if ($measure) {
+    $usageEnd = getrusage();
+    $micros = static fn(array $usage, string $kind): int =>
+        (int) ($usage['ru_' . $kind . '.tv_sec'] ?? 0) * 1000000 + (int) ($usage['ru_' . $kind . '.tv_usec'] ?? 0);
+    $body['fixture_metrics'] = [
+        'cpu_us' => max(0, $micros($usageEnd,'utime') - $micros($usageStart,'utime'))
+            + max(0, $micros($usageEnd,'stime') - $micros($usageStart,'stime')),
+        'php_peak_bytes' => memory_get_peak_usage(true),
+        'worker' => getmypid(),
+    ];
 }
 echo json_encode($body, JSON_THROW_ON_ERROR);

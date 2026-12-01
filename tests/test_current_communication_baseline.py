@@ -38,16 +38,18 @@ def request(port, fields=None):
         conn.close()
 
 
-def run_mode(root, enabled, repetitions, max_per_user=0, card_counts=(1, 5, 10, 20)):
+def run_mode(root, enabled, repetitions, max_per_user=0, card_counts=(1, 5, 10, 20),
+             source_root=ROOT, legacy=False, measure=False):
     (root / "var/log").mkdir(parents=True)
     (root / "var/cache/feed").mkdir(parents=True)
-    shutil.copytree(ROOT / "app", root / "app")
-    shutil.copytree(ROOT / "config", root / "config", ignore=shutil.ignore_patterns("local.php", ".env"))
+    shutil.copytree(source_root / "app", root / "app")
+    shutil.copytree(source_root / "config", root / "config", ignore=shutil.ignore_patterns("local.php", ".env"))
     env = {k:v for k,v in os.environ.items()
            if not k.startswith(("APP_", "DB_", "AUTH_", "RSS_", "PHP_CLI_SERVER_WORKERS"))}
     env.update({"APP_ENV":"testing", "APP_DEBUG":"false", "APP_COMM_LOG_ENABLED":"true" if enabled else "false",
                 "APP_HASH_KEY":"0123456789abcdef" * 4, "RSS_D1_FIXTURE_ROOT":str(root),
-                "PHP_CLI_SERVER_WORKERS":"4"})
+                "PHP_CLI_SERVER_WORKERS":"4", "RSS_D7_LEGACY":"1" if legacy else "0",
+                "RSS_D7_MEASURE":"1" if measure else "0"})
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -71,7 +73,8 @@ def run_mode(root, enabled, repetitions, max_per_user=0, card_counts=(1, 5, 10, 
                     for cache in ("cold", "warm"):
                         key = f"u{users}-c{cards}-{cache}"
                         g = groups[key] = {"requests":0,"success":0,"http_ms":[],"dashboard_ms":[],
-                                           "cache":Counter(),"log_samples":0,"api_ms":[],"peak_in_flight":0}
+                                           "cache":Counter(),"log_samples":0,"api_ms":[],"peak_in_flight":0,
+                                           "cpu_us":[],"php_peak_bytes":[],"workers":set()}
                         pairs = [(owner, card) for owner in range(1,users+1) for card in range(1,cards+1)]
                         def fields(owner, card, run):
                             return {"key":key if cache == "warm" else f"{key}-{run}",
@@ -109,6 +112,12 @@ def run_mode(root, enabled, repetitions, max_per_user=0, card_counts=(1, 5, 10, 
                                 assert body["cache"] == expected, ("cache",expected,body)
                                 g["cache"][body["cache"]] += 1
                                 g["success"] += 1
+                                if measure:
+                                    m = body["fixture_metrics"]
+                                    assert m["cpu_us"] >= 0 and m["php_peak_bytes"] > 0 and m["worker"] > 0
+                                    g["cpu_us"].append(m["cpu_us"])
+                                    g["php_peak_bytes"].append(m["php_peak_bytes"])
+                                    g["workers"].add(m["worker"])
                                 assert ref and re.fullmatch("[a-f0-9]{24}",ref) and ref not in ref_group
                                 ref_group[ref] = key
                                 remaining[owner] -= 1
@@ -159,6 +168,10 @@ def run_mode(root, enabled, repetitions, max_per_user=0, card_counts=(1, 5, 10, 
                         "dashboard_p50_ms":pct(g["dashboard_ms"],.5),"dashboard_p95_ms":pct(g["dashboard_ms"],.95),
                         "log_samples":g["log_samples"],"log_dropped":g["requests"]-g["log_samples"] if enabled else None,
                         "api_p95_ms":pct(g["api_ms"],.95),"cache":dict(g["cache"]),"peak_in_flight":g["peak_in_flight"]}
+            if measure:
+                out[key].update(cpu_p50_us=pct(g["cpu_us"],.5),cpu_p95_us=pct(g["cpu_us"],.95),
+                    php_peak_p95_bytes=pct(g["php_peak_bytes"],.95),php_peak_max_bytes=max(g["php_peak_bytes"]),
+                    observed_workers=len(g["workers"]))
         return out
     finally:
         os.killpg(proc.pid, signal.SIGTERM)
