@@ -101,6 +101,11 @@ function app_is_public_ip(string $ip): bool
         return false;
     }
 
+    // IPv6 global unicast is currently allocated from 2000::/3. Reject
+    // other address forms (including deprecated compatible/site-local forms).
+    if (str_contains($ip, ':') && !app_ip_in_cidr($ip, '2000::/3')) {
+        return false;
+    }
     $blockedCidrs = str_contains($ip, ':')
         ? [
             '::/128',           // unspecified
@@ -111,6 +116,7 @@ function app_is_public_ip(string $ip): bool
             '100::/64',         // discard-only
             '2001::/23',        // IETF protocol assignments / special use
             '2001:db8::/32',    // documentation
+            '3fff::/20',        // documentation (RFC 9637)
             '2002::/16',        // deprecated 6to4
             'fc00::/7',         // unique local
             'fe80::/10',        // link local
@@ -182,6 +188,14 @@ function app_resolve_host_ips(string $host): array
  * @param callable(string):list<string>|null $resolver
  * @return array{ok:bool,url:string,scheme:string,host:string,port:int,ips:list<string>,error_code:string,error_message:string}
  */
+function app_fetch_host_is_ambiguous(string $host): bool
+{
+    // cURL accepts non-canonical IPv4 literals (decimal/octal/hex), which
+    // can be interpreted as IPs without consulting CURLOPT_RESOLVE.
+    return filter_var($host, FILTER_VALIDATE_IP) === false
+        && preg_match('/\A(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+))*\z/iD', $host) === 1;
+}
+
 function app_validate_fetch_target(string $url, ?callable $resolver = null): array
 {
     $normalized = app_validate_feed_url($url);
@@ -203,6 +217,13 @@ function app_validate_fetch_target(string $url, ?callable $resolver = null): arr
     $host = strtolower((string) ($parts['host'] ?? ''));
     if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
         $host = substr($host, 1, -1);
+    }
+    if (app_fetch_host_is_ambiguous($host)) {
+        return [
+            'ok' => false, 'url' => $normalized, 'scheme' => $scheme,
+            'host' => $host, 'port' => 0, 'ips' => [],
+            'error_code' => 'invalid_url', 'error_message' => 'Feed host is invalid.',
+        ];
     }
     $defaultPort = $scheme === 'https' ? 443 : 80;
     $port = isset($parts['port']) ? (int) $parts['port'] : $defaultPort;
@@ -363,6 +384,49 @@ function app_resolve_redirect_url(string $baseUrl, string $location): ?string
     return app_validate_feed_url($resolved);
 }
 
+/** Last boundary before credentials or network I/O; no second DNS lookup. */
+function app_curl_request_target_valid(array $request): bool
+{
+    $url = $request['url'] ?? null;
+    $host = $request['host'] ?? null;
+    $port = $request['port'] ?? null;
+    $ip = $request['ip'] ?? null;
+    if (!is_string($url) || app_validate_feed_url($url) !== $url
+        || !is_string($host) || !is_int($port) || !is_string($ip)
+        || !app_is_public_ip($ip) || app_fetch_host_is_ambiguous($host)) {
+        return false;
+    }
+    $parts = parse_url($url);
+    $scheme = $parts['scheme'] ?? '';
+    $defaultPort = $scheme === 'https' ? 443 : 80;
+    if (!in_array($scheme, ['http', 'https'], true)
+        || trim((string) ($parts['host'] ?? ''), '[]') !== $host
+        || ($parts['port'] ?? $defaultPort) !== $port || $port !== $defaultPort) {
+        return false;
+    }
+    if (filter_var($host, FILTER_VALIDATE_IP) !== false && inet_pton($host) !== inet_pton($ip)) {
+        return false;
+    }
+    if (array_key_exists('authorization_bearer', $request)) {
+        $token = $request['authorization_bearer'];
+        // X is currently the only credential-bearing caller of this transport.
+        if ($scheme !== 'https' || $host !== 'api.x.com'
+            || !is_string($token) || $token === '' || strlen($token) > 4096
+            || preg_match('/[\x00-\x20\x7f]/', $token) === 1) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Return only stable diagnostics, never libcurl text containing URL/secret. */
+function app_curl_failure(string $code, string $message): array
+{
+    return ['ok' => false, 'status' => 0, 'body' => '', 'location' => null,
+        'etag' => null, 'last_modified' => null, 'retry_after' => null,
+        'error_code' => $code, 'error_message' => $message];
+}
+
 /**
  * 1回分のcURL取得。DNS pinning、TLS確認、本文上限は従来どおり維持する。
  *
@@ -371,6 +435,9 @@ function app_resolve_redirect_url(string $baseUrl, string $location): ?string
  */
 function app_curl_single_hop(array $request): array
 {
+    if (!app_curl_request_target_valid($request)) {
+        return app_curl_failure('invalid_url', 'HTTP target does not match the validated endpoint.');
+    }
     if (!function_exists('curl_init')) {
         return [
             'ok' => false,
@@ -387,6 +454,7 @@ function app_curl_single_hop(array $request): array
 
     $body = '';
     $tooLarge = false;
+    $headerBytes = 0;
     $location = null;
     $etag = null;
     $lastModified = null;
@@ -434,6 +502,9 @@ function app_curl_single_hop(array $request): array
     $options = [
         CURLOPT_URL => $request['url'],
         CURLOPT_FOLLOWLOCATION => false,
+        // Do not let environment proxies bypass direct DNS pinning.
+        CURLOPT_PROXY => '',
+        CURLOPT_NOPROXY => '*',
         CURLOPT_RETURNTRANSFER => false,
         CURLOPT_CONNECTTIMEOUT_MS => $request['connect_timeout_ms'],
         CURLOPT_TIMEOUT_MS => $request['total_timeout_ms'],
@@ -441,8 +512,13 @@ function app_curl_single_hop(array $request): array
         CURLOPT_SSL_VERIFYHOST => 2,
         CURLOPT_USERAGENT => $request['user_agent'],
         CURLOPT_HTTPHEADER => $httpHeaders,
-        CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$location, &$etag, &$lastModified, &$retryAfter): int {
+        CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$location, &$etag, &$lastModified, &$retryAfter, &$headerBytes, &$tooLarge): int {
             $length = strlen($line);
+            $headerBytes += $length;
+            if ($headerBytes > 65536) {
+                $tooLarge = true;
+                return 0;
+            }
             $trimmed = trim($line);
             if ($trimmed === '') {
                 return $length;
@@ -487,20 +563,26 @@ function app_curl_single_hop(array $request): array
         $options[CURLOPT_RESOLVE] = [$request['host'] . ':' . $request['port'] . ':' . $resolveIp];
     }
 
-    curl_setopt_array($ch, $options);
     if (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
-        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+        $options[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+    } else {
+        curl_close($ch);
+        return app_curl_failure('client_configuration_failed', 'HTTP protocol restriction unavailable.');
     }
-
-    $executed = curl_exec($ch);
+    try {
+        if (!curl_setopt_array($ch, $options)) {
+            return app_curl_failure('client_configuration_failed', 'HTTP safety settings could not be applied.');
+        }
+        $executed = curl_exec($ch);
     $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     $contentTypeInfo = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
     $contentType = is_string($contentTypeInfo) && trim($contentTypeInfo) !== ''
         ? trim($contentTypeInfo)
         : null;
     $errorNo = curl_errno($ch);
-    $errorMessage = curl_error($ch);
-    curl_close($ch);
+    } finally {
+        curl_close($ch);
+    }
 
     if ($tooLarge) {
         return [
@@ -537,7 +619,7 @@ function app_curl_single_hop(array $request): array
             'last_modified' => $lastModified,
             'retry_after' => $retryAfter,
             'error_code' => $errorCode,
-            'error_message' => $errorMessage !== '' ? $errorMessage : 'Feed request failed.',
+            'error_message' => 'Feed request failed (' . $errorCode . ').',
         ];
     }
 
@@ -629,6 +711,8 @@ function app_safe_http_fetch(
             $candidateIps = array_slice($candidateIps, 0, 1);
         }
 
+        // At most one alternative IP per hop, only on a transient transport failure.
+        $candidateIps = array_slice($candidateIps, 0, 2);
         $response = null;
         foreach ($candidateIps as $ip) {
             $request = [
@@ -653,7 +737,7 @@ function app_safe_http_fetch(
             $errorCode = is_string($response['error_code'] ?? null)
                 ? (string) $response['error_code']
                 : 'transport_error';
-            if (!$retryPublicIps || !in_array($errorCode, ['transport_error', 'timeout', 'tls_error'], true)) {
+            if (!$retryPublicIps || !in_array($errorCode, ['transport_error', 'timeout'], true)) {
                 break;
             }
         }
@@ -704,6 +788,9 @@ function app_safe_http_fetch(
         }
 
         $body = isset($response['body']) && is_string($response['body']) ? $response['body'] : '';
+        if (strlen($body) > $maxBytes) {
+            return app_fetch_result(false, $requestUrl, $status, '', 'response_too_large', 'Feed response exceeded the configured size limit.');
+        }
         $contentType = isset($response['content_type']) && is_string($response['content_type'])
             ? trim($response['content_type'])
             : null;

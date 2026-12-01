@@ -72,6 +72,7 @@ function feed_failure_kind(string $errorType, array $fetch = []): string
         'invalid_redirect',
         'tls_error',
         'response_too_large',
+        'client_configuration_failed',
     ], true)) {
         return 'security';
     }

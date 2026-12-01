@@ -91,6 +91,39 @@ $resolver = static function (string $host): array {
 $result = app_safe_http_fetch('https://feed.example/start', $resolver, $privateRedirect);
 sb14_ssrf_check(($result['ok'] ?? true) === false && ($result['error_code'] ?? '') === 'non_public_address', 'redirect to cloud metadata/link-local address is rejected before second fetch');
 
+// Ambiguous numeric hosts must fail before DNS and transport.
+foreach (['127.1', '2130706433', '0177.0.0.1', '0x7f000001', '0x7f.0.0.1'] as $host) {
+    $never = static function (): array { throw new LogicException('Unexpected resolution or transport'); };
+    $result = app_safe_http_fetch('http://' . $host . '/', $never, $never);
+    sb14_ssrf_check(!$result['ok'] && $result['error_code'] === 'invalid_url', 'D6-D rejects ambiguous IP notation before DNS');
+}
+foreach (['::127.0.0.1', 'fec0::1', '3fff::1', '5f00::1'] as $ip) {
+    sb14_ssrf_check(!app_is_public_ip($ip), 'D6-D IPv6 non-global/documentation address rejected');
+}
+$req = ['url'=>'https://feed.example/a', 'host'=>'feed.example', 'port'=>443, 'ip'=>'93.184.216.34'];
+sb14_ssrf_check(app_curl_request_target_valid($req), 'D6-D HTTP transport accepts a matching public target');
+foreach ([
+    ['url'=>'https://other.example/a'], ['port'=>80], ['ip'=>'127.0.0.1'],
+    ['url'=>'https://user:pass@feed.example/a'], ['url'=>'https://feed.example:444/a','port'=>444],
+    ['authorization_bearer'=>'fixture-token'],
+] as $delta) {
+    sb14_ssrf_check(!app_curl_request_target_valid(array_replace($req, $delta)), 'D6-D final transport rejects mismatched target or unexpected bearer');
+}
+$xreq = ['url'=>'https://api.x.com/2/users/by/username/fixture','host'=>'api.x.com','port'=>443,'ip'=>'93.184.216.34','authorization_bearer'=>'fixture-token'];
+sb14_ssrf_check(app_curl_request_target_valid($xreq), 'D6-D bearer allowed only for exact HTTPS X endpoint');
+sb14_ssrf_check(!app_curl_request_target_valid(array_replace($xreq,['authorization_bearer'=>"token\r\nsecret"])), 'D6-D malformed bearer refused');
+$calls = 0;
+$multi = static fn(): array => ['93.184.216.34','93.184.216.35','93.184.216.36','93.184.216.37'];
+foreach (['tls_error'=>1,'client_configuration_failed'=>1,'timeout'=>2] as $error => $expected) {
+    $calls = 0;
+    $mock = static function () use (&$calls, $error): array { $calls++; return ['ok'=>false,'error_code'=>$error]; };
+    $result = app_safe_http_fetch('https://feed.example/a', $multi, $mock, [], ['retry_public_ips'=>true]);
+    sb14_ssrf_check(!$result['ok'] && $calls === $expected, 'D6-D bounded failover and no retry of security failures: ' . $error);
+}
+$big = app_safe_http_fetch('https://feed.example/a', $publicResolver,
+    static fn(): array => ['ok'=>true,'status'=>200,'body'=>str_repeat('a',65537)], [], ['max_bytes'=>65536]);
+sb14_ssrf_check(!$big['ok'] && $big['error_code'] === 'response_too_large', 'D6-D transport-independent response body limit');
+
 if ($failures !== []) {
     fwrite(STDERR, sprintf("%d/%d SB-14 SSRF matrix checks failed.\n", count($failures), $tests));
     exit(1);
