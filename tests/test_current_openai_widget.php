@@ -368,3 +368,26 @@ if (function_exists('proc_open')) {
 } else {
     echo "SKIP: proc_open unavailable for multiprocess fixture\n";
 }
+
+
+// D6-A additional checks: actual exhaustion with nonzero cap and cross-endpoint replay.
+$priced = openai_widget_request_payload([['role' => 'user', 'content' => str_repeat('a', 60000)]], 'gpt-6-luna');
+$isolated = gmmktime(12, 0, 0, 2, 1, 2030);
+putenv('APP_OPENAI_MONTHLY_LIMIT_USD=0.01');
+$costFixture = static fn(): array => ['status' => 200, 'body' => '{"usage":{"input_tokens":60000,"output_tokens":1000}}'];
+$firstResult = openai_monthly_execute(7, $fixtureKey, $priced, $costFixture, $newRequestId($isolated), $isolated);
+openai_test_check(!isset($firstResult['error']) && openai_monthly_summary(7, $isolated)['remaining_usd'] === 0.0035,
+    'Nonzero cap deducts measured cost');
+$larger = openai_widget_request_payload([['role' => 'user', 'content' => str_repeat('a', 30000)]], 'gpt-6-luna');
+openai_test_check(openai_monthly_execute(7, $fixtureKey, $larger, $deniedTransport, $newRequestId($isolated), $isolated)['error'] === 'limit',
+    'Nonzero cap rejects when the next reservation exceeds the remaining amount');
+putenv('APP_OPENAI_MONTHLY_LIMIT_USD');
+$exceptionId = $newRequestId($isolated);
+try {
+    openai_monthly_execute(7, $fixtureKey, $priced, static function (): array { throw new RuntimeException('fixture'); }, $exceptionId, $isolated);
+    throw new LogicException('expected fixture exception');
+} catch (RuntimeException $expected) {
+    openai_test_check($expected->getMessage() === 'fixture', 'Mock transport interrupted after reservation');
+}
+openai_test_check(openai_monthly_execute(7, $fixtureKey, $priced, $deniedTransport, $exceptionId, $isolated)['error'] === 'duplicate',
+    'Interrupted provider call still consumes request ID');

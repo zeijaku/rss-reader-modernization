@@ -476,7 +476,7 @@ function openai_monthly_execute(int $ownerId, string $key, array $payload, calla
             }
         }
         $usage = $rejected ? openai_usage_state($ownerId) : openai_usage_record($ownerId, $cost);
-        return ['response' => $response, 'usage' => $usage];
+        return ['response' => $response, 'usage' => $usage, 'charge_uncertain' => !$rejected];
     } finally {
         fclose($handle);
     }

@@ -47,10 +47,12 @@ async function verify(browser, width) {
     const pending = new Promise(resolve => { finishSend = resolve; });
     const errors = [];
     const sent = [];
+    const requestIds = new Set();
     const savedHeights = [];
     let selectedModel = '';
     const thread = {id: 'fixture-thread', title: '会話', messages: []};
-    let usage = {baseline_usd: null, spent_usd: 0, remaining_usd: null, unpriced: 0};
+    const monthly = {month: '2026-12', spent_usd: 0.12, held_usd: 0.2, remaining_usd: 4.68, unbounded: false};
+    let usage = {baseline_usd: null, spent_usd: 0, remaining_usd: null, unpriced: 0, monthly};
     try {
         const page = await context.newPage();
         page.on('pageerror', error => errors.push(error.message));
@@ -108,10 +110,14 @@ async function verify(browser, width) {
                 }
                 if (input.get('action') === 'widget.openai.budget') {
                     assert.equal(input.get('baseline'), '4.32');
-                    usage = {baseline_usd: 4.32, spent_usd: 0, remaining_usd: 4.32, unpriced: 0};
+                    usage = {baseline_usd: 4.32, spent_usd: 0, remaining_usd: 4.32, unpriced: 0, monthly};
                     return route.fulfill({json: {ok: true, data: {usage}}});
                 }
                 if (input.get('action') === 'widget.openai.send') {
+                    const id = input.get('request_id');
+                    assert.match(id, /^\d{10}-[a-f0-9]{32}$/);
+                    assert(!requestIds.has(id));
+                    requestIds.add(id);
                     sent.push(input.get('prompt'));
                     if (sent.length === 2) return route.fulfill({status: 429, json: {ok: false, error: {message: '送信制限'}}});
                     if (sent.length === 4) return route.fulfill({status: 429, json: {ok: false, error: {
@@ -180,6 +186,9 @@ async function verify(browser, width) {
         await usagePanel.waitFor();
         assert.equal(await usageToggle.getAttribute('aria-expanded'), 'true');
         assert.equal(await usagePanel.locator('[data-openai-usage-remaining]').textContent(), '$4.32');
+        assert.equal(await usagePanel.locator('[data-openai-monthly-spent]').textContent(), '$0.12');
+        assert.equal(await usagePanel.locator('[data-openai-monthly-held]').textContent(), '$0.20');
+        assert.equal(await usagePanel.locator('[data-openai-monthly-remaining]').textContent(), '$4.68');
         const usageBox = await usagePanel.boundingBox();
         assert(usageBox.x >= 0 && usageBox.x + usageBox.width <= width);
         await prompt.click();

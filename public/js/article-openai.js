@@ -33,6 +33,7 @@
         try { sessionStorage.removeItem(attempt.storageKey); } catch (_) {}
     }
     function paidKnownRejection(status, error) {
+        if (error?.charge_uncertain === true) return false;
         return status === 400 || status === 401 || status === 403 || status === 404
             || status === 413 || status === 422 || status === 429
             || (status === 409 && error?.code === 'openai_chat_conflict')
