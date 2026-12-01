@@ -23,6 +23,13 @@
     /* Follow the inner edge of the 4px outer corner and its 1px border. */
     border-start-start-radius: 3px !important;
     border-start-end-radius: 3px !important;
+    /* The usage popover must extend below the shared 40px compact header. */
+    overflow: visible;
+}
+/* Container-query / grid stacking contexts must not put an open popover
+ * underneath a later card or its drag handle. Do not elevate closed cards. */
+#main-content .dashboard-widget.openai-widget:not(.widget-dragging):has([data-openai-usage-toggle][aria-expanded="true"]) {
+    z-index: 3;
 }
 .openai-widget-header h2 { margin: 0; font-size: 1rem; }
 .openai-widget-model {
