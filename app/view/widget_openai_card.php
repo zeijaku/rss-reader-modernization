@@ -22,6 +22,12 @@
                         <div><dt>推定残額</dt><dd data-openai-usage-remaining>—</dd></div>
                     </dl>
                     <small data-openai-usage-note></small>
+                    <dl class="mt-2 mb-1" data-openai-monthly hidden>
+                        <div><dt>月間利用額（UTC）</dt><dd data-openai-monthly-spent>—</dd></div>
+                        <div><dt>予約・未確定額</dt><dd data-openai-monthly-held>—</dd></div>
+                        <div><dt>月間利用枠残額</dt><dd data-openai-monthly-remaining>—</dd></div>
+                    </dl>
+                    <small data-openai-monthly-note></small>
                     <a class="d-block mt-2" href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">OpenAI Billingを開く</a>
                 </div>
             </div>

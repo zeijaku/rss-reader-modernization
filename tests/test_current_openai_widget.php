@@ -41,8 +41,9 @@ $db->exec("CREATE TABLE {$table} (widget_id INTEGER PRIMARY KEY AUTOINCREMENT, w
     widget_type TEXT, widget_reference_id INTEGER, widget_sort_order INTEGER, widget_width INTEGER, widget_height INTEGER,
     widget_style TEXT, widget_config TEXT, widget_flag INTEGER, widget_created_at TEXT, widget_updated_at TEXT)");
 
+$newRequestId = static fn(?int $stamp = null): string => ($stamp ?? time()) . '-' . bin2hex(random_bytes(16));
 $dispatch = static fn(string $action, array $input = [], int $user = 7, ?callable $transport = null): array =>
-    api_openai_widget_dispatch('widget.openai.' . $action, $user, $input, $transport);
+    api_openai_widget_dispatch('widget.openai.' . $action, $user, $input + ['request_id' => $newRequestId()], $transport);
 $rankedModels = ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'];
 openai_test_check(openai_widget_model_options() === $rankedModels && openai_widget_model() === 'gpt-6-luna',
     'Built-in model ordering does not depend on the server default');
@@ -309,3 +310,61 @@ putenv('APP_OPENAI_MONTHLY_LIMIT_USD');
 file_put_contents($monthPath, '{"corrupt":true}');
 openai_test_check($dispatch('article', $article, 7, $deniedTransport)['status'] === 503,
     'Corrupt monthly ledger fails closed before external call');
+
+
+// D6-A replay, UTC boundary, cross-process locking, rate calculations.
+@unlink($monthPath); // isolate new cases after the intentionally corrupt ledger fixture.
+$fixedArticle = $article + ['request_id' => $newRequestId()];
+openai_test_check($dispatch('article', $fixedArticle, 7, $articleTransport)['status'] === 200
+    && $dispatch('article', $fixedArticle, 7, $deniedTransport)['body']['error']['code'] === 'openai_duplicate_request',
+    'Identical request ID cannot bill again even after a successful article');
+$unknownArticle = $article + ['request_id' => $newRequestId()];
+openai_test_check($dispatch('article', $unknownArticle, 7, static fn(): array => ['status' => 0, 'timeout' => true])['status'] === 504
+    && $dispatch('article', $unknownArticle, 7, $deniedTransport)['body']['error']['code'] === 'openai_duplicate_request',
+    'Ambiguous result consumes request ID and prevents replay');
+foreach ([null, '', 'malformed', $newRequestId(time() - 172801), $newRequestId(time() + 301)] as $badId) {
+    openai_test_check($dispatch('article', array_replace($article, ['request_id' => $badId]), 7, $deniedTransport)['status'] === 422,
+        'Missing, invalid or expired request ID rejected before provider');
+}
+$boundary = gmmktime(0, 0, 0, 1, 1, 2030);
+$pricedPayload = openai_widget_request_payload([['role' => 'user', 'content' => 'month fixture']], 'gpt-6-luna');
+$mock = static fn(): array => ['status' => 200, 'body' => '{"usage":{"input_tokens":1000,"output_tokens":100}}'];
+$crossId = $newRequestId($boundary - 1);
+$old = openai_monthly_execute(7, $fixtureKey, $pricedPayload, $mock, $crossId, $boundary - 1);
+$new = openai_monthly_execute(7, $fixtureKey, $pricedPayload, $mock, $newRequestId($boundary), $boundary);
+openai_test_check(!isset($old['error'], $new['error'])
+    && openai_monthly_read(openai_monthly_path(OPENAI_WIDGET_USAGE_ROOT, $boundary - 1))['total']['spent'] === 150000
+    && openai_monthly_read(openai_monthly_path(OPENAI_WIDGET_USAGE_ROOT, $boundary))['total']['spent'] === 150000,
+    'UTC month boundary has independent ledger totals');
+openai_test_check(openai_monthly_execute(7, $fixtureKey, $pricedPayload, $deniedTransport, $crossId, $boundary)['error'] === 'duplicate',
+    'Request ID survives a UTC month boundary');
+openai_test_check(openai_monthly_summary(7, $boundary)['month'] === '2030-01'
+    && openai_monthly_summary(7, $boundary)['spent_usd'] === 0.00015,
+    'Monthly display reflects the selected UTC accounting month');
+foreach ($rankedModels as $id) {
+    $rates = openai_usage_rates()[$id];
+    $long = json_encode(['usage' => ['input_tokens' => 272001, 'output_tokens' => 100]], JSON_THROW_ON_ERROR);
+    openai_test_check(openai_usage_cost($id, $long) === 2 * 272001 * $rates[0] + 150 * $rates[3],
+        'Long context pricing for ' . $id);
+}
+openai_test_check(openai_usage_cost('gpt-6-luna', '{"prompt_cache_options":{"ttl":"12h"},"usage":{"input_tokens":1000,"output_tokens":100,"input_tokens_details":{"cache_write_tokens":100}}}') === 165000
+    && openai_usage_cost('gpt-6-luna', '{"service_tier":"priority","usage":{"input_tokens":1000,"output_tokens":100}}') === null,
+    '12-hour writes and nonstandard tier handled without silent underpricing');
+// Separate PHP process holds the exact production lock. No network or shell interpolation.
+if (function_exists('proc_open')) {
+    $proc = proc_open([PHP_BINARY, '-r', '$f=fopen($argv[1],"c");flock($f,LOCK_EX);echo "ready\n";fflush(STDOUT);fgets(STDIN);', OPENAI_WIDGET_USAGE_ROOT . '/monthly.lock'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($proc)) {
+        throw new RuntimeException('Cannot start lock fixture');
+    }
+    try {
+        stream_set_timeout($pipes[1], 5);
+        openai_test_check(fgets($pipes[1]) === "ready\n", 'Independent process owns shared provider lock');
+        openai_test_check(openai_monthly_execute(7, $fixtureKey, $pricedPayload, $deniedTransport, $newRequestId())['error'] === 'busy',
+            'Independent process lock rejects concurrent generation before provider');
+    } finally {
+        fclose($pipes[0]); fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
+    }
+} else {
+    echo "SKIP: proc_open unavailable for multiprocess fixture\n";
+}

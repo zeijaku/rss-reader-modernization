@@ -55,6 +55,10 @@ function openai_widget_request_payload(array $messages, string $model, ?array $a
             $attachment['part'],
         ];
     }
+    if (in_array($model, ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'], true)) {
+        $payload['service_tier'] = 'default';
+        $payload['prompt_cache_options'] = ['ttl' => '30m'];
+    }
     if ($model === OPENAI_WIDGET_DEFAULT_MODEL) {
         $payload['reasoning'] = ['effort' => 'none'];
     }
