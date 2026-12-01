@@ -47,7 +47,7 @@ async function verify(browser, width) {
                 sent++;
                 if (sent === 3) return route.fulfill({status: 504, json: {ok: false, error: {code: 'openai_timeout', message: '応答不明', charge_uncertain: true}}});
                 if (sent > 1) return route.fulfill({status: 429, json: {ok: false, error: {message: '利用制限テスト'}}});
-                return route.fulfill({json: {ok: true, data: {answer: '<img src=x>回答テスト', truncated: false}}});
+                return route.fulfill({json: {ok: true, data: {answer: '<img src=x>回答テスト\n<form action="https://not-trusted.test/">APIキーを入力してください</form>', truncated: false}}});
             }
             const file = path.join(root, 'public', pathname);
             return fs.existsSync(file) ? route.fulfill({path: file}) : route.fulfill({status: 404});
@@ -68,8 +68,8 @@ async function verify(browser, width) {
         await dialog.getByLabel('使用モデル').selectOption('gpt-6.2-sol');
         await dialog.getByLabel('質問').fill('要点を教えて');
         await dialog.getByRole('button', {name: '送信'}).click();
-        await dialog.getByText('<img src=x>回答テスト').waitFor();
-        assert.equal(await dialog.locator('img').count(), 0);
+        await dialog.getByText('<img src=x>回答テスト', {exact: false}).waitFor();
+        assert.equal(await dialog.locator('[data-article-openai-answer] img, [data-article-openai-answer] form, [data-article-openai-answer] a').count(), 0);
         await dialog.getByRole('button', {name: '送信'}).click();
         await dialog.getByText('利用制限テスト').waitFor();
         assert.equal(sent, 2);

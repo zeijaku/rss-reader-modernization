@@ -53,7 +53,7 @@
 
     function makeLink(label, destination) {
         if (typeof destination !== 'string' || destination.length > 2048 || !/^https?:\/\//i.test(destination)
-            || /[\s\x00-\x1f\x7f\\]/.test(destination)) return null;
+            || /[\s\x00-\x1f\x7f\\\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(destination)) return null;
         try {
             const url = new URL(destination);
             if (!url.hostname || url.username || url.password || !['http:', 'https:'].includes(url.protocol)) return null;
@@ -61,7 +61,17 @@
             link.href = url.href;
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
-            link.textContent = label;
+            // The model can forge a trusted-looking label. Show the real host,
+            // and require a deliberate confirmation before following any AI link.
+            link.textContent = label === destination ? label : label + ' [' + url.host + ']';
+            link.title = url.href;
+            link.addEventListener('click', event => {
+                if (!window.confirm('AIが生成したリンクです。移動先を確認してください。\n' + url.href)) event.preventDefault();
+            });
+            // Middle-click must not bypass the confirmation.
+            link.addEventListener('auxclick', event => {
+                if (event.button === 1 && !window.confirm('AIが生成したリンクです。移動先を確認してください。\n' + url.href)) event.preventDefault();
+            });
             return link;
         } catch {
             return null;

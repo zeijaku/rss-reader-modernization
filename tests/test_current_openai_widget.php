@@ -57,8 +57,8 @@ $article = ['title' => 'RSS記事', 'url' => 'https://example.test/article',
 $articleTransport = static function (string $key, array $payload) use ($fixtureKey): array {
     openai_test_check($key === $fixtureKey && $payload['store'] === false && count($payload['input']) === 1
         && $payload['model'] === 'gpt-6.2-sol' && isset($payload['instructions']) && !isset($payload['tools'])
-        && str_contains($payload['input'][0]['content'], '記事の概要')
-        && str_contains($payload['input'][0]['content'], '要点を教えて'),
+        && $payload['input'][0]['content'][0] === ['type' => 'input_text', 'text' => '要点を教えて']
+        && json_decode($payload['input'][0]['content'][1]['text'], true)['summary'] === '記事の概要',
         'Article requests reuse the server client, pass the excerpt and use no conversation or web tools');
     return ['status' => 200, 'body' => '{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"回答"}]}],"usage":{"input_tokens":1000,"output_tokens":100}}'];
 };
@@ -161,6 +161,16 @@ openai_test_check($db->query("SELECT * FROM {$table} ORDER BY widget_id")->fetch
 $db->exec("DELETE FROM {$table} WHERE widget_id = " . $foreignId);
 
 $next = array_replace($payload, ['message_count' => '2', 'prompt' => '続き']);
+$beforeSecret = $dispatch('get', $widget)['body']['data']['threads'];
+openai_test_check($dispatch('send', array_replace($next, ['prompt' => $fixtureKey]), 7, $deniedTransport)['status'] === 422
+    && $dispatch('get', $widget)['body']['data']['threads'] === $beforeSecret,
+    'D6-B configured key in prompt rejected without persisting or calling provider');
+openai_test_check($dispatch('article', array_replace($article, ['summary' => $fixtureKey]), 7, $deniedTransport)['status'] === 422,
+    'D6-B configured key in untrusted article rejected before provider');
+foreach (['file:///etc/passwd', 'https://user:password@example.test/', 'data:text/html,test', '//example.test'] as $badUrl) {
+    openai_test_check($dispatch('article', array_replace($article, ['url' => $badUrl]), 7, $deniedTransport)['status'] === 422,
+        'D6-B invalid article URL rejected before provider');
+}
 $failed = $dispatch('send', $next, 7, static function (string $key, array $request): array {
     openai_test_check(array_column($request['input'], 'role') === ['user', 'assistant', 'user'],
         'Follow-up sends prior turns with the new prompt');
@@ -182,7 +192,7 @@ $pdf = openai_attachment_content('directory/report.pdf', "%PDF-1.7\n");
 $text = openai_attachment_content('日本語.log', "ログ\n2行目");
 $png = openai_attachment_content('pixel.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZL1sAAAAASUVORK5CYII=', true));
 openai_test_check($pdf['name'] === 'report.pdf' && $pdf['part']['type'] === 'input_file'
-    && $text['part']['type'] === 'input_text' && str_ends_with($text['part']['text'], "ログ\n2行目")
+    && $text['part']['type'] === 'input_text' && json_decode($text['part']['text'], true)['content'] === "ログ\n2行目"
     && $png['part']['type'] === 'input_image', 'PDF, UTF-8 text and PNG map to the expected Responses input types');
 $parts = openai_widget_request_payload([
     ['role' => 'user', 'content' => '前の質問', 'attachment' => 'old.pdf'],
@@ -190,7 +200,8 @@ $parts = openai_widget_request_payload([
     ['role' => 'user', 'content' => '何が書かれていますか？'],
 ], 'gpt-6-luna', $pdf)['input'];
 openai_test_check($parts[0] === ['role' => 'user', 'content' => '前の質問']
-    && $parts[2]['content'] === [['type' => 'input_text', 'text' => '何が書かれていますか？'], $pdf['part']],
+    && $parts[2]['content'][0] === ['type' => 'input_text', 'text' => '何が書かれていますか？']
+    && $parts[2]['content'][1]['type'] === 'input_text' && $parts[2]['content'][2] === $pdf['part'],
     'The attachment is sent with the current prompt and prior turns still use text only');
 foreach (['image.png' => 'not an image', 'binary.log' => "\x00", 'archive.zip' => 'zip',
     'large.txt' => str_repeat('x', OPENAI_WIDGET_ATTACHMENT_MAX_BYTES + 1)] as $filename => $contents) {

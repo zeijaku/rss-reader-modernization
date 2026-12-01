@@ -63,5 +63,7 @@ function openai_attachment_content(string $originalName, string $data): array
     if (!app_is_valid_utf8($data) || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $data)) {
         throw new InvalidArgumentException('テキスト形式の添付ファイルはUTF-8で保存してください。');
     }
-    return ['name' => $name, 'part' => ['type' => 'input_text', 'text' => "添付ファイル「{$name}」の内容\n" . $data]];
+    return ['name' => $name, 'part' => ['type' => 'input_text', 'text' =>
+        json_encode(['filename' => $name, 'content' => $data],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]];
 }

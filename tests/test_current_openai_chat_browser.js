@@ -20,6 +20,10 @@ const formattedAnswer = [
     '文中の \x60https://example.test/code\x60 はコードです。',
     '[無効なリンク](javascript:alert(1))、<img src="https://example.test/tracker" onerror="alert(1)">',
     '![画像](https://example.test/pixel.png)',
+    '[安全そうなログイン先](https://not-trusted.test/credential)',
+    '[認証情報付きURL](https://user:password@not-trusted.test/)',
+    '[危険なデータURL](data:text/html,evil)',
+    '<iframe src="https://not-trusted.test/frame"></iframe>',
     '',
     fence + 'php',
     codeExample,
@@ -55,6 +59,11 @@ async function verify(browser, width) {
     let usage = {baseline_usd: null, spent_usd: 0, remaining_usd: null, unpriced: 0, monthly};
     try {
         const page = await context.newPage();
+        const unexpectedRequests = [];
+        await context.route(/^https?:\/\/(?:example\.test|not-trusted\.test)\//, route => {
+            unexpectedRequests.push(route.request().url());
+            return route.abort();
+        });
         page.on('pageerror', error => errors.push(error.message));
         await page.addInitScript(() => {
             Object.defineProperty(navigator, 'clipboard', {
@@ -297,9 +306,19 @@ async function verify(browser, width) {
         const links = answer.getByRole('link');
         assert.deepEqual(await links.evaluateAll(nodes => nodes.map(node => [node.href, node.target, node.rel])), [
             ['https://example.test/reference_(PHP)?page=1', '_blank', 'noopener noreferrer'],
-            ['https://example.test/weather?city=hiroshima&day=1', '_blank', 'noopener noreferrer']
+            ['https://example.test/weather?city=hiroshima&day=1', '_blank', 'noopener noreferrer'],
+            ['https://not-trusted.test/credential', '_blank', 'noopener noreferrer']
         ]);
-        assert.equal(await answer.locator('img, script').count(), 0);
+        assert.equal(await answer.locator('img, script, iframe, form').count(), 0);
+        const misleading = answer.getByRole('link', {name: '安全そうなログイン先 [not-trusted.test]'});
+        assert.equal(await misleading.getAttribute('title'), 'https://not-trusted.test/credential');
+        const linkConfirm = page.waitForEvent('dialog');
+        const clickLink = misleading.click();
+        const confirmLink = await linkConfirm;
+        assert.match(confirmLink.message(), /https:\/\/not-trusted\.test\/credential/);
+        await confirmLink.dismiss();
+        await clickLink;
+        assert.deepEqual(unexpectedRequests, [], 'No automatic network request or navigation after declining an AI link');
         assert((await answer.textContent()).includes('[無効なリンク](javascript:alert(1))'));
         const block = answer.locator('.openai-message-code');
         assert.equal(await block.locator('pre code').textContent(), codeExample);
