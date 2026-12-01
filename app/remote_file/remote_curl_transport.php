@@ -22,11 +22,11 @@ function remote_temp_directory(): string
     if (!is_dir($configured) && !@mkdir($configured, 0700, true) && !is_dir($configured)) {
         throw new AppRemoteTransportException('temp_unavailable');
     }
-    @chmod($configured, 0700);
     $real = realpath($configured);
     $public = realpath(dirname(__DIR__, 2) . '/public');
     if (!is_string($real) || !is_dir($real) || !is_writable($real)
-        || (is_string($public) && remote_local_path_is_within($real, $public))) {
+        || (is_string($public) && remote_local_path_is_within($real, $public))
+        || !@chmod($real, 0700)) {
         throw new AppRemoteTransportException('temp_unavailable');
     }
     return $real;
@@ -50,13 +50,24 @@ function remote_curl_protocol_supported(string $protocol): bool
     return $needle !== '' && in_array($needle, $protocols, true);
 }
 
-function remote_curl_write_private_key(string $privateKey): string
+/** tempnam may fall back to the system temp directory. Never use that fallback. */
+function remote_temp_create_file(string $prefix): string
 {
-    $path = tempnam(remote_temp_directory(), 'ssh-key-');
+    $directory = remote_temp_directory();
+    $path = @tempnam($directory, $prefix);
     if (!is_string($path)) {
         throw new AppRemoteTransportException('temp_unavailable');
     }
-    @chmod($path, 0600);
+    if (realpath(dirname($path)) !== $directory || is_link($path) || !@chmod($path, 0600)) {
+        @unlink($path);
+        throw new AppRemoteTransportException('temp_unavailable');
+    }
+    return $path;
+}
+
+function remote_curl_write_private_key(string $privateKey): string
+{
+    $path = remote_temp_create_file('ssh-key-');
     if (file_put_contents($path, $privateKey, LOCK_EX) !== strlen($privateKey)) {
         @unlink($path);
         throw new AppRemoteTransportException('temp_unavailable');
@@ -91,6 +102,45 @@ function remote_curl_diagnostic_code(int $errno): string
     return $errno >= 1 && $errno <= 999 ? 'curl_' . $errno : 'transport_error';
 }
 
+
+/** Validate the transport URL against the already validated target, before cURL
+ * receives credentials. No DNS lookup is performed here. */
+function remote_curl_target_matches(array $request): bool
+{
+    $protocol = $request['protocol'] ?? null;
+    $target = $request['target'] ?? null;
+    $url = $request['url'] ?? null;
+    $ip = $request['ip'] ?? null;
+    if (!is_array($target) || ($target['ok'] ?? false) !== true
+        || ($target['protocol'] ?? null) !== $protocol
+        || !is_string($url) || !is_string($ip)
+        || filter_var($ip, FILTER_VALIDATE_IP) === false
+        || !is_array($target['ips'] ?? null) || !in_array($ip, $target['ips'], true)
+        || !is_string($target['host'] ?? null) || !is_int($target['port'] ?? null)) {
+        return false;
+    }
+    $scheme = match ($protocol) {
+        'ftp', 'ftps' => 'ftp',
+        'sftp' => 'sftp',
+        'webdav' => 'https',
+        default => '',
+    };
+    $parts = parse_url($url);
+    if (!is_array($parts) || $scheme === '' || ($parts['scheme'] ?? null) !== $scheme
+        || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])
+        || trim((string) ($parts['host'] ?? ''), '[]') !== $target['host']
+        || ($parts['port'] ?? match ($scheme) {'https' => 443, 'ftp' => 21, default => 22}) !== $target['port']) {
+        return false;
+    }
+    $host = $target['host'];
+    if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+        return inet_pton($host) === inet_pton($ip);
+    }
+    // cURL may interpret alternate all-numeric host notations as an IP rather
+    // than using DNS/RESOLVE; only ordinary hostname syntax reaches that path.
+    return preg_match('/\A(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+))*\z/iD', $host) !== 1;
+}
+
 /**
  * Execute one already validated and DNS-pinned request.
  * Request/exception text deliberately avoids including credentials.
@@ -105,6 +155,9 @@ function remote_curl_execute_request(array $request): array
         return ['ok' => false, 'status' => 0, 'body' => '', 'headers' => [], 'bytes' => 0, 'truncated' => false, 'error_code' => 'dependency_unavailable'];
     }
 
+    if (!remote_curl_target_matches($request)) {
+        return ['ok' => false, 'status' => 0, 'body' => '', 'headers' => [], 'bytes' => 0, 'truncated' => false, 'error_code' => 'invalid_target'];
+    }
     $ch = curl_init();
     if ($ch === false) {
         return ['ok' => false, 'status' => 0, 'body' => '', 'headers' => [], 'bytes' => 0, 'truncated' => false, 'error_code' => 'transport_error'];
@@ -116,6 +169,8 @@ function remote_curl_execute_request(array $request): array
     $bytes = 0;
     $tooLarge = false;
     $currentStatus = 0;
+    $headerBytes = 0;
+    $discardedBytes = 0;
     $maxBytes = max(0, (int) ($request['max_bytes'] ?? 0));
     $output = $request['output_stream'] ?? null;
     $input = $request['input_stream'] ?? null;
@@ -125,12 +180,20 @@ function remote_curl_execute_request(array $request): array
         $options = [
             CURLOPT_URL => (string) $request['url'],
             CURLOPT_FOLLOWLOCATION => false,
+            // Environment proxy settings can bypass a pinned direct connection.
+            CURLOPT_PROXY => '',
+            CURLOPT_NOPROXY => '*',
             CURLOPT_CONNECTTIMEOUT_MS => (int) APP_REMOTE_CONNECT_TIMEOUT_MS,
             CURLOPT_TIMEOUT_MS => (int) APP_REMOTE_TRANSFER_TIMEOUT_MS,
             CURLOPT_USERAGENT => (string) APP_REMOTE_USER_AGENT,
             CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$headers, &$currentStatus): int {
+            CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$headers, &$currentStatus, &$headerBytes, &$tooLarge): int {
                 $length = strlen($line);
+                $headerBytes += $length;
+                if ($headerBytes > 65536) {
+                    $tooLarge = true;
+                    return 0;
+                }
                 $trimmed = trim($line);
                 if ($trimmed === '') {
                     return $length;
@@ -150,9 +213,14 @@ function remote_curl_execute_request(array $request): array
                 }
                 return $length;
             },
-            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$body, &$bytes, &$tooLarge, &$currentStatus, $maxBytes, $output): int {
+            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$body, &$bytes, &$tooLarge, &$currentStatus, &$discardedBytes, $maxBytes, $output): int {
                 $length = strlen($chunk);
                 if ($currentStatus >= 300 && $currentStatus < 400) {
+                    $discardedBytes += $length;
+                    if ($discardedBytes > 65536) {
+                        $tooLarge = true;
+                        return 0;
+                    }
                     return $length;
                 }
                 if ($maxBytes > 0 && $bytes + $length > $maxBytes) {
@@ -189,6 +257,13 @@ function remote_curl_execute_request(array $request): array
             $options[CURLOPT_USERPWD] = $username . ':' . $password;
         }
 
+        if (in_array($protocol, ['ftp', 'ftps'], true)) {
+            // PASV must not redirect the data connection to a different IP.
+            if (!defined('CURLOPT_FTP_SKIP_PASV_IP')) {
+                return ['ok' => false, 'status' => 0, 'body' => '', 'headers' => [], 'bytes' => 0, 'truncated' => false, 'error_code' => 'dependency_unavailable'];
+            }
+            $options[CURLOPT_FTP_SKIP_PASV_IP] = true;
+        }
         if ($protocol === 'webdav') {
             $options[CURLOPT_SSL_VERIFYPEER] = true;
             $options[CURLOPT_SSL_VERIFYHOST] = 2;
@@ -269,7 +344,11 @@ function remote_curl_execute_request(array $request): array
             }
         }
 
-        curl_setopt_array($ch, $options);
+        // curl_setopt_array stops at the first rejected option. Never execute
+        // a request with partially applied TLS, pinning, or protocol settings.
+        if (!curl_setopt_array($ch, $options)) {
+            return ['ok' => false, 'status' => 0, 'body' => '', 'headers' => [], 'bytes' => 0, 'truncated' => false, 'error_code' => 'transport_error'];
+        }
         $executed = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $errno = curl_errno($ch);

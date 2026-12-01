@@ -185,12 +185,7 @@ function remote_service_download_stream(int $ownerId, int $connectionId, string 
 
 function remote_service_temp_path(): string
 {
-    $path = tempnam(remote_temp_directory(), 'remote-file-');
-    if (!is_string($path)) {
-        throw new AppRemoteTransportException('temp_unavailable');
-    }
-    @chmod($path, 0600);
-    return $path;
+    return remote_temp_create_file('remote-file-');
 }
 
 function remote_service_download_temp(int $ownerId, int $connectionId, string $relativePath, int $maxBytes): string
