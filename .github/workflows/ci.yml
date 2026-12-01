@@ -367,7 +367,7 @@ jobs:
   p2d_release_readiness:
     name: Generic final release source and package dry run
     needs: [regression, p2b_apache_probe]
-    if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') }}
+    if: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'release/') || startsWith(github.event.pull_request.title, 'Release ')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
