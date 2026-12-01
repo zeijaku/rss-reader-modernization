@@ -56,8 +56,10 @@ fcheck(app_validate_fetch_target('ftp://example.com/feed', $publicResolver)['ok'
 fcheck(app_validate_fetch_target('https://u:p@example.com/feed', $publicResolver)['ok'] === false, 'userinfo URL is blocked before transport');
 $t = app_validate_fetch_target('https://[2001:4860:4860::8888]/feed', static fn(string $host): array => [$host]);
 fcheck($t['ok'] === true && $t['host'] === '2001:4860:4860::8888', 'public IPv6 literal is accepted and normalized without brackets for pinning');
-$t = app_validate_fetch_target('http://2130706433/feed', static fn(string $host): array => ['127.0.0.1']);
-fcheck($t['ok'] === false && $t['error_code'] === 'non_public_address', 'alternative numeric loopback notation is blocked after resolution');
+$t = app_validate_fetch_target('http://2130706433/feed', static function (): array {
+    throw new LogicException('Ambiguous IP must be refused before DNS');
+});
+fcheck($t['ok'] === false && $t['error_code'] === 'invalid_url', 'alternative numeric loopback notation is blocked before resolution');
 
 fcheck(app_resolve_redirect_url('https://example.com/a/b/feed.xml', '../next.xml') === 'https://example.com/a/next.xml', 'relative redirect is resolved safely');
 fcheck(app_resolve_redirect_url('https://example.com/a/feed.xml', '/root.xml') === 'https://example.com/root.xml', 'root-relative redirect is resolved safely');

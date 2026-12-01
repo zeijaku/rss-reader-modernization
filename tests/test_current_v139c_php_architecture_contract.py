@@ -92,7 +92,8 @@ check("target', '_blank'" in reader_extraction and "noopener noreferrer" in read
       "Reader links retain opener isolation")
 check("referrerpolicy', 'no-referrer'" in reader_extraction and "loading', 'lazy'" in reader_extraction,
       "Reader images retain privacy/loading restrictions")
-check("private const SCHEMA_VERSION = 2;" in reader_cache and "body_sha256" in reader_cache,
+check("private const SCHEMA_VERSION = 3;" in reader_cache and "body_sha256" in reader_cache
+      and "'owner_id' => $this->ownerId" in reader_cache,
       "Reader cache retains schema/checksum validation")
 check("is_link($path)" in reader_cache and "app_is_valid_utf8($body)" in reader_cache,
       "Reader cache rejects symlinks and non-UTF-8 bodies")

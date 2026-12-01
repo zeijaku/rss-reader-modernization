@@ -66,7 +66,8 @@ checks = [
      and "reader_full_text_charset_from_content_type" in service
      and "reader_full_text_charset_from_html" in service,
      "Full Text normalizes declared legacy encodings to UTF-8 before extraction"),
-    ("private const SCHEMA_VERSION = 2;" in service
+    ("private const SCHEMA_VERSION = 3;" in service
+     and "'owner_id' => $this->ownerId" in service
      and "app_is_valid_utf8($body)" in service,
      "Reader cache schema only accepts normalized UTF-8 article bodies"),
     ("feed_health" not in service.lower(),
