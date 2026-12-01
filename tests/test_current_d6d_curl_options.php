@@ -10,24 +10,26 @@ foreach (['URL','FOLLOWLOCATION','PROXY','NOPROXY','RETURNTRANSFER','CONNECTTIME
 define('CURLPROTO_HTTP',1); define('CURLPROTO_HTTPS',2);
 define('CURLINFO_RESPONSE_CODE',1); define('CURLINFO_CONTENT_TYPE',2);
 define('CURLE_OPERATION_TIMEDOUT',28); define('CURLE_SSL_CONNECT_ERROR',35);
-function curl_init() { return new stdClass(); }
-function curl_setopt_array($ch, $options) { $GLOBALS['options'] = $options; return $GLOBALS['case'] !== 'setup'; }
-function curl_close($ch) { $GLOBALS['closed']++; }
-function curl_getinfo($ch,$option) { return $option === CURLINFO_RESPONSE_CODE ? 200 : 'text/plain'; }
-function curl_errno($ch) { return $GLOBALS['case'] === 'tls' ? 35 : 0; }
-function curl_exec($ch) {
-    $GLOBALS['executed']++;
-    $options = $GLOBALS['options'];
-    $header = $options[CURLOPT_HEADERFUNCTION];
-    $write = $options[CURLOPT_WRITEFUNCTION];
-    $header($ch,"HTTP/1.1 200 OK\r\n");
-    if ($GLOBALS['case'] === 'headers') {
-        return $header($ch, str_repeat('x',65536)) !== 0;
+if (!extension_loaded('curl')) {
+    function curl_init() { return new stdClass(); }
+    function curl_setopt_array($ch, $options) { $GLOBALS['options'] = $options; return $GLOBALS['case'] !== 'setup'; }
+    function curl_close($ch) { $GLOBALS['closed']++; }
+    function curl_getinfo($ch,$option) { return $option === CURLINFO_RESPONSE_CODE ? 200 : 'text/plain'; }
+    function curl_errno($ch) { return $GLOBALS['case'] === 'tls' ? 35 : 0; }
+    function curl_exec($ch) {
+        $GLOBALS['executed']++;
+        $options = $GLOBALS['options'];
+        $header = $options[CURLOPT_HEADERFUNCTION];
+        $write = $options[CURLOPT_WRITEFUNCTION];
+        $header($ch,"HTTP/1.1 200 OK\r\n");
+        if ($GLOBALS['case'] === 'headers') {
+            return $header($ch, str_repeat('x',65536)) !== 0;
+        }
+        if ($GLOBALS['case'] === 'body') return $write($ch,str_repeat('x',65537)) !== 0;
+        if ($GLOBALS['case'] === 'tls') return false;
+        $write($ch,'fixture');
+        return true;
     }
-    if ($GLOBALS['case'] === 'body') return $write($ch,str_repeat('x',65537)) !== 0;
-    if ($GLOBALS['case'] === 'tls') return false;
-    $write($ch,'fixture');
-    return true;
 }
 require dirname(__DIR__) . '/app/validation.php';
 require dirname(__DIR__) . '/app/http_fetch.php';
