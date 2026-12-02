@@ -25,6 +25,10 @@ jobs:
     name: Verify and attest release
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # Regression imports must not leave Python bytecode in the source tree.
+      # Package builders deliberately reject generated Python cache files.
+      PYTHONDONTWRITEBYTECODE: '1'
     permissions:
       contents: read
       id-token: write

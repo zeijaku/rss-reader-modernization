@@ -56,6 +56,8 @@ check('group: release-main' in workflow, 'Release workflow serializes final publ
 check('rss-reader-modernization-final-${{ github.run_id }}' in workflow, 'Actions artifact name does not depend on workflow_dispatch-only inputs')
 check('\n  verify:' in workflow and '\n  publish:' in workflow, 'Release workflow separates verification from publication jobs')
 check('needs: verify' in workflow, 'Publication waits for verified release artifacts')
+check("PYTHONDONTWRITEBYTECODE: '1'" in workflow.split('\n  publish:', 1)[0],
+      'Release verification prevents Python import caches from polluting package input')
 verify_section = workflow.split('\n  publish:', 1)[0]
 publish_section = workflow.split('\n  publish:', 1)[1] if '\n  publish:' in workflow else ''
 check('contents: write' not in verify_section, 'Verification job cannot write repository contents')
