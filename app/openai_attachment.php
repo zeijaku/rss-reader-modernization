@@ -40,7 +40,12 @@ function openai_attachment_content(string $originalName, string $data): array
     if (isset($imageTypes[$extension])) {
         [$imageType, $mime] = $imageTypes[$extension];
         $info = @getimagesizefromstring($data);
-        if ($info === false || $info[2] !== $imageType) {
+        // Match File Library's existing image safety budget. Small compressed
+        // files can still describe very large pixel surfaces.
+        if ($info === false || $info[2] !== $imageType
+            || $info[0] <= 0 || $info[1] <= 0
+            || $info[0] > 12000 || $info[1] > 12000
+            || $info[0] * $info[1] > 40000000) {
             throw new InvalidArgumentException('対応する画像ファイルを選んでください。');
         }
         return ['name' => $name, 'part' => ['type' => 'input_image', 'image_url' => 'data:' . $mime . ';base64,' . base64_encode($data)]];
@@ -58,5 +63,7 @@ function openai_attachment_content(string $originalName, string $data): array
     if (!app_is_valid_utf8($data) || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $data)) {
         throw new InvalidArgumentException('テキスト形式の添付ファイルはUTF-8で保存してください。');
     }
-    return ['name' => $name, 'part' => ['type' => 'input_text', 'text' => "添付ファイル「{$name}」の内容\n" . $data]];
+    return ['name' => $name, 'part' => ['type' => 'input_text', 'text' =>
+        json_encode(['filename' => $name, 'content' => $data],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]];
 }

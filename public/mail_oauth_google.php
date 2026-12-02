@@ -9,6 +9,17 @@ require_once dirname(__DIR__) . '/app/mail/mail_target.php';
 require_once dirname(__DIR__) . '/app/mail/mail_account.php';
 require_once dirname(__DIR__) . '/app/mail/mail_google_oauth.php';
 
+// Authorization-code callback uses a top-level GET redirect. Reject other
+// methods before opening or consuming any pending OAuth session challenge.
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+    http_response_code(405);
+    header('Allow: GET');
+    header('Content-Type: text/plain; charset=UTF-8');
+    app_send_private_no_store_headers();
+    echo 'Method Not Allowed';
+    exit;
+}
+
 app_session_start();
 app_send_private_no_store_headers();
 
@@ -45,6 +56,11 @@ $providerError = isset($_GET['error']) && is_string($_GET['error']) ? $_GET['err
 if ($userId === null) {
     app_session_mail_google_oauth_clear();
     mail_oauth_callback_error_redirect('mail_oauth_session_invalid', null, AppMailGoogleOAuthException::class);
+}
+if (!app_capability_allowed($userId, 'mail')) {
+    app_session_mail_google_oauth_clear();
+    app_render_error_page(403);
+    exit;
 }
 if ($providerError !== '') {
     app_session_mail_google_oauth_clear();

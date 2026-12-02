@@ -58,6 +58,25 @@ final class FeedFetchService
     /** @return array<string,mixed> */
     public function load(FeedSource $source): array
     {
+        if (!class_exists('AppCommunicationLog', false) || !AppCommunicationLog::active()) {
+            return $this->loadInternal($source);
+        }
+        $started = hrtime(true);
+        $result = [];
+        try {
+            $result = $this->loadInternal($source);
+            return $result;
+        } finally {
+            try {
+                AppCommunicationLog::feed($result, (int) round((hrtime(true) - $started) / 1000000));
+            } catch (Throwable) {
+                // Observation must not affect the original result or exception.
+            }
+        }
+    }
+
+    private function loadInternal(FeedSource $source): array
+    {
         if (!$this->cacheEnabled || $this->cache === null) {
             return $this->fetchAndParse($source, self::CACHE_DISABLED, false, null, false);
         }
@@ -73,7 +92,15 @@ final class FeedFetchService
             return $backoff;
         }
 
+        $lockStarted = hrtime(true);
         $lock = $this->cache->acquireLock($source, $this->lockTimeoutMs);
+        if (class_exists('AppCommunicationLog', false) && AppCommunicationLog::active()) {
+            try {
+                AppCommunicationLog::cacheLock((int) round((hrtime(true) - $lockStarted) / 1000000), $lock !== null);
+            } catch (Throwable) {
+                // Keep the cache/transport policy unchanged if observation fails.
+            }
+        }
         if ($lock === null) {
             $cached = $this->loadFreshCache($source);
             if ($cached !== null) {

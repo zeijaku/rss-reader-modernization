@@ -5,11 +5,14 @@ declare(strict_types=1);
 /** @return array{status:int,body:array<string,mixed>} */
 function api_account_session_revoke(int $userId, array $input): array
 {
-    $sessionId = isset($input['session_id']) && (is_string($input['session_id']) || is_int($input['session_id']))
-        ? (int) $input['session_id']
-        : 0;
-    if ($sessionId <= 0) {
+    $sessionId = api_positive_int($input, 'session_id');
+    if ($sessionId === null) {
         return api_validation_error('Sessionを確認してください。');
+    }
+
+    $error = api_account_session_password_error($userId, $input);
+    if ($error !== null) {
+        return $error;
     }
 
     try {
@@ -31,8 +34,13 @@ function api_account_session_revoke(int $userId, array $input): array
 }
 
 /** @return array{status:int,body:array<string,mixed>} */
-function api_account_session_revoke_others(int $userId): array
+function api_account_session_revoke_others(int $userId, array $input): array
 {
+    $error = api_account_session_password_error($userId, $input);
+    if ($error !== null) {
+        return $error;
+    }
+
     try {
         $count = auth_session_registry_revoke_others($userId);
         auth_audit_log_record('session_revoke_others', 'success', $userId, null, 'others');
@@ -43,12 +51,39 @@ function api_account_session_revoke_others(int $userId): array
     }
 }
 
+/**
+ * Revoking another browser is security-sensitive. Verify one fresh factor
+ * (the current password) before any owner-scoped registry mutation.
+ */
+function api_account_session_password_error(int $userId, array $input): ?array
+{
+    $password = api_string($input, 'current_password');
+    if (!account_settings_current_password_is_valid($password)) {
+        return api_error('current_password_invalid', '現在のパスワードを確認してください。', 403);
+    }
+    try {
+        $rate = api_account_settings_rate_status($userId);
+        if ($rate['blocked']) {
+            return api_error('account_settings_throttled', '試行回数が多いため、しばらく待ってから再度お試しください。', 429);
+        }
+        if (!auth_step_up_verify_password($userId, $password)) {
+            api_account_settings_record_failure($userId);
+            return api_error('current_password_invalid', '現在のパスワードを確認してください。', 403);
+        }
+        api_account_settings_record_success($userId);
+        return null;
+    } catch (Throwable $exception) {
+        error_log('Account Session reauthentication failed: ' . $exception::class);
+        return api_error('session_revoke_failed', '本人確認を完了出来ませんでした。', 503);
+    }
+}
+
 /** @return array{status:int,body:array<string,mixed>} */
 function api_account_session_dispatch(string $action, int $userId, array $input): array
 {
     return match ($action) {
         'account.session.revoke' => api_account_session_revoke($userId, $input),
-        'account.session.revoke_others' => api_account_session_revoke_others($userId),
+        'account.session.revoke_others' => api_account_session_revoke_others($userId, $input),
         default => api_error('unknown_action', 'Unknown API action.', 400),
     };
 }

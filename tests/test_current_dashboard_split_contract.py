@@ -259,7 +259,7 @@ check(search_tag in index and category_tag in index
       and index.index(feed_fetch_tag) < index.index(search_tag) < index.index(dashboard_tag)
       < index.index(category_tag),
       'Search Feed loads after Fetch and before Dashboard and Category bridge')
-check("IGuguruDashboardSearchFeed.fetchSearchFeed($card, preserve)" in dashboard
+check("IGuguruDashboardSearchFeed.fetchSearchFeed($card, preserve, initial)" in dashboard
       and "IGuguruDashboardSearchFeed.addSearchFeed($form)" in dashboard,
       'Dashboard delegates Search Feed calls without changing existing event bindings')
 check("widget.search.fetch" in search_feed and "widget.search.create" in search_feed
@@ -278,6 +278,30 @@ for test_name in (
 
 for path, _, _, _ in modules.values():
     check(f'node --check "$ROOT/{path}"' in runner, f'current regression syntax-checks {path}')
+
+
+# Secondary entrypoints must preserve the dependency order for their actual features.
+stock = text('public/stock.php')
+settings = text('public/settings.php')
+stock_assets = (
+    'dashboard-core', 'dashboard-task', 'dashboard-clock', 'dashboard-feed-render',
+    'dashboard-feed-title', 'dashboard-feed-fetch', 'dashboard-search-feed',
+    'dashboard-widget-order', 'dashboard-tab-swipe', 'dashboard-article-menu-position',
+    'dashboard-article-menu', 'dashboard-article-share', 'dashboard-article-stock',
+    'dashboard-article-task', 'dashboard-article-reader', 'dashboard',
+)
+positions = [stock.find(f"app_asset_url('js/{name}.js')") for name in stock_assets]
+check(all(pos >= 0 for pos in positions) and positions == sorted(positions),
+      'Stock entrypoint loads its split article, feed and widget controllers in dependency order')
+check(all(stock.count(f"app_asset_url('js/{name}.js')") == 1 for name in stock_assets),
+      'Stock does not load duplicate controller assets')
+check(core_tag in settings and dashboard_tag in settings and settings.index(core_tag) < settings.index(dashboard_tag),
+      'Settings preserves shared core before main controller')
+check('if (menu) { return menu.closeArticleActionsMenu(returnFocus); }' in dashboard
+      and 'if (window.IGuguruDashboardFeedTitle)' in dashboard,
+      'Shared scroll and resize cleanup tolerates absent optional controllers')
+check('!menu || !window.IGuguruDashboardArticleMenuPosition' in dashboard,
+      'Article menu reports unavailable controller rather than dereferencing undefined')
 
 failed = len(checks) - sum(checks)
 print(f'RESULT: PASS {sum(checks)} / FAIL {failed} / SKIP 0')

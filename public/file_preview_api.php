@@ -5,6 +5,7 @@ declare(strict_types=1);
 define('APP_RESPONSE_FORMAT', 'json');
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/user_file.php';
 require_once dirname(__DIR__) . '/app/file_library.php';
 require_once dirname(__DIR__) . '/app/file_preview.php';
@@ -55,6 +56,10 @@ if ($fileId === null || $mode === null) {
     file_preview_error('not_found', 'File not found.', 404);
 }
 
+$limit = api_rate_limit_direct_error($userId, 'file.direct.preview');
+if ($limit !== null) {
+    file_preview_error($limit['code'], $limit['message'], $limit['status']);
+}
 app_session_release();
 
 try {
@@ -105,6 +110,6 @@ try {
     $detail = user_file_preview_detail($row, $path);
     file_preview_success(['file' => $detail]);
 } catch (Throwable $exception) {
-    error_log('File Library preview endpoint failed: ' . $exception->getMessage());
+    error_log('File Library preview endpoint failed: ' . $exception::class);
     file_preview_error('internal_error', 'File preview failed.', 500);
 }

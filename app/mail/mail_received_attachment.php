@@ -8,6 +8,19 @@ const MAIL_RECEIVED_ATTACHMENT_MAX_COUNT = 50;
 const MAIL_RECEIVED_ATTACHMENT_MAX_DOWNLOAD_BYTES = 26214400; // 25 MiB decoded content
 const MAIL_RECEIVED_ATTACHMENT_MAX_TRANSFER_BYTES = 83886080; // 80 MiB transfer-encoded safety cap
 
+function mail_received_attachment_transfer_limit(mixed $encoding): int
+{
+    $name = strtolower(trim(is_string($encoding) ? $encoding : ''));
+    return $name === '' || in_array($name, ['7bit', '8bit', 'binary'], true)
+        ? MAIL_RECEIVED_ATTACHMENT_MAX_DOWNLOAD_BYTES
+        : MAIL_RECEIVED_ATTACHMENT_MAX_TRANSFER_BYTES;
+}
+
+function mail_received_attachment_transfer_fits(int $size, mixed $encoding): bool
+{
+    return $size >= 0 && $size <= mail_received_attachment_transfer_limit($encoding);
+}
+
 function mail_received_attachment_validate_part_id(mixed $value): ?string
 {
     $partId = is_string($value) ? trim($value) : '';
@@ -109,9 +122,7 @@ function mail_received_attachment_metadata_from_part(object $part): ?array
     }
     $identityEncoding = $encoding === '' || in_array($encoding, ['7bit', '8bit', 'binary'], true);
     $displaySize = $identityEncoding ? $transferSize : null;
-    $transferLimit = $identityEncoding
-        ? MAIL_RECEIVED_ATTACHMENT_MAX_DOWNLOAD_BYTES
-        : MAIL_RECEIVED_ATTACHMENT_MAX_TRANSFER_BYTES;
+    $transferLimit = mail_received_attachment_transfer_limit($encoding);
 
     $contentType = null;
     try {
@@ -206,7 +217,7 @@ function mail_received_attachment_read(
     }
     $username = mail_account_validate_username($account['username'] ?? null);
 
-    foreach ($target['ips'] as $ip) {
+    foreach (array_slice($target['ips'], 0, 3) as $ip) {
         $mailbox = null;
         try {
             $mailbox = new DirectoryTree\ImapEngine\Mailbox([
@@ -220,7 +231,9 @@ function mail_received_attachment_read(
                 'validate_cert' => true,
                 'authentication' => ($account['authentication'] ?? 'plain') === 'oauth' ? 'oauth' : 'plain',
             ]);
-            $stream = new AppMailPinnedImapStream($target['host'], $ip);
+            $stream = $wantedPartId === null
+                ? new AppMailPinnedImapStream($target['host'], $ip)
+                : new AppMailPinnedImapStream($target['host'], $ip, 96 * 1024 * 1024, MAIL_RECEIVED_ATTACHMENT_MAX_TRANSFER_BYTES);
             $connection = new DirectoryTree\ImapEngine\Connection\ImapConnection($stream, null);
             $mailbox->connect($connection);
             $mailbox->connection()->examine($folder);
@@ -270,16 +283,23 @@ function mail_received_attachment_read(
                 return ['ok' => false, 'code' => 'attachment_too_large'];
             }
 
-            $raw = $message->bodyPart($wantedPartId, true);
-            if (!is_string($raw)) {
-                $mailbox->disconnect();
-                return ['ok' => false, 'code' => 'attachment_fetch_failed'];
-            }
             $encoding = null;
             try {
                 $encoding = method_exists($partObject, 'encoding') ? $partObject->encoding() : null;
             } catch (Throwable) {
                 $encoding = null;
+            }
+            $stream->limitLiteralBytes(mail_received_attachment_transfer_limit($encoding));
+            $raw = $message->bodyPart($wantedPartId, true);
+            if (!is_string($raw)) {
+                $mailbox->disconnect();
+                return ['ok' => false, 'code' => 'attachment_fetch_failed'];
+            }
+            // Metadata is only a hint. Enforce the stream budget before
+            // retrieval and the actual transfer length before decoding.
+            if (!mail_received_attachment_transfer_fits(strlen($raw), $encoding)) {
+                $mailbox->disconnect();
+                return ['ok' => false, 'code' => 'attachment_too_large'];
             }
             $content = mail_received_attachment_decode($raw, $encoding);
             if ($content === null) {
@@ -307,6 +327,9 @@ function mail_received_attachment_read(
                     $mailbox->disconnect();
                 } catch (Throwable) {
                 }
+            }
+            if ($exception instanceof AppMailImapLimitException) {
+                return ['ok' => false, 'code' => 'attachment_too_large'];
             }
             if (is_a($exception, DirectoryTree\ImapEngine\Exceptions\ImapCommandException::class)) {
                 return ['ok' => false, 'code' => 'imap_rejected'];

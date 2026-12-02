@@ -128,6 +128,10 @@
     function ensureRemoteFilesItem($menu) {
         var $item;
         var $link;
+        if ($('meta[name="app-capability-remote"]').attr('content') === '0') {
+            itemByHref($menu, './remote-files').remove();
+            return;
+        }
         if (itemByHref($menu, './remote-files').length > 0) {
             return;
         }

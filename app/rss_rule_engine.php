@@ -41,7 +41,7 @@ function rss_rule_feed_context(int $ownerId, int $contentId, array $feed, string
         }
     } catch (Throwable $exception) {
         // Rule matching is optional enrichment. Missing metadata must not break RSS fetch.
-        error_log(sprintf('RSS Rule metadata context skipped content_id=%d: %s', $contentId, $exception->getMessage()));
+        error_log(sprintf('RSS Rule metadata context skipped content_id=%d: %s', $contentId, $exception::class));
     }
 
     if ($feedText === '') {
@@ -237,7 +237,7 @@ function rss_rule_apply_to_feed(int $ownerId, int $contentId, array $feed, strin
                 }
             } catch (Throwable $exception) {
                 // Auto Stock must not turn an otherwise valid RSS fetch into an error.
-                error_log(sprintf('RSS Rule Auto Stock skipped user_id=%d content_id=%d: %s', $ownerId, $contentId, $exception->getMessage()));
+                error_log(sprintf('RSS Rule Auto Stock skipped user_id=%d content_id=%d: %s', $ownerId, $contentId, $exception::class));
             }
         }
         if ($hide) {

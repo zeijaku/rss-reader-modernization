@@ -2,6 +2,13 @@
 
 declare(strict_types=1);
 
+// Do not expose warnings from bootstrap or private configuration loading.
+ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
+
+require_once __DIR__ . '/communication_log.php';
+AppCommunicationLog::startHttpRoute();
+
 require_once __DIR__ . '/version.php';
 require_once __DIR__ . '/asset.php';
 require_once __DIR__ . '/response_cache.php';
@@ -14,6 +21,11 @@ set_exception_handler(static function (Throwable $exception): void {
         $reference = bin2hex(random_bytes(6));
     } catch (Throwable) {
         $reference = substr(hash('sha256', uniqid('', true)), 0, 12);
+    }
+
+    if (class_exists('AppCommunicationLog', false)) {
+        AppCommunicationLog::reference($reference);
+        AppCommunicationLog::response(500, ['ok' => false, 'error' => ['code' => 'internal_error']]);
     }
 
     // Exception messages/paths may include credentials, URLs or private paths.
@@ -47,8 +59,10 @@ set_exception_handler(static function (Throwable $exception): void {
 require_once __DIR__ . '/common/common_conf.php';
 
 error_reporting(E_ALL);
-ini_set('display_errors', APP_DEBUG ? '1' : '0');
-ini_set('display_startup_errors', APP_DEBUG ? '1' : '0');
+// Debug output requires an explicitly non-production environment as well.
+$displayDebug = APP_DEBUG && in_array(strtolower(trim((string) APP_ENV)), ['development', 'testing'], true);
+ini_set('display_errors', $displayDebug ? '1' : '0');
+ini_set('display_startup_errors', $displayDebug ? '1' : '0');
 ini_set('html_errors', '0');
 ini_set('log_errors', '1');
 
@@ -59,6 +73,7 @@ if (is_dir($errorLogDirectory) && is_writable($errorLogDirectory)) {
 
 require_once __DIR__ . '/common/common_db.php';
 require_once __DIR__ . '/validation.php';
+require_once __DIR__ . '/capabilities.php';
 require_once dirname(__DIR__) . '/config/common_feeds.php';
 require_once __DIR__ . '/dashboard_widget.php';
 require_once __DIR__ . '/openai_widget.php';

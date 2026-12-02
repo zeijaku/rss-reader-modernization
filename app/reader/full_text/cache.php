@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 final class ReaderFullTextCache
 {
-    private const SCHEMA_VERSION = 2;
+    private const SCHEMA_VERSION = 3;
     private const FILE_PREFIX = 'reader-full-text-v1-';
     private const FUTURE_CLOCK_TOLERANCE_SECONDS = 300;
 
@@ -25,9 +25,10 @@ final class ReaderFullTextCache
         private readonly int $ttlSeconds,
         private readonly int $staleMaxAgeSeconds,
         private readonly int $maxBodyBytes,
+        private readonly int $ownerId,
         ?Closure $clock = null
     ) {
-        if ($directory === '' || str_contains($directory, "\0")) {
+        if ($ownerId <= 0 || $directory === '' || str_contains($directory, "\0")) {
             throw new InvalidArgumentException('Reader Full Text cache directory must be non-empty.');
         }
         if ($ttlSeconds <= 0 || $staleMaxAgeSeconds < $ttlSeconds || $maxBodyBytes <= 0) {
@@ -38,7 +39,7 @@ final class ReaderFullTextCache
 
     public function cachePath(string $sourceUrl): string
     {
-        return $this->directory . DIRECTORY_SEPARATOR . self::FILE_PREFIX . hash('sha256', $sourceUrl) . '.json';
+        return $this->directory . DIRECTORY_SEPARATOR . self::FILE_PREFIX . hash('sha256', $this->ownerId . "\0" . $sourceUrl) . '.json';
     }
 
     /** @return array<string,mixed>|null */
@@ -70,6 +71,7 @@ final class ReaderFullTextCache
         }
         if (!is_array($payload)
             || ($payload['schema'] ?? null) !== self::SCHEMA_VERSION
+            || ($payload['owner_id'] ?? null) !== $this->ownerId
             || !is_string($payload['source_url'] ?? null)
             || !hash_equals($sourceUrl, (string) $payload['source_url'])
             || !is_string($payload['effective_url'] ?? null)
@@ -164,6 +166,7 @@ final class ReaderFullTextCache
 
         $payload = [
             'schema' => self::SCHEMA_VERSION,
+            'owner_id' => $this->ownerId,
             'source_url' => $sourceUrl,
             'effective_url' => $effectiveUrl,
             'status' => $status,

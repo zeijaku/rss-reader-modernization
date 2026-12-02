@@ -10,6 +10,9 @@ function login_throttle_directory(): string
 function login_throttle_prepare_directory(): string
 {
     $directory = login_throttle_directory();
+    if (is_link($directory)) {
+        throw new RuntimeException('Login throttle storage must not be a symlink.');
+    }
     if (!is_dir($directory)) {
         if (!@mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new RuntimeException('Unable to create login throttle storage.');
@@ -42,7 +45,15 @@ function login_throttle_path(string $scope, string $value): string
 function login_throttle_mutate(string $scope, string $value, callable $mutator): array
 {
     $path = login_throttle_path($scope, $value);
-    $handle = fopen($path, 'c+');
+    if (is_link($path)) {
+        throw new RuntimeException('Login throttle state must not be a symlink.');
+    }
+    $oldUmask = umask(0077);
+    try {
+        $handle = @fopen($path, 'c+');
+    } finally {
+        umask($oldUmask);
+    }
     if ($handle === false) {
         throw new RuntimeException('Unable to open login throttle state.');
     }
@@ -53,8 +64,15 @@ function login_throttle_mutate(string $scope, string $value, callable $mutator):
         }
 
         rewind($handle);
-        $raw = stream_get_contents($handle);
-        $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+        // Refuse damaged state rather than silently resetting the attempt budget.
+        $raw = stream_get_contents($handle, 262145);
+        if (!is_string($raw) || strlen($raw) > 262144) {
+            throw new RuntimeException('Login throttle state is unavailable.');
+        }
+        $decoded = $raw !== '' ? json_decode($raw, true) : ['failures' => [], 'blocked_until' => 0];
+        if (!is_array($decoded) || !is_array($decoded['failures'] ?? null) || !is_int($decoded['blocked_until'] ?? null)) {
+            throw new RuntimeException('Login throttle state is invalid.');
+        }
         $state = [
             'failures' => is_array($decoded['failures'] ?? null)
                 ? array_values(array_map('intval', $decoded['failures']))
@@ -64,9 +82,10 @@ function login_throttle_mutate(string $scope, string $value, callable $mutator):
 
         $state = $mutator($state);
         rewind($handle);
-        ftruncate($handle, 0);
-        fwrite($handle, json_encode($state, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-        fflush($handle);
+        $payload = json_encode($state, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        if (!ftruncate($handle, 0) || fwrite($handle, $payload) !== strlen($payload) || !fflush($handle)) {
+            throw new RuntimeException('Unable to persist login throttle state.');
+        }
         flock($handle, LOCK_UN);
         return $state;
     } finally {
@@ -74,11 +93,58 @@ function login_throttle_mutate(string $scope, string $value, callable $mutator):
     }
 }
 
+
+/**
+ * Reserve an attempt before expensive credential verification. The original
+ * failure counters remain for policy/backward compatibility. This independent
+ * admission bucket closes the status/record-failure concurrency window.
+ * Counts all admitted attempts; never records credentials or raw identifiers.
+ */
+function login_throttle_reserve_attempt(string $scope, string $value, int $maximum, int $window, int $blockSeconds, int $now): array
+{
+    $admitted = false;
+    $state = login_throttle_mutate($scope, $value, static function (array $state) use ($maximum, $window, $blockSeconds, $now, &$admitted): array {
+        if ($state['blocked_until'] > $now) {
+            return $state;
+        }
+        if ($state['blocked_until'] > 0) {
+            $state = ['failures' => [], 'blocked_until' => 0];
+        }
+        $state['failures'] = array_values(array_filter(
+            $state['failures'], static fn(int $ts): bool => $ts >= ($now - $window) && $ts <= $now
+        ));
+        if (count($state['failures']) >= $maximum) {
+            $state['blocked_until'] = $now + $blockSeconds;
+            return $state;
+        }
+        $state['failures'][] = $now;
+        if (count($state['failures']) >= $maximum) {
+            $state['blocked_until'] = $now + $blockSeconds;
+        }
+        $admitted = true;
+        return $state;
+    });
+    return ['blocked' => !$admitted, 'retry_after' => $admitted ? 0 : max(1, $state['blocked_until'] - $now)];
+}
+
+function login_throttle_reset_pair(string $scope, string $value): void
+{
+    // Do not unlink an inode which may still be locked by another worker.
+    login_throttle_mutate($scope, $value, static fn(array $state): array => ['failures' => [], 'blocked_until' => 0]);
+}
+
 /** @return array{blocked:bool,retry_after:int} */
-function login_throttle_status(string $identityKey, string $ipAddress, ?int $now = null): array
+function login_throttle_status(string $identityKey, string $ipAddress, ?int $now = null, bool $reserve = false): array
 {
     $now ??= time();
     $pairValue = $identityKey . "\0" . $ipAddress;
+    if ($reserve) {
+        // IP first: a blocked IP cannot create unbounded new pair-state files.
+        $ipAdmission = login_throttle_reserve_attempt('attempt-ip', $ipAddress, LOGIN_RATE_MAX_IP, LOGIN_RATE_WINDOW, LOGIN_RATE_BLOCK_SECONDS, $now);
+        if ($ipAdmission['blocked']) { return $ipAdmission; }
+        $pairAdmission = login_throttle_reserve_attempt('attempt-pair', $pairValue, LOGIN_RATE_MAX_PAIR, LOGIN_RATE_WINDOW, LOGIN_RATE_BLOCK_SECONDS, $now);
+        if ($pairAdmission['blocked']) { return $pairAdmission; }
+    }
 
     $pair = login_throttle_mutate('pair', $pairValue, static function (array $state) use ($now): array {
         $state['failures'] = array_values(array_filter(
@@ -126,6 +192,7 @@ function login_throttle_record_bucket(string $scope, string $value, int $maximum
             static fn(int $timestamp): bool => $timestamp >= ($now - LOGIN_RATE_WINDOW)
         ));
         $state['failures'][] = $now;
+        $state['failures'] = array_slice($state['failures'], -$maximum);
         if (count($state['failures']) >= $maximum) {
             $state['blocked_until'] = max($state['blocked_until'], $now + LOGIN_RATE_BLOCK_SECONDS);
         }
@@ -135,10 +202,9 @@ function login_throttle_record_bucket(string $scope, string $value, int $maximum
 
 function login_throttle_record_success(string $identityKey, string $ipAddress): void
 {
-    $pairPath = login_throttle_path('pair', $identityKey . "\0" . $ipAddress);
-    if (is_file($pairPath)) {
-        @unlink($pairPath);
-    }
+    $pairValue = $identityKey . "\0" . $ipAddress;
+    login_throttle_reset_pair('pair', $pairValue);
+    login_throttle_reset_pair('attempt-pair', $pairValue);
 }
 
 /**
@@ -198,11 +264,17 @@ function auth_2fa_throttle_identity(int $userId): string
 }
 
 /** @return array{blocked:bool,retry_after:int} */
-function auth_2fa_throttle_status(int $userId, string $ipAddress, ?int $now = null): array
+function auth_2fa_throttle_status(int $userId, string $ipAddress, ?int $now = null, bool $reserve = false): array
 {
     $now ??= time();
     $identity = auth_2fa_throttle_identity($userId);
     $pairValue = $identity . "\0" . $ipAddress;
+    if ($reserve) {
+        $ipAdmission = login_throttle_reserve_attempt('2fa-attempt-ip', $ipAddress, AUTH_2FA_RATE_MAX_IP, AUTH_2FA_RATE_WINDOW, AUTH_2FA_RATE_BLOCK_SECONDS, $now);
+        if ($ipAdmission['blocked']) { return $ipAdmission; }
+        $pairAdmission = login_throttle_reserve_attempt('2fa-attempt-pair', $pairValue, AUTH_2FA_RATE_MAX_PAIR, AUTH_2FA_RATE_WINDOW, AUTH_2FA_RATE_BLOCK_SECONDS, $now);
+        if ($pairAdmission['blocked']) { return $pairAdmission; }
+    }
 
     $prune = static function (array $state) use ($now): array {
         $state['failures'] = array_values(array_filter(
@@ -240,6 +312,7 @@ function auth_2fa_throttle_record_bucket(string $scope, string $value, int $maxi
             static fn(int $timestamp): bool => $timestamp >= ($now - AUTH_2FA_RATE_WINDOW)
         ));
         $state['failures'][] = $now;
+        $state['failures'] = array_slice($state['failures'], -$maximum);
         if (count($state['failures']) >= $maximum) {
             $state['blocked_until'] = max($state['blocked_until'], $now + AUTH_2FA_RATE_BLOCK_SECONDS);
         }
@@ -250,8 +323,7 @@ function auth_2fa_throttle_record_bucket(string $scope, string $value, int $maxi
 function auth_2fa_throttle_record_success(int $userId, string $ipAddress): void
 {
     $identity = auth_2fa_throttle_identity($userId);
-    $path = login_throttle_path('2fa-pair', $identity . "\0" . $ipAddress);
-    if (is_file($path)) {
-        @unlink($path);
-    }
+    $pairValue = $identity . "\0" . $ipAddress;
+    login_throttle_reset_pair('2fa-pair', $pairValue);
+    login_throttle_reset_pair('2fa-attempt-pair', $pairValue);
 }

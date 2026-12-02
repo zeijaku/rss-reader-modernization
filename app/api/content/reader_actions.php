@@ -52,7 +52,7 @@ function api_feed_reader_full_text(int $userId, array $input): array
     }
 
     try {
-        $loaded = ReaderFullTextService::fromRuntimeConfiguration()->load($articleUrl);
+        $loaded = ReaderFullTextService::fromRuntimeConfiguration($userId)->load($articleUrl);
     } catch (Throwable $exception) {
         return api_feed_internal_failure('feed.reader.full_text', $userId, $contentId, $exception);
     }

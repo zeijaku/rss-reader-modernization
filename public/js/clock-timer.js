@@ -1332,7 +1332,8 @@
         if (location === null) {
             return;
         }
-        common.apiRequest('widget.list', {widget_location: String(location)}, 5000)
+        (typeof common.initialWidgetList === 'function' ? common.initialWidgetList(location)
+            : common.apiRequest('widget.list', {widget_location: String(location)}, 5000))
             .done(function (data) {
                 var result = common.responseData(data);
                 var widgets = result && $.isArray(result.widgets) ? result.widgets : [];
@@ -1768,7 +1769,8 @@
         if (location === null) {
             return;
         }
-        common.apiRequest('widget.list', {widget_location: String(location)}, 5000)
+        (typeof common.initialWidgetList === 'function' ? common.initialWidgetList(location)
+            : common.apiRequest('widget.list', {widget_location: String(location)}, 5000))
             .done(function (data) {
                 var result = common.responseData(data);
                 var widgets = result && $.isArray(result.widgets) ? result.widgets : [];

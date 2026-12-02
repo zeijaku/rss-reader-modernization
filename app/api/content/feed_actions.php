@@ -17,10 +17,10 @@ function api_feed_keyword_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('RSS Highlight keyword create failed: ' . $exception->getMessage());
+        error_log('RSS Highlight keyword create failed: ' . $exception::class);
         return api_error('feed_keyword_unavailable', 'RSS Highlight keyword could not be saved.', 503);
     } catch (RuntimeException $exception) {
-        error_log('RSS Highlight keyword create failed: ' . $exception->getMessage());
+        error_log('RSS Highlight keyword create failed: ' . $exception::class);
         return api_error('feed_keyword_unavailable', 'RSS Highlight keyword could not be saved.', 503);
     }
 
@@ -40,10 +40,10 @@ function api_feed_keyword_delete(int $userId, array $input): array
             return api_error('not_found', 'RSS Highlight keyword was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('RSS Highlight keyword delete failed: ' . $exception->getMessage());
+        error_log('RSS Highlight keyword delete failed: ' . $exception::class);
         return api_error('feed_keyword_unavailable', 'RSS Highlight keyword could not be removed.', 503);
     } catch (RuntimeException $exception) {
-        error_log('RSS Highlight keyword delete failed: ' . $exception->getMessage());
+        error_log('RSS Highlight keyword delete failed: ' . $exception::class);
         return api_error('feed_keyword_unavailable', 'RSS Highlight keyword could not be removed.', 503);
     }
 
@@ -303,11 +303,10 @@ function api_feed_new_clear(int $userId, array $input): array
         $cleared = feed_item_state_mark_seen($userId, $contentId, $itemIdentity);
     } catch (Throwable $exception) {
         error_log(sprintf(
-            'Feed NEW clear failed user_id=%d content_id=%d [%s]: %s',
+            'Feed NEW clear failed user_id=%d content_id=%d [%s]',
             $userId,
             $contentId,
-            $exception::class,
-            $exception->getMessage()
+            $exception::class
         ));
         return api_error('feed_item_state_unavailable', 'Feed item state could not be updated.', 503);
     }

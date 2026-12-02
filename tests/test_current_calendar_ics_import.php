@@ -97,6 +97,28 @@ $badInterval=['source_id'=>'1','ics'=>import_ics(import_event('badinterval','bad
 $p=import_preview($badInterval); import_check($p['counts']['unsupported']===1&&!$p['can_apply'],'malformed interval rejected');
 $badSyntax=['source_id'=>'1','ics'=>"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nEND:VCALENDAR\r\n"];
 import_check(api_dispatch('calendar.transfer.preview',7,$badSyntax)['status']===422,'invalid component rejected');
+// Exercise the internal SQL boundary with malformed server-side plans.
+$validValues=['title'=>'valid','note'=>'','start_date'=>'2026-11-27','end_date'=>'2026-11-28',
+    'all_day'=>1,'start_time'=>null,'end_time'=>null,'url'=>'','location'=>'','repeat_type'=>'none',
+    'repeat_until'=>null,'color'=>'blue','deadline_highlight'=>0,'reminder'=>'none'];
+$before=calendar_active_event_count($pdo,7);
+$beforeSources=(int)$pdo->query("SELECT COUNT(*) FROM $sources")->fetchColumn();
+foreach ([$validValues+['owner'=>8],array_diff_key($validValues,['note'=>true]),
+    $validValues+['title = NULL'=>1]] as $invalidValues) {
+    try {
+        calendar_import_apply($pdo,7,['source_id'=>null,'target'=>'new','name'=>'must not create','color'=>'blue'],
+            ['actions'=>[['values'=>$invalidValues]],'marks'=>[]]);
+        throw new RuntimeException('invalid internal SQL fields accepted');
+    } catch (InvalidArgumentException $e) {
+        import_check($e->getMessage()==='Calendar import fields are invalid.','invalid internal SQL fields rejected before writes');
+    }
+}
+import_check(calendar_active_event_count($pdo,7)===$before&&(int)$pdo->query("SELECT COUNT(*) FROM $sources")->fetchColumn()===$beforeSources,'invalid internal plans leave Calendar unchanged');
+$literalTitle="O'Reilly; SELECT 1 --";
+$literal=['source_id'=>'1','ics'=>import_ics(import_event('sql-text',str_replace(';','\\;',$literalTitle)))];
+$p=import_preview($literal);
+import_check(import_execute($literal,$p)['status']===200,'SQL-like ICS title imports normally');
+import_check($pdo->query("SELECT calendar_event_title FROM $events WHERE calendar_event_ics_uid='sql-text'")->fetchColumn()===$literalTitle,'SQL-like ICS title remains literal data');
 $rollback=['source_id'=>'1','ics'=>import_ics(import_event('rollback1','first').import_event('rollback2','second'))];
 $p=import_preview($rollback); $before=calendar_active_event_count($pdo,7);
 $pdo->exec("CREATE TRIGGER force_import_failure BEFORE INSERT ON $events WHEN NEW.calendar_event_title='second' BEGIN SELECT RAISE(ABORT,'forced'); END");

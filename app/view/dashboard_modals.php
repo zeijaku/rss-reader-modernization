@@ -860,6 +860,7 @@ $dashboardAccountSecurityState = account_security_view_state((int) $currentUserI
             </div>
             <div class="modal-body tab-content">
                 <div class="tab-pane active" id="accountBasicPane" role="tabpanel" aria-labelledby="accountBasicTab" tabindex="0">
+                <p class="small text-muted mb-3">2FAが有効な場合は、変更前にセキュリティタブの「本人確認」で認証してください。</p>
                 <section aria-labelledby="accountEmailTitle">
                     <h6 id="accountEmailTitle">メールアドレス変更</h6>
                     <p class="small text-muted">現在のメールアドレスは画面には表示していません。変更後は新しいメールアドレスでLoginしてください。</p>
@@ -875,7 +876,7 @@ $dashboardAccountSecurityState = account_security_view_state((int) $currentUserI
                     <form id="accountPasswordForm" method="post" action="./" autocomplete="on">
                         <input type="text" name="username" value="" autocomplete="username" class="visually-hidden" tabindex="-1" aria-hidden="true">
                         <div class="mb-3"><label class="form-label" for="accountCurrentPassword"><small class="text-dark">現在のパスワード</small></label><input type="password" class="form-control accountCurrentPassword" id="accountCurrentPassword" name="current_password" maxlength="<?php echo (int) AUTH_PASSWORD_MAX_LENGTH; ?>" autocomplete="current-password" required></div>
-                        <div class="mb-3"><label class="form-label" for="accountNewPassword"><small class="text-dark">新しいパスワード</small></label><input type="password" class="form-control accountNewPassword" id="accountNewPassword" name="new_password" minlength="<?php echo (int) AUTH_PASSWORD_MIN_LENGTH; ?>" maxlength="<?php echo (int) AUTH_PASSWORD_MAX_LENGTH; ?>" autocomplete="new-password" aria-describedby="accountPasswordHelp" required><small id="accountPasswordHelp" class="form-text text-muted"><?php echo (int) AUTH_PASSWORD_MIN_LENGTH; ?>文字以上<?php echo (int) AUTH_PASSWORD_MAX_LENGTH; ?>文字以下で入力してください。</small></div>
+                        <div class="mb-3"><label class="form-label" for="accountNewPassword"><small class="text-dark">新しいパスワード</small></label><input type="password" class="form-control accountNewPassword" id="accountNewPassword" name="new_password" minlength="<?php echo (int) AUTH_PASSWORD_MIN_LENGTH; ?>" maxlength="<?php echo (int) AUTH_PASSWORD_MAX_LENGTH; ?>" autocomplete="new-password" aria-describedby="accountPasswordHelp" required><small id="accountPasswordHelp" class="form-text text-muted"><?php echo (int) AUTH_PASSWORD_MIN_LENGTH; ?>文字以上、<?php echo min(72, (int) AUTH_PASSWORD_MAX_LENGTH); ?>バイト以下で、よく使われるパスワード以外を入力してください。</small></div>
                         <div class="mb-3"><label class="form-label" for="accountNewPasswordConfirmation"><small class="text-dark">新しいパスワード（確認）</small></label><input type="password" class="form-control accountNewPasswordConfirmation" id="accountNewPasswordConfirmation" name="new_password_confirmation" minlength="<?php echo (int) AUTH_PASSWORD_MIN_LENGTH; ?>" maxlength="<?php echo (int) AUTH_PASSWORD_MAX_LENGTH; ?>" autocomplete="new-password" required></div>
                         <div class="text-end"><button type="submit" class="btn btn-primary">パスワードを変更</button></div>
                     </form>

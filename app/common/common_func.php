@@ -124,12 +124,18 @@ require_once dirname(__DIR__) . '/feed/feed_parser.php';
             return;
         }
 
-        $remoteAddress = $_SERVER['REMOTE_ADDR'] ?? '-';
+        // Keep the legacy text column layout, but omit sensitive/request-controlled values.
+        $remoteAddress = '-';
         $method = $_SERVER['REQUEST_METHOD'] ?? '-';
-        $requestUri = $_SERVER['REQUEST_URI'] ?? '-';
+        $method = in_array($method, ['GET', 'POST', 'HEAD', 'OPTIONS'], true) ? $method : '-';
+        $script = $_SERVER['SCRIPT_NAME'] ?? '';
+        $route = is_string($script) && class_exists('AppCommunicationLog', false)
+            ? AppCommunicationLog::httpRoute($script) : null;
+        $requestUri = $route ?? '-';
         $protocol = $_SERVER['SERVER_PROTOCOL'] ?? '-';
-        $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? '-';
-        $referer = $_SERVER['HTTP_REFERER'] ?? '-';
+        $protocol = in_array($protocol, ['HTTP/1.0', 'HTTP/1.1', 'HTTP/2', 'HTTP/2.0', 'HTTP/3'], true) ? $protocol : '-';
+        $userAgent = '-';
+        $referer = '-';
         $date = new DateTimeImmutable('now', new DateTimeZone('Asia/Tokyo'));
 
         $record = sprintf(
@@ -151,6 +157,6 @@ require_once dirname(__DIR__) . '/feed/feed_parser.php';
             return;
         }
 
-        file_put_contents($logPath, $record, FILE_APPEND | LOCK_EX);
+        @file_put_contents($logPath, $record, FILE_APPEND | LOCK_EX);
     }
 /* End of common_func.php */

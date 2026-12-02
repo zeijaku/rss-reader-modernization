@@ -30,7 +30,7 @@ function api_content_create(int $userId, array $input): array
     try {
         $contentId = dashboard_widget_create_feed($userId, $url, $style, $location, $width, $height, $itemLimit);
     } catch (PDOException $exception) {
-        error_log('Dashboard Widget create failed: ' . $exception->getMessage());
+        error_log('Dashboard Widget create failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Dashboard Widget migration is required.', 503);
     }
     return api_success(['content_id' => $contentId], 201);
@@ -71,7 +71,7 @@ function api_content_update(int $userId, array $input): array
             return api_error('not_found', 'Content was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Dashboard Widget update failed: ' . $exception->getMessage());
+        error_log('Dashboard Widget update failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Dashboard Widget migration is required.', 503);
     }
     return api_success(['content_id' => $contentId]);
@@ -94,7 +94,7 @@ function api_content_delete(int $userId, array $input): array
             return api_error('not_found', 'Content was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Dashboard Widget delete failed: ' . $exception->getMessage());
+        error_log('Dashboard Widget delete failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Dashboard Widget migration is required.', 503);
     }
     return api_success(['content_id' => $contentId]);

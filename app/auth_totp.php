@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/crypto_keyring.php';
+
 final class AppTotpException extends RuntimeException
 {
 }
@@ -126,6 +128,25 @@ function auth_totp_crypto_key(): string
     return $key;
 }
 
+function auth_totp_crypto_read_key(string $id): string
+{
+    try {
+        return app_crypto_read_key(auth_totp_crypto_key_id(), (string) APP_TOTP_SECRET_KEY_B64,
+            'APP_TOTP_SECRET_OLD_KEYS_JSON', $id, static function (string $encoded): string {
+                if (!function_exists('sodium_crypto_aead_xchacha20poly1305_ietf_encrypt')) {
+                    throw new AppTotpException('Sodium extension is unavailable.');
+                }
+                $key = base64_decode(trim($encoded), true);
+                if (!is_string($key) || strlen($key) !== SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES) {
+                    throw new AppTotpException('Credential key is invalid.');
+                }
+                return $key;
+            });
+    } catch (RuntimeException $exception) {
+        throw new AppTotpException('Credential key is unavailable.');
+    }
+}
+
 function auth_totp_crypto_aad(int $userId): string
 {
     if ($userId <= 0) {
@@ -162,7 +183,7 @@ function auth_totp_encrypt_secret(int $userId, string $secret): string
 function auth_totp_decrypt_secret(int $userId, string $envelope): string
 {
     $parts = explode('.', $envelope);
-    if (count($parts) !== 4 || $parts[0] !== 'v1' || !hash_equals(auth_totp_crypto_key_id(), $parts[1])) {
+    if (count($parts) !== 4 || $parts[0] !== 'v1') {
         throw new AppTotpException('TOTP secret envelope is invalid.');
     }
 
@@ -174,7 +195,7 @@ function auth_totp_decrypt_secret(int $userId, string $envelope): string
         throw new AppTotpException('TOTP secret envelope is invalid.');
     }
 
-    $key = auth_totp_crypto_key();
+    $key = auth_totp_crypto_read_key($parts[1]);
     try {
         $secret = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(
             $ciphertext,
@@ -437,13 +458,14 @@ function auth_totp_enable_with_code(int $userId, string $code, ?int $timestamp =
         $stmt = conn_db()->prepare(
             'UPDATE ' . db_table_name('auth_totp') . ' SET auth_totp_enabled_at = :enabled_at, '
             . 'auth_totp_updated_at = :updated_at, auth_totp_last_used_step = :last_used_step '
-            . 'WHERE auth_totp_user_id = :user_id AND auth_totp_enabled_at IS NULL'
+            . 'WHERE auth_totp_user_id = :user_id AND auth_totp_enabled_at IS NULL AND auth_totp_secret = :expected_secret'
         );
         $stmt->execute([
             ':enabled_at' => $now,
             ':updated_at' => $now,
             ':last_used_step' => $step,
             ':user_id' => $userId,
+            ':expected_secret' => (string) $row['auth_totp_secret'],
         ]);
         if ($stmt->rowCount() !== 1) {
             return ['ok' => false, 'reason' => 'state_changed'];
@@ -474,13 +496,14 @@ function auth_totp_verify_enabled_code(int $userId, string $code, ?int $timestam
         $stmt = conn_db()->prepare(
             'UPDATE ' . db_table_name('auth_totp') . ' SET auth_totp_last_used_step = :last_used_step, '
             . 'auth_totp_updated_at = :updated_at WHERE auth_totp_user_id = :user_id '
-            . 'AND auth_totp_enabled_at IS NOT NULL '
+            . 'AND auth_totp_enabled_at IS NOT NULL AND auth_totp_secret = :expected_secret '
             . 'AND (auth_totp_last_used_step IS NULL OR auth_totp_last_used_step < :compare_step)'
         );
         $stmt->execute([
             ':last_used_step' => $step,
             ':updated_at' => app_now(),
             ':user_id' => $userId,
+            ':expected_secret' => (string) $row['auth_totp_secret'],
             ':compare_step' => $step,
         ]);
         return $stmt->rowCount() === 1;

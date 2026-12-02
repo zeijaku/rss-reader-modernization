@@ -100,6 +100,8 @@ function account_security_audit_event_label(string $event): string
         'logout' => 'ログアウト',
         'two_factor' => '2FA確認',
         'recovery_code' => 'Recovery Code使用',
+        'totp_begin' => '2FA設定開始',
+        'totp_provisioning' => '2FA登録情報表示',
         'totp_enable' => '2FA有効化',
         'totp_disable' => '2FA解除',
         'recovery_codes_generate' => 'Recovery Code生成 / 再生成',
@@ -226,6 +228,15 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
                 <p class="small text-muted mt-2 mb-0" data-account-totp-help>2FA状態を読み込めませんでした。Migration 022とサーバー設定を確認してください。</p>
             <?php endif; ?>
 
+            <?php if ($totpAvailable): ?>
+                <div class="mt-3" data-account-enrollment-reauth<?php echo $totpState === 'enabled' ? ' hidden' : ''; ?>>
+                    <label class="form-label small fw-bold w-100">現在のパスワード（2FA設定・QR表示）
+                        <input type="password" class="form-control mt-1" autocomplete="current-password" maxlength="<?php echo $passwordMaxLength; ?>" data-account-enrollment-password>
+                    </label>
+                    <p class="small text-muted mb-0">設定開始またはQRコードの表示前に、現在のパスワードを入力してください。</p>
+                </div>
+            <?php endif; ?>
+
             <div class="border-top mt-3 pt-3" data-account-recovery-codes data-account-recovery-remaining="<?php echo $recoveryRemaining; ?>"<?php echo $totpState === 'enabled' ? '' : ' hidden'; ?>>
                 <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-start gap-2">
                     <div>
@@ -241,12 +252,15 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
                     <details class="mt-3" data-account-recovery-manage<?php echo $recoveryManageOpen ? ' open' : ''; ?>>
                         <summary class="small fw-bold">Recovery Codeを<?php echo $recoveryConfigured ? '再生成' : '生成'; ?>する</summary>
                         <div class="mt-3">
+                            <label class="form-label small fw-bold w-100">現在のパスワード
+                                <input type="password" class="form-control mt-1" autocomplete="current-password" maxlength="<?php echo $passwordMaxLength; ?>" data-account-recovery-password>
+                            </label>
                             <label class="form-label small fw-bold">確認用のAuthenticator 6桁コード</label>
                             <div class="input-group">
                                 <input type="text" class="form-control" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="123456" aria-label="Recovery Code生成確認用Authenticatorコード" data-account-recovery-totp>
                                 <button type="button" class="btn btn-outline-primary" data-account-recovery-generate><i class="fas fa-key" aria-hidden="true"></i> <?php echo $recoveryConfigured ? '再生成する' : '生成する'; ?></button>
                             </div>
-                            <p class="small text-muted mt-2 mb-0">生成には現在のAuthenticatorコードを確認します。再生成すると、それまでのRecovery Codeはすべて無効になります。</p>
+                            <p class="small text-muted mt-2 mb-0">生成には現在のパスワードとAuthenticatorコードを確認します。新規コードは24文字です。既存の16文字コードも引き続き使用できます。再生成すると、それまでのRecovery Codeはすべて無効になります。</p>
                             <div class="mt-3" data-account-recovery-result hidden>
                                 <div class="alert alert-warning py-2 small" role="alert"><strong>この10個はこの画面に一度だけ表示します。</strong> Account Settingsを閉じる前に安全な場所へ保存してください。</div>
                                 <div class="row g-2" data-account-recovery-list></div>
@@ -257,7 +271,7 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
                 <?php endif; ?>
             </div>
 
-            <?php if ($totpAvailable && $totpState !== 'enabled'): ?>
+            <?php if ($totpAvailable): ?>
                 <div class="border-top mt-3 pt-3" data-account-totp-provisioning hidden>
                     <p class="small mb-2"><strong>AuthenticatorアプリでQRコードを読み取ってください。</strong></p>
                     <div class="text-center mb-2">
@@ -270,21 +284,24 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
                         <code class="d-block border rounded bg-light p-2 text-break user-select-all" data-account-totp-secret></code>
                     </details>
                     <div class="border-top mt-3 pt-3" data-account-totp-confirm>
+                        <label class="form-label small fw-bold w-100">現在のパスワード
+                            <input type="password" class="form-control mt-1" autocomplete="current-password" maxlength="<?php echo $passwordMaxLength; ?>" data-account-enrollment-confirm-password>
+                        </label>
                         <label class="form-label small fw-bold">Authenticatorに表示された6桁コード</label>
                         <div class="input-group">
                             <input type="text" class="form-control" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="123456" aria-label="Authenticatorの6桁コード" data-account-totp-code>
                             <button type="button" class="btn btn-primary" data-account-totp-confirm-button><i class="fas fa-check" aria-hidden="true"></i> 2FAを有効にする</button>
                         </div>
-                        <p class="small text-muted mt-2 mb-0">最初の6桁コードが一致したときだけ2FAを有効にします。</p>
+                        <p class="small text-muted mt-2 mb-0">現在のパスワードと最初の6桁コードが一致したときだけ2FAを有効にします。</p>
                     </div>
                 </div>
             <?php endif; ?>
         </div>
         <div class="mt-3" data-account-sensitive-actions<?php echo $totpState === 'enabled' ? '' : ' hidden'; ?>>
             <details data-account-security-manage>
-                <summary class="small fw-bold">2FAを解除・再設定する</summary>
+                <summary class="small fw-bold">本人確認・2FA解除／再設定</summary>
                 <div class="border rounded bg-light p-3 mt-3">
-                    <p class="small mb-2"><strong>Security設定の変更前に本人確認を行います。</strong></p>
+                    <p class="small mb-2"><strong>メールアドレス・パスワード変更や2FA解除の前に本人確認を行います。</strong></p>
                     <p class="small text-muted mb-3">現在のPasswordと、AuthenticatorまたはRecovery Codeの両方を確認します。本人確認は<?php echo $stepUpMinutes; ?>分間だけ有効です。</p>
 
                     <form data-account-stepup-form<?php echo $stepUpValid ? ' hidden' : ''; ?>>
@@ -313,7 +330,7 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
                     </form>
 
                     <div data-account-stepup-granted<?php echo $stepUpValid ? '' : ' hidden'; ?>>
-                        <div class="alert alert-success py-2 small" role="status"><i class="fas fa-check-circle" aria-hidden="true"></i> 本人確認済みです。短時間だけSecurity設定を変更できます。</div>
+                        <div class="alert alert-success py-2 small" role="status"><i class="fas fa-check-circle" aria-hidden="true"></i> 本人確認済みです。短時間だけ基本設定の変更や2FA解除ができます。</div>
                         <div class="border-top pt-3">
                             <p class="small mb-2"><strong>2段階認証を解除</strong></p>
                             <p class="small text-danger mb-2">解除すると次回LoginからAuthenticator確認を行いません。Recovery Codeもすべて無効になります。</p>
@@ -346,6 +363,11 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
             <?php if (!$sessionsAvailable): ?>
                 <p class="small text-warning mt-3 mb-0">Session Managementを読み込めませんでした。Migration 023が適用されていることを確認してください。</p>
             <?php else: ?>
+                <div class="mt-3" data-account-session-password-wrap<?php echo $otherSessionCount > 0 ? '' : ' hidden'; ?>>
+                    <label class="form-label small fw-bold" for="accountSessionCurrentPassword">他のSessionをLogoutするための現在のパスワード</label>
+                    <input type="password" id="accountSessionCurrentPassword" class="form-control" maxlength="<?php echo $passwordMaxLength; ?>" autocomplete="current-password" data-account-session-password>
+                    <p class="small text-muted mt-1 mb-0">操作ごとに本人確認します。現在のBrowserの通常Logoutは従来どおりです。</p>
+                </div>
                 <div class="mt-3" data-account-session-list>
                     <?php foreach ($sessions as $session): ?>
                         <?php
@@ -430,6 +452,7 @@ function account_security_activity_render(array $state): void
                     <?php endforeach; ?>
                 <?php endif; ?>
                 <p class="small text-muted mt-2 mb-0">Password、認証コード、Recovery Code、Secret、Session ID、IP Address全文はSecurity Activityへ保存しません。</p>
+                <p class="small text-muted mb-0">アカウントに紐付いた履歴のみ表示します。以前の帰属不明なログイン失敗履歴は表示されません。</p>
             </div>
         </div>
     <?php

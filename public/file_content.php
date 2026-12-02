@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/user_file.php';
 require_once dirname(__DIR__) . '/app/file_library.php';
 
@@ -37,6 +38,10 @@ if ($fileId === null || $mode === null) {
     file_content_error(404, 'File not found.');
 }
 
+$limit = api_rate_limit_direct_error($userId, 'file.direct.content');
+if ($limit !== null) {
+    file_content_error($limit['status'], $limit['message']);
+}
 app_session_release();
 
 try {
@@ -80,6 +85,6 @@ try {
     readfile($path);
     exit;
 } catch (Throwable $exception) {
-    error_log('File Library content endpoint failed: ' . $exception->getMessage());
+    error_log('File Library content endpoint failed: ' . $exception::class);
     file_content_error(500, 'File operation failed.');
 }

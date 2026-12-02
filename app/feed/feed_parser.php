@@ -83,7 +83,13 @@ class FeedParser
         $previousUseErrors = libxml_use_internal_errors(true);
         libxml_clear_errors();
         try {
-            $xml = simplexml_load_string($contents, 'SimpleXMLElement', LIBXML_NOCDATA | LIBXML_NONET);
+            $flags = LIBXML_NOCDATA | LIBXML_NONET;
+            // PHP 8.4/libxml >= 2.13 can explicitly disable external entities.
+            // Older supported runtimes retain the existing non-expanding parser.
+            if (defined('LIBXML_NO_XXE')) {
+                $flags |= constant('LIBXML_NO_XXE');
+            }
+            $xml = simplexml_load_string($contents, 'SimpleXMLElement', $flags);
             if ($xml === false) {
                 $errors = libxml_get_errors();
                 $firstError = $errors[0] ?? null;

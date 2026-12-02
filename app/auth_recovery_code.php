@@ -3,10 +3,11 @@
 declare(strict_types=1);
 
 const AUTH_RECOVERY_CODE_COUNT = 10;
-const AUTH_RECOVERY_CODE_LENGTH = 16;
+const AUTH_RECOVERY_CODE_LEGACY_LENGTH = 16;
+const AUTH_RECOVERY_CODE_LENGTH = 24;
 const AUTH_RECOVERY_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-/** Normalize a user-entered Recovery Code to its 16-character canonical value. */
+/** Accept legacy 16-character and current 24-character codes without changing their identity. */
 function auth_recovery_code_normalize(string $code): ?string
 {
     $code = strtoupper(trim($code));
@@ -15,8 +16,8 @@ function auth_recovery_code_normalize(string $code): ?string
     }
 
     $code = str_replace(['-', ' '], '', $code);
-    if (strlen($code) !== AUTH_RECOVERY_CODE_LENGTH
-        || preg_match('/\A[A-HJ-NP-Z2-9]{16}\z/D', $code) !== 1) {
+    if (!in_array(strlen($code), [AUTH_RECOVERY_CODE_LEGACY_LENGTH, AUTH_RECOVERY_CODE_LENGTH], true)
+        || preg_match('/\A(?:[A-HJ-NP-Z2-9]{16}|[A-HJ-NP-Z2-9]{24})\z/D', $code) !== 1) {
         return null;
     }
 
@@ -25,7 +26,7 @@ function auth_recovery_code_normalize(string $code): ?string
 
 function auth_recovery_code_format(string $normalized): string
 {
-    if (preg_match('/\A[A-HJ-NP-Z2-9]{16}\z/D', $normalized) !== 1) {
+    if (preg_match('/\A(?:[A-HJ-NP-Z2-9]{16}|[A-HJ-NP-Z2-9]{24})\z/D', $normalized) !== 1) {
         throw new InvalidArgumentException('Recovery Code is invalid.');
     }
     return implode('-', str_split($normalized, 4));
@@ -45,13 +46,15 @@ function auth_recovery_code_generate_one(): string
 
 function auth_recovery_code_hash(int $userId, string $normalized): string
 {
-    if ($userId <= 0 || preg_match('/\A[A-HJ-NP-Z2-9]{16}\z/D', $normalized) !== 1) {
+    if ($userId <= 0 || preg_match('/\A(?:[A-HJ-NP-Z2-9]{16}|[A-HJ-NP-Z2-9]{24})\z/D', $normalized) !== 1) {
         throw new InvalidArgumentException('Recovery Code hash input is invalid.');
     }
 
-    // Codes contain 80 bits of random entropy. Binding the deterministic hash to
-    // the user prevents identical codes for different users from sharing a DB hash.
-    return hash('sha256', 'rss-reader:recovery-code:v1:' . $userId . ':' . $normalized);
+    // New codes contain 120 bits of random entropy (24 independent base32 symbols).
+    // Keep the exact v1 hash for legacy 80-bit codes until their owner consumes
+    // or replaces them. Never truncate a v2 code into a v1 lookup.
+    $version = strlen($normalized) === AUTH_RECOVERY_CODE_LEGACY_LENGTH ? 'v1' : 'v2';
+    return hash('sha256', 'rss-reader:recovery-code:' . $version . ':' . $userId . ':' . $normalized);
 }
 
 /** @return array{configured:bool,total:int,unused:int,used:int} */
@@ -86,7 +89,7 @@ function auth_recovery_code_status(int $userId): array
  *
  * @return array{ok:bool,reason?:string,codes?:array<int,string>}
  */
-function auth_recovery_code_replace(int $userId, int $count = AUTH_RECOVERY_CODE_COUNT): array
+function auth_recovery_code_replace(int $userId, int $count = AUTH_RECOVERY_CODE_COUNT, ?string $expectedEnrollment = null): array
 {
     if ($userId <= 0 || $count < 1 || $count > AUTH_RECOVERY_CODE_COUNT) {
         return ['ok' => false, 'reason' => 'invalid_request'];
@@ -112,6 +115,26 @@ function auth_recovery_code_replace(int $userId, int $count = AUTH_RECOVERY_CODE
     $pdo = conn_db();
     try {
         $pdo->beginTransaction();
+
+        // Lock the enabled enrollment before changing its recovery set. TOTP
+        // disable uses the same row lock, so a stale issuance cannot resurrect
+        // codes after disable/re-enrollment. Bind API issuance to the envelope
+        // observed before successful factor verification.
+        $sql = 'SELECT auth_totp_secret, auth_totp_enabled_at FROM ' . db_table_name('auth_totp')
+            . ' WHERE auth_totp_user_id = :user_id LIMIT 1';
+        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $sql .= ' FOR UPDATE';
+        }
+        $lock = $pdo->prepare($sql);
+        $lock->execute([':user_id' => $userId]);
+        $enrollment = $lock->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($enrollment) || !is_string($enrollment['auth_totp_enabled_at'] ?? null)
+            || $enrollment['auth_totp_enabled_at'] === '' || !is_string($enrollment['auth_totp_secret'] ?? null)
+            || $enrollment['auth_totp_secret'] === ''
+            || ($expectedEnrollment !== null && !hash_equals($expectedEnrollment, hash('sha256', $enrollment['auth_totp_secret'])))) {
+            $pdo->rollBack();
+            return ['ok' => false, 'reason' => 'state_changed'];
+        }
 
         $delete = $pdo->prepare(
             'DELETE FROM ' . db_table_name('auth_recovery_code') . ' WHERE auth_recovery_code_user_id = :user_id'

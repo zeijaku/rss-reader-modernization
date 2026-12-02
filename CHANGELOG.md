@@ -1,3 +1,15 @@
+## 1.56.0 - 2026-12-02
+
+- Add bounded metadata-only communication telemetry, page-local read scheduling (three concurrent dispatches), safe retry classification and shared startup discovery; keep mutation semantics and avoid automatic paid/write retry.
+- Harden authenticated ownership/capability boundaries across existing API and direct routes; preserve default Mail/Remote eligibility, optional MFA and existing accounts.
+- Support resumable mixed-key credential rotation and optional encrypted ICS URLs; migration 039 widens the existing ICS URL column. Add coordinated encrypted backup/restore procedures and synthetic rollback checks.
+- Strengthen password writes, step-up/recovery/session controls, parser/upload/download/notification link boundaries, rate limits, optional file quotas, private runtime packaging and dependency audits. Preserve existing data and UI.
+- Add optional installation/owner monthly GPT limits, uncertain-charge holds, replay protection, untrusted article/attachment isolation and safe generated links. Local cost estimates are not provider billing guarantees.
+- Harden Mail/Remote and shared outbound HTTP transport (pinned public IP, TLS, proxy bypass prevention, bounded reads and failover); owner-scope Reader Full Text cache and admit image cache misses against the existing network budget.
+- Verify paired V1.55.1 comparison on PHP 8.3/8.4, 197-action trace and 30-table schema/migration/restore, File Library/GPT recovery and full CI. Lower request concurrency trades some healthy cold-cache completion latency for lower queue pressure; no production speed guarantee.
+- Set application/asset revision to 1.56.0. PHP 8.3 minimum. No additional SQL or required config versus dev.16 with migration 039 applied; preserve private data and replace vendor as a unit when updating from older versions.
+- Retain optional MFA, documented Remote Files live compatibility investigation, hosting 503 monitoring and incomplete ASVS/operational evidence as follow-up. No ASVS certification or production deployment claim.
+
 ## 1.55.1 - 2026-11-28
 
 - Fix official Runtime Composer platform resolution for PHP 8.3; validate actual extracted package autoload and HTTP on PHP 8.3/8.4 before release. Minimum supported PHP is 8.3. No feature or database changes.

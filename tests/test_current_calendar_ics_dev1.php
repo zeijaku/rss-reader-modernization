@@ -84,3 +84,17 @@ check($after['status'] === 'pending' && $after['cached_bytes'] === 0, 'URL chang
 check(!str_contains((string)json_encode($after), 'NEWSECRET'), 'updated token not disclosed');
 check(calendar_ics_delete(123, $id) && calendar_ics_list(123) === [], 'delete removes URL and cache');
 echo "RESULT: PASS Dev1 ICS subscription checks\n";
+
+putenv('APP_ICS_URL_CRYPTO_MODE=migrate');
+putenv('APP_ICS_URL_KEY_B64='.base64_encode(random_bytes(32)));
+$protectedId=calendar_ics_create(123,$one);
+$row=calendar_ics_owned($pdo,123,$protectedId);
+check(str_starts_with($row['ics_url'],'v1.') && !str_contains($row['ics_url'],'TOKEN123'),'encrypted URL stored');
+check(calendar_ics_crypto_read(123,$protectedId,$row['ics_url'])===$one['url'],'exact URL roundtrip');
+check(calendar_ics_list(123)[0]['host']==='calendar.example.com','protected metadata host');
+check(calendar_ics_refresh(123,$protectedId),'protected URL fetch');
+check(calendar_ics_update(123,$protectedId,'rename','blue',null),'protected rename preserves URL');
+check(calendar_ics_owned($pdo,123,$protectedId)['ics_url']===$row['ics_url'],'unchanged URL retains envelope');
+putenv('APP_ICS_URL_CRYPTO_MODE=enforce');
+try { calendar_ics_crypto_read(123,$protectedId,$one['url']); throw new LogicException('plaintext accepted'); } catch (RuntimeException $expected) {}
+check(calendar_ics_delete(123,$protectedId),'protected delete');

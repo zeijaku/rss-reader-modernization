@@ -348,7 +348,7 @@ function feed_health_observe_transport(FeedSource $source, array $fetch): void
         }
     } catch (Throwable $exception) {
         // Feed Health is enrichment. A missing migration must not break normal RSS fetches.
-        error_log(sprintf('Feed Health transport update skipped content_id=%d [%s]: %s', $source->sourceId, $exception::class, $exception->getMessage()));
+        error_log(sprintf('Feed Health transport update skipped content_id=%d [%s]', $source->sourceId, $exception::class));
     }
 }
 

@@ -68,11 +68,10 @@ function api_feed_fetch_with_health(int $userId, array $input): array
     } catch (Throwable $exception) {
         // Feed Health must never turn a normal RSS fetch into an application failure.
         error_log(sprintf(
-            'Feed Health finalize skipped user_id=%d content_id=%d [%s]: %s',
+            'Feed Health finalize skipped user_id=%d content_id=%d [%s]',
             $userId,
             $contentId,
-            $exception::class,
-            $exception->getMessage()
+            $exception::class
         ));
     }
 
@@ -94,11 +93,10 @@ function api_feed_fetch_with_health(int $userId, array $input): array
         } catch (Throwable $exception) {
             // Rules are optional enrichment. A Rule failure must not break RSS reading.
             error_log(sprintf(
-                'RSS Rules apply skipped user_id=%d content_id=%d [%s]: %s',
+                'RSS Rules apply skipped user_id=%d content_id=%d [%s]',
                 $userId,
                 $contentId,
-                $exception::class,
-                $exception->getMessage()
+                $exception::class
             ));
         }
     }
@@ -119,7 +117,7 @@ function api_feed_health_get(int $userId, array $input): array
     try {
         return api_success(['health' => feed_health_get_owned($userId, $contentId)]);
     } catch (PDOException $exception) {
-        error_log('Feed Health get failed: ' . $exception->getMessage());
+        error_log('Feed Health get failed: ' . $exception::class);
         return api_error('feed_health_unavailable', 'Feed Health migration is required.', 503);
     }
 }
@@ -130,7 +128,7 @@ function api_feed_health_list(int $userId): array
     try {
         return api_success(['health' => array_values(feed_health_list_owned($userId))]);
     } catch (PDOException $exception) {
-        error_log('Feed Health list failed: ' . $exception->getMessage());
+        error_log('Feed Health list failed: ' . $exception::class);
         return api_error('feed_health_unavailable', 'Feed Health migration is required.', 503);
     }
 }
@@ -154,7 +152,7 @@ function api_feed_health_recheck(int $userId, array $input): array
         // problem does not cause an unnecessary external request.
         feed_health_get_owned($userId, $contentId);
     } catch (PDOException $exception) {
-        error_log('Feed Health recheck unavailable: ' . $exception->getMessage());
+        error_log('Feed Health recheck unavailable: ' . $exception::class);
         return api_error('feed_health_unavailable', 'Feed Health migration is required.', 503);
     }
 
@@ -168,7 +166,7 @@ function api_feed_health_recheck(int $userId, array $input): array
                 'health' => feed_health_get_owned($userId, $contentId),
             ]);
         } catch (Throwable $exception) {
-            error_log('Feed Health failed after recheck fetch error: ' . $exception->getMessage());
+            error_log('Feed Health failed after recheck fetch error: ' . $exception::class);
             return api_error('feed_health_unavailable', 'Feed Health could not be updated.', 503);
         }
     }
@@ -189,7 +187,7 @@ function api_feed_health_recheck(int $userId, array $input): array
                 'health' => feed_health_get_owned($userId, $contentId),
             ]);
         } catch (Throwable $exception) {
-            error_log('Feed Health failed after recheck parse error: ' . $exception->getMessage());
+            error_log('Feed Health failed after recheck parse error: ' . $exception::class);
             return api_error('feed_health_unavailable', 'Feed Health could not be updated.', 503);
         }
     }
@@ -205,7 +203,7 @@ function api_feed_health_recheck(int $userId, array $input): array
             'health' => feed_health_get_owned($userId, $contentId),
         ]);
     } catch (Throwable $exception) {
-        error_log('Feed Health recheck save failed: ' . $exception->getMessage());
+        error_log('Feed Health recheck save failed: ' . $exception::class);
         return api_error('feed_health_unavailable', 'Feed Health could not be updated.', 503);
     }
 }

@@ -31,6 +31,18 @@ php tools/healthcheck.php
 
 Production serverでLocal変更がある場合は、その内容を確認するまで更新を進めません。
 
+## V1.56.0 正式版へ更新
+
+1. PHP 8.3以上と必要な拡張、現在のVersion、DB prefix、Migration 038/039の適用状況を確認します。書き込み・送信・定期更新を止め、実行中の処理を完了させます。
+2. Code、vendor、config/local.php、環境変数、現行/旧鍵、DB、File Library payload、永続var（GPT料金LedgerとReplay Journalを含む）を整合する復旧点として保全し、暗号化・SHA256・復元を確認します。
+3. V1.55.1からは未適用の `database/migrations/039_v1_56_ics_url_capacity.sql` の `@table_prefix` を実際の `DB_TABLE_PREFIX` に合わせて適用し、ICS URL列がTEXTで既存値が保持されることを確認します。039適用済みのdev.16/17からは追加SQL不要。新規Installのみschema.sql。
+4. 正式Runtime ZIPとSHA256を照合し、Application Rootへ展開した内容を反映します。既存private config、DB、鍵、ファイル、varの永続状態を維持。vendorはバックアップ後、同梱composer.json/lockと一式置換し混在させないこと。Complete Source ZIPは開発・監査用です。
+5. Bundleを配置してからapp/version.phpを切替え、ブラウザを強制再読み込みします。フッター/Asset Revision 1.56.0を確認。php tools/healthcheck.php と php tools/db_current.php verify を実行します。
+6. Login/2FA、RSS、Reader（初回全文再取得）、Search/All RSS、Memo、Task、Calendar/ICS、Game、Weather、Mail、GPT、File Libraryと使用中のWidgetを確認します。Remote Filesは実環境で未解決の互換性課題として別途確認。必須Config追加なし。任意のGPT月額上限・File Library quota・Mail/Remote許可・ICS暗号化等は現在設定を維持します。
+7. 障害時は書き込みを止め、更新後の状態を別途保全してから整合した復旧点へ戻します。039適用やKey/ICS移行・新Recovery Code発行後はコードのみのRollbackに注意。古いGPT Ledgerを復元した場合は生成を停止し、Provider Billingと未確定送信を照合するまで再開しないこと。
+
+[復元手順](backup-and-restore.md)、[D4鍵移行](v1.56.0-d4-b-key-rotation.md)、[D7総合監査](v1.56.0-d7-integrated-audit.md)参照。実環境のTLS・Cookie・権限・Backup復元・503・外部Provider互換性は利用環境で確認してください。
+
 ## V1.55.1 正式版へ更新
 
 PHP 8.3以上が必要です。v1.55.0からの追加SQL・必須設定変更はありません。v1.54.0からは下記038 Migrationを先に適用します。バックアップ後、旧vendorを退避し、新Runtime ZIPのvendor一式へ置換してください。設定・DB・利用者データは維持します。

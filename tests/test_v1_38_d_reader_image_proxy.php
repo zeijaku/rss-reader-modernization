@@ -157,6 +157,19 @@ v138d_check(
     'fresh image is served from private server cache'
 );
 v138d_check($transportCalls === 1, 'fresh image cache hit performs no outbound fetch');
+$admissions = 0;
+$deny = static function () use (&$admissions): array {
+    $admissions++;
+    return ['status'=>429,'code'=>'rate_limited','message'=>'Fixture budget exhausted'];
+};
+$cached = $service->load($userId, $token, $deny);
+$foreign = $service->load(8, $token, $deny);
+v138d_check($cached['ok'] && !$foreign['ok'] && $admissions === 0 && $transportCalls === 1,
+    'D6-D cached image and foreign token never consume upstream admission');
+$coldToken = $service->register($userId, 'https://images.example/cold.png');
+$cold = $service->load($userId, $coldToken, $deny);
+v138d_check(!$cold['ok'] && $cold['status'] === 429 && $admissions === 1 && $transportCalls === 1,
+    'D6-D exhausted network budget blocks image cache miss before upstream request');
 
 $now = 1010;
 $GLOBALS['app_http_fetch_test_transport'] = static function (array $request) use (&$transportCalls): array {

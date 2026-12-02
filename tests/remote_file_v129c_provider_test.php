@@ -137,6 +137,31 @@ if (function_exists('simplexml_load_string')) {
     } catch (AppRemoteTransportException) {
         check_v129c(true, 'WebDAV parser fails closed on malicious XML');
     }
+
+    // Synthetic external entity in an otherwise valid PROPFIND response:
+    // the actual normal child must remain usable; no local canary in output.
+    $canaryPath = tempnam(sys_get_temp_dir(), 'dav-xxe-');
+    if ($canaryPath === false) {
+        throw new RuntimeException('WebDAV XXE fixture temp file failed');
+    }
+    try {
+        $canary = 'DAV_D5_LOCAL_ENTITY_CANARY';
+        file_put_contents($canaryPath, $canary);
+        $localXml = '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY local SYSTEM "file://' . $canaryPath
+            . '">]><d:multistatus xmlns:d="DAV:"><d:response><d:href>/remote.php/dav/files/user/local.txt</d:href>'
+            . '<d:propstat><d:prop><d:resourcetype/><d:getlastmodified>&local;</d:getlastmodified></d:prop></d:propstat>'
+            . '</d:response></d:multistatus>';
+        $localDav = remote_provider_create($webdavConnection, ['password'=>'fixture'], $webdavTarget,
+            static fn(array $request): array => ['ok'=>true,'status'=>207,'body'=>$localXml,'headers'=>[],
+                'bytes'=>strlen($localXml),'truncated'=>false,'error_code'=>'']);
+        $localEntries = $localDav->list('/');
+        check_v129c(count($localEntries) === 1 && $localEntries[0]['path'] === '/local.txt',
+            'D5 WebDAV normal child remains usable with external entity present');
+        check_v129c(!str_contains((string) ($localEntries[0]['modified_at'] ?? ''), $canary),
+            'D5 WebDAV does not disclose local external entity contents');
+    } finally {
+        unlink($canaryPath);
+    }
 } else {
     try {
         $webdav->list('/');

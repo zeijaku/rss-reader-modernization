@@ -8,15 +8,15 @@ import re
 import sys
 import zipfile
 
+sys.dont_write_bytecode = True
+from runtime_sbom import encode_inventory
+from dashboard_bundles import build_dashboard_bundles, is_dashboard_bundle
+from package_runtime_state import is_generated_runtime_file, check_empty_placeholder
+
 SEMVER = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 FORBIDDEN_EXACT = {'config/local.php', '.env', 'rss.sql', 'rss.zip'}
 FORBIDDEN_SUFFIXES = (
     '.sqlite', '.sqlite3', '.db', '.dump', '.bak', '.backup', '.log', '.pid', '.zip'
-)
-RUNTIME_DIRS = (
-    'var/session', 'var/log', 'var/cache', 'var/db-migration',
-    'var/security/login-throttle', 'var/security/api-throttle',
-    'var/m4f-evidence',
 )
 REQUIRED = {
     '.htaccess', 'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
@@ -26,7 +26,7 @@ REQUIRED = {
     'docs/installation.md', 'docs/update.md', 'docs/update-history.md', 'docs/configuration.md',
     'docs/backup-and-restore.md', 'docs/rollback.md', 'docs/deployment-checklist.md',
     'docs/release-package.md', 'docs/tag-and-github-release.md',
-    'RELEASE_BUILD.txt', 'RELEASE_MANIFEST.sha256',
+    'RELEASE_BUILD.txt', 'RELEASE_MANIFEST.sha256', 'RUNTIME_SBOM.json',
 }
 
 checks = 0
@@ -96,12 +96,10 @@ def main() -> int:
                   'formal Runtime pins reviewed ImapEngine version')
         check(not any(rel in FORBIDDEN_EXACT for rel in relative), 'release package excludes private and legacy exact files')
         check(not any(rel.lower().endswith(FORBIDDEN_SUFFIXES) for rel in relative), 'release package excludes runtime/database/archive extensions')
-        generated = [
-            rel for rel in relative
-            for runtime in RUNTIME_DIRS
-            if rel.startswith(runtime + '/') and PurePosixPath(rel).name != '.gitkeep'
-        ]
+        generated = [rel for rel in relative if is_generated_runtime_file(rel)]
         check(not generated, f'release package excludes generated runtime state: {generated[:5]}')
+        for rel, entry in relative.items():
+            check_empty_placeholder(rel, archive.getinfo(entry).file_size)
         check(not any('/tests/' in '/' + rel or rel.startswith('tests/') for rel in relative), 'runtime release package excludes test suite')
         check(not any(rel.startswith('.github/') for rel in relative), 'runtime release package excludes GitHub metadata')
         evidence_payload = [
@@ -124,6 +122,8 @@ def main() -> int:
 
         status = metadata.get('package_status')
         app_version = metadata.get('application_version', '')
+        check(archive.read(relative['RUNTIME_SBOM.json']) == encode_inventory(app_version, relative, lambda p: archive.read(relative[p])),
+              'runtime SBOM matches actual packaged versions, licenses and file hashes')
         if status == 'PREVIEW':
             expected_top = f'rss-reader-modernization-{release}-preview'
         elif status == 'RELEASE_CANDIDATE':
@@ -156,6 +156,14 @@ def main() -> int:
         check(values['APP_VERSION'] == metadata.get('application_version'), 'release metadata matches APP_VERSION')
         check(values['APP_VERSION_LABEL'] == metadata.get('application_label'), 'release metadata matches APP_VERSION_LABEL')
         check(values['APP_ASSET_REVISION'] == metadata.get('application_asset_revision'), 'release metadata matches APP_ASSET_REVISION')
+
+        expected_bundles = build_dashboard_bundles(
+            archive.read(relative['public/index.php']).decode('utf-8'),
+            values['APP_ASSET_REVISION'], lambda p: archive.read(relative[p]))
+        check(set(expected_bundles) == {p for p in relative if is_dashboard_bundle(p)},
+              'runtime contains exactly the current revision dashboard bundles')
+        for path, data in expected_bundles.items():
+            check(archive.read(relative[path]) == data, 'dashboard bundle matches ordered source: ' + path)
 
         notes = archive.read(relative['RELEASE_NOTES.md']).decode('utf-8')
         if status == 'PREVIEW':

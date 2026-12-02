@@ -36,7 +36,7 @@ if ($token === 'login' && !$authCsrfInvalid) {
     $rememberRequested = persistent_login_is_requested($_POST['remember_me'] ?? null);
     $ipAddress = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
     $throttleIdentity = auth_throttle_identity($email);
-    $throttle = login_throttle_status($throttleIdentity, $ipAddress);
+    $throttle = login_throttle_status($throttleIdentity, $ipAddress, null, true);
 
     if (!$throttle['blocked']) {
         if ($authTrapFilled) {
@@ -106,7 +106,7 @@ if ($token === 'login' && !$authCsrfInvalid) {
     }
 
     $ipAddress = substr((string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'), 0, 128);
-    $factorThrottle = auth_2fa_throttle_status($pendingUserId, $ipAddress);
+    $factorThrottle = auth_2fa_throttle_status($pendingUserId, $ipAddress, null, true);
     if (!$factorThrottle['blocked']) {
         try {
             if ($token === '2fa_recovery') {
@@ -271,6 +271,7 @@ if ($tabParam === 'stock') {
     <title>iGuguru</title>
     <link rel="icon" type="image/png" href="<?php echo htmlspecialchars(app_asset_url('favicon.png'), ENT_QUOTES, 'UTF-8'); ?>">
     <meta name="csrf-token" content="<?php echo htmlspecialchars(app_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+    <?php echo app_capability_meta($currentUserId); ?>
     <!-- Bootstrap -->
     <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/' . resolve_theme_stylesheet($ui['conf_style'] ?? null)), ENT_QUOTES, 'UTF-8'); ?>">
     <!-- Fontawesome -->
@@ -352,7 +353,7 @@ try {
     $feedKeywords = feed_keyword_list_user((int) $currentUserId);
 } catch (Throwable $exception) {
     $feedKeywordLoadFailed = true;
-    error_log('RSS Highlight keyword list failed: ' . $exception->getMessage());
+    error_log('RSS Highlight keyword list failed: ' . $exception::class);
 }
 $feedKeywordPayload = [
     'available' => !$feedKeywordLoadFailed,
@@ -620,6 +621,11 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo htmlspecialchars(app_asset_url('js/jquery-3.7.1.min.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/bootstrap.bundle-5.3.8.min.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/game-widget.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<?php $dashboardBundleGames = 'js/dashboard-games.bundle.' . APP_ASSET_REVISION . '.js'; ?>
+<?php if (is_file(__DIR__ . '/' . $dashboardBundleGames)): ?>
+<script src="<?php echo app_html(app_asset_url($dashboardBundleGames)); ?>"></script>
+<?php else: ?>
+<!-- dashboard-bundle:games:begin -->
 <script src="<?php echo htmlspecialchars(app_asset_url('js/mini-game.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/lights-out.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/cursor-field.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
@@ -627,12 +633,19 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo htmlspecialchars(app_asset_url('js/reversi.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/clock-timer.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-core.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<!-- dashboard-bundle:games:end -->
+<?php endif; ?>
 <?php if (openai_widget_allowed_user((int) $currentUserId)) { ?>
 <script src="<?php echo app_html(app_asset_url('js/article-openai.js')); ?>"></script>
 <?php } ?>
 <?php if ($showOpenaiWidget): ?>
 <script src="<?php echo app_html(app_asset_url('js/openai-widget.js')); ?>"></script>
 <?php endif; ?>
+<?php $dashboardBundleControllers = 'js/dashboard-controllers.bundle.' . APP_ASSET_REVISION . '.js'; ?>
+<?php if (is_file(__DIR__ . '/' . $dashboardBundleControllers)): ?>
+<script src="<?php echo app_html(app_asset_url($dashboardBundleControllers)); ?>"></script>
+<?php else: ?>
+<!-- dashboard-bundle:controllers:begin -->
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-task.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/memo-markdown.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/memo-editor.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
@@ -640,6 +653,13 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-memo.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-game.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-clock.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<!-- dashboard-bundle:controllers:end -->
+<?php endif; ?>
+<?php $dashboardBundleFeeds = 'js/dashboard-feeds.bundle.' . APP_ASSET_REVISION . '.js'; ?>
+<?php if (is_file(__DIR__ . '/' . $dashboardBundleFeeds)): ?>
+<script src="<?php echo app_html(app_asset_url($dashboardBundleFeeds)); ?>"></script>
+<?php else: ?>
+<!-- dashboard-bundle:feeds:begin -->
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-feed-render.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-feed-title.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-feed-fetch.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
@@ -653,13 +673,29 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-article-task.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-article-reader.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<!-- dashboard-bundle:feeds:end -->
+<?php endif; ?>
+<?php $dashboardBundleAccount = 'js/dashboard-account.bundle.' . APP_ASSET_REVISION . '.js'; ?>
+<?php if (is_file(__DIR__ . '/' . $dashboardBundleAccount)): ?>
+<script src="<?php echo app_html(app_asset_url($dashboardBundleAccount)); ?>"></script>
+<?php else: ?>
+<!-- dashboard-bundle:account:begin -->
 <script src="<?php echo htmlspecialchars(app_asset_url('js/search-feed-owned-category.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/notification-center.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/totp-qr.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/account-2fa.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<!-- dashboard-bundle:account:end -->
+<?php endif; ?>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/memo-counter.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<?php $dashboardBundleUtility = 'js/dashboard-utility.bundle.' . APP_ASSET_REVISION . '.js'; ?>
+<?php if (is_file(__DIR__ . '/' . $dashboardBundleUtility)): ?>
+<script src="<?php echo app_html(app_asset_url($dashboardBundleUtility)); ?>"></script>
+<?php else: ?>
+<!-- dashboard-bundle:utility:begin -->
 <script src="<?php echo htmlspecialchars(app_asset_url('js/utility-widgets.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/connection-monitor.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<!-- dashboard-bundle:utility:end -->
+<?php endif; ?>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/calendar.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 
 

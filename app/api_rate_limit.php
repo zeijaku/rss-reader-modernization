@@ -91,6 +91,11 @@ function api_rate_limit_is_network_action(string $action): bool
     return in_array($action, [
         'feed.fetch', 'widget.search.fetch', 'blindspot.fetch', 'x.timeline.fetch', 'widget.openai.send',
         'widget.openai.article',
+        'feed.reader', 'feed.reader.fulltext', 'widget.allrss.fetch', 'widget.infoboard.fetch',
+        'mail.widget.fetch', 'mail.widget.folders', 'mail.widget.folder.update', 'mail.widget.message',
+        'weather.forecast', 'airquality.current', 'earthquake.latest',
+        'widget.weather.create', 'widget.weather.update', 'widget.airquality.create', 'widget.airquality.update',
+        'calendar.holiday.refresh', 'calendar.ics.refresh', 'calendar.ics.sync_due',
     ], true) || str_starts_with($action, 'remote.')
         || str_starts_with($action, 'mail.account.')
         || str_starts_with($action, 'mail.message.')
@@ -109,4 +114,30 @@ function api_rate_limit_consume(int $userId, string $action, ?int $now = null): 
         return $total;
     }
     return api_rate_limit_consume_bucket($userId, 'network', APP_API_RATE_NETWORK_MAX, APP_API_RATE_WINDOW, $now);
+}
+
+/**
+ * Direct endpoints keep their existing JSON or binary-error contract. Call only
+ * after authentication, capability and (for writes) CSRF checks, before I/O.
+ * @return array{status:int,code:string,message:string}|null
+ */
+function api_rate_limit_direct_error(int $userId, string $action, bool $networkOnly = false): ?array
+{
+    try {
+        // For Reader images the total bucket was charged at the endpoint.
+        // Only actual upstream admission consumes this second bucket.
+        $limit = $networkOnly
+            ? (APP_API_RATE_LIMIT_ENABLED
+                ? api_rate_limit_consume_bucket($userId, 'network', APP_API_RATE_NETWORK_MAX, APP_API_RATE_WINDOW)
+                : ['allowed' => true, 'retry_after' => 0])
+            : api_rate_limit_consume($userId, $action);
+    } catch (Throwable $exception) {
+        error_log('Direct API rate limit failed: ' . $exception::class);
+        return ['status' => 503, 'code' => 'rate_limit_unavailable', 'message' => 'Request limit could not be checked.'];
+    }
+    if ($limit['allowed']) {
+        return null;
+    }
+    header('Retry-After: ' . $limit['retry_after']);
+    return ['status' => 429, 'code' => 'rate_limited', 'message' => 'Too many requests. Please try again later.'];
 }

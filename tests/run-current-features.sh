@@ -40,12 +40,30 @@ echo '== Current feature contracts: Security hardening =='
 python3 "$SCRIPT_DIR/test_v119c_registration_throttle.py"
 python3 "$SCRIPT_DIR/test_v119c_api_request_limit.py"
 php "$SCRIPT_DIR/test_current_api_rate_limit.php"
+php "$SCRIPT_DIR/test_current_d7_recovery.php"
+php "$SCRIPT_DIR/test_current_communication_log.php"
+php "$SCRIPT_DIR/test_current_log_inventory.php"
+php "$SCRIPT_DIR/test_current_execution_inventory.php"
+python3 "$SCRIPT_DIR/test_current_communication_http.py"
+python3 "$SCRIPT_DIR/test_current_authorization_inventory.py"
+python3 "$SCRIPT_DIR/test_current_authorization_http.py"
+python3 "$SCRIPT_DIR/test_current_communication_summary.py"
+node "$SCRIPT_DIR/test_current_feed_observation.js"
+node "$SCRIPT_DIR/test_current_dashboard_read_scheduler.js"
+# Use the supported deployment PHP for the full baseline; compatibility jobs run smoke matrix.
+if [ "$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;')" = "8.3" ]; then
+    python3 "$SCRIPT_DIR/test_current_communication_baseline.py" --repetitions 30
+    python3 "$SCRIPT_DIR/test_current_communication_baseline.py" --repetitions 30 --compare-scheduler
+else
+    python3 "$SCRIPT_DIR/test_current_communication_baseline.py" --repetitions 3
+fi
 python3 "$SCRIPT_DIR/test_current_api_rate_limit_http.py"
 python3 "$SCRIPT_DIR/test_current_api_rate_limit_concurrency.py"
 python3 "$SCRIPT_DIR/test_current_public_endpoint_contract.py"
 python3 "$SCRIPT_DIR/test_current_public_endpoint_docs.py"
 php "$SCRIPT_DIR/test_current_ftp_policy.php"
 php "$SCRIPT_DIR/test_current_remote_curl_diagnostics.php"
+python3 "$SCRIPT_DIR/test_current_remote_transport_local.py"
 python3 "$SCRIPT_DIR/test_current_v147b_security_hardening.py"
 
 echo '== Current feature contracts: Widget header presentation =='
@@ -299,6 +317,7 @@ node "$SCRIPT_DIR/test_current_reader_split_runtime.js"
 php "$SCRIPT_DIR/test_v1_38_a_reader_mode.php"
 php "$SCRIPT_DIR/test_current_aggregate_reader.php"
 php "$SCRIPT_DIR/test_current_openai_widget.php"
+php "$SCRIPT_DIR/test_current_openai_d6b.php"
 python3 "$SCRIPT_DIR/test_v1_38_a_reader_mode_contract.py"
 node --check "$ROOT/public/js/dashboard.js"
 php -l "$ROOT/app/api/content.php"
@@ -355,6 +374,7 @@ echo '== Current feature contracts: Tracking / secure file storage =='
 php "$SCRIPT_DIR/url_normalizer_v127b_test.php"
 php "$SCRIPT_DIR/user_file_v127d_test.php"
 php "$SCRIPT_DIR/file_library_v127e_test.php"
+php "$SCRIPT_DIR/test_current_file_quota.php"
 
 echo '== Current feature contracts: File Library =='
 php "$SCRIPT_DIR/file_preview_current_v128g_test.php"
@@ -408,6 +428,10 @@ php "$SCRIPT_DIR/test_current_mail_latest_uids.php"
 php "$SCRIPT_DIR/test_current_google_oauth.php"
 php "$SCRIPT_DIR/test_current_google_oauth_session_cache.php"
 php "$SCRIPT_DIR/test_current_mail_error_diagnostics.php"
+php "$SCRIPT_DIR/test_current_mail_attachment_limits.php"
+php "$SCRIPT_DIR/test_current_d6d_adapters.php"
+php -n "$SCRIPT_DIR/test_current_d6d_curl_options.php"
+php "$SCRIPT_DIR/test_current_mail_smtp_outcome.php"
 php -l "$ROOT/app/mail/mail_error.php"
 php -l "$ROOT/app/mail/mail_google_oauth.php"
 php -l "$ROOT/app/mail/mail_client.php"
@@ -434,7 +458,9 @@ php "$SCRIPT_DIR/test_current_recovery_code.php"
 php "$SCRIPT_DIR/test_current_recovery_code_api.php"
 php "$SCRIPT_DIR/test_current_step_up.php"
 php "$SCRIPT_DIR/test_current_account_security_api.php"
+php "$SCRIPT_DIR/test_current_account_change_stepup.php"
 php "$SCRIPT_DIR/test_current_session_registry.php"
+php "$SCRIPT_DIR/test_current_session_reauthentication.php"
 php "$SCRIPT_DIR/test_current_auth_audit.php"
 python3 "$SCRIPT_DIR/test_current_account_security_contract.py"
 python3 "$SCRIPT_DIR/test_current_step_up_contract.py"

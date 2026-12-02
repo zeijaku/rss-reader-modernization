@@ -1345,7 +1345,11 @@
     }
 
     function loadWidgets() {
-        return apiRequest('mail.widget.list', {'widget_location': String(currentLocation)}, 5000)
+        var core = window.IGuguruDashboardCore;
+        var payload = {'widget_location': String(currentLocation)};
+        return (core && typeof core.scheduleInitialRead === 'function'
+            ? core.scheduleInitialRead('mail.widget.list', payload, 5000)
+            : apiRequest('mail.widget.list', payload, 5000))
             .done(function (response) {
                 var data = responseData(response);
                 if (data === null) { return; }
@@ -1583,6 +1587,7 @@
     }
 
     function init() {
+        if ($('meta[name="app-capability-mail"]').attr('content') === '0') { return; }
         currentLocation = detectLocation();
         if (currentLocation === null) { return; }
         loadAssets();

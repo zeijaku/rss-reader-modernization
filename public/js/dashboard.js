@@ -492,6 +492,19 @@
         if (passwordForm && typeof passwordForm.reset === 'function') { passwordForm.reset(); }
     }
 
+    function accountChangeFail(xhr, textStatus) {
+        requestFail(xhr, textStatus);
+        if (xhr && xhr.responseJSON && xhr.responseJSON.error
+            && xhr.responseJSON.error.code === 'step_up_required') {
+            var tab = document.getElementById('accountSecurityTab');
+            if (tab && window.bootstrap && window.bootstrap.Tab) {
+                window.bootstrap.Tab.getOrCreateInstance(tab).show();
+            }
+            $('#accountSettings [data-account-security-manage]').prop('open', true);
+            $('#accountSettings [data-account-security-panel]').trigger('accountStepUpRequired');
+        }
+    }
+
     function changeAccountEmail($form) {
         var $button = $form.find('button[type="submit"]');
         if (!requestStart($button)) { return; }
@@ -507,7 +520,7 @@
                     showNotice('メールアドレスを変更しました', 'success', 2500);
                 }
             })
-            .fail(requestFail)
+            .fail(accountChangeFail)
             .always(function () {
                 $form.find('.accountCurrentPasswordEmail').val('');
                 requestEnd($button);
@@ -537,7 +550,7 @@
                     showNotice('パスワードを変更しました', 'success', 2500);
                 }
             })
-            .fail(requestFail)
+            .fail(accountChangeFail)
             .always(function () {
                 $form.find('input[type="password"]').val('');
                 requestEnd($button);
@@ -708,8 +721,18 @@
 
     // Article menu state is owned by dashboard-article-menu.js.
     function articleMenu() { return window.IGuguruDashboardArticleMenu; }
-    function closeArticleActionsMenu(returnFocus) { return articleMenu().closeArticleActionsMenu(returnFocus); }
-    function openArticleActionsMenu($trigger, focusLast) { return articleMenu().openArticleActionsMenu($trigger, focusLast); }
+    function closeArticleActionsMenu(returnFocus) {
+        var menu = articleMenu();
+        if (menu) { return menu.closeArticleActionsMenu(returnFocus); }
+    }
+    function openArticleActionsMenu($trigger, focusLast) {
+        var menu = articleMenu();
+        if (!menu || !window.IGuguruDashboardArticleMenuPosition) {
+            showNotice('記事メニューの読み込みに失敗しました。ページを再読み込みしてください。', 'danger', 4000);
+            return;
+        }
+        return menu.openArticleActionsMenu($trigger, focusLast);
+    }
 
     function resetReaderModeModal() {
         return window.IGuguruDashboardArticleReader.resetReaderModeModal();
@@ -908,17 +931,19 @@
 
     // Keep the call sites unchanged while title tooltip state lives in its own module.
     function feedTitleIsTruncated(element) {
-        return window.IGuguruDashboardFeedTitle.feedTitleIsTruncated(element);
+        return !!window.IGuguruDashboardFeedTitle && window.IGuguruDashboardFeedTitle.feedTitleIsTruncated(element);
     }
-    function hideFeedTitleTooltip() { return window.IGuguruDashboardFeedTitle.hideFeedTitleTooltip(); }
+    function hideFeedTitleTooltip() {
+        if (window.IGuguruDashboardFeedTitle) { return window.IGuguruDashboardFeedTitle.hideFeedTitleTooltip(); }
+    }
     function scheduleFeedTitleTooltip(element) {
-        return window.IGuguruDashboardFeedTitle.scheduleFeedTitleTooltip(element);
+        if (window.IGuguruDashboardFeedTitle) { return window.IGuguruDashboardFeedTitle.scheduleFeedTitleTooltip(element); }
     }
     function refreshFeedTitleOverflow($scope) {
-        return window.IGuguruDashboardFeedTitle.refreshFeedTitleOverflow($scope);
+        if (window.IGuguruDashboardFeedTitle) { return window.IGuguruDashboardFeedTitle.refreshFeedTitleOverflow($scope); }
     }
     function scheduleFeedTitleOverflowRefresh($scope) {
-        return window.IGuguruDashboardFeedTitle.scheduleFeedTitleOverflowRefresh($scope);
+        if (window.IGuguruDashboardFeedTitle) { return window.IGuguruDashboardFeedTitle.scheduleFeedTitleOverflowRefresh($scope); }
     }
 
     // Search Feed handlers stay delegated here; implementation lives in dashboard-search-feed.js.
@@ -926,8 +951,8 @@
     function editSearchFeed($trigger) { return window.IGuguruDashboardSearchFeed.editSearchFeed($trigger); }
     function changeSearchFeed($form) { return window.IGuguruDashboardSearchFeed.changeSearchFeed($form); }
     function deleteSearchFeed($button) { return window.IGuguruDashboardSearchFeed.deleteSearchFeed($button); }
-    function fetchSearchFeed($card, preserve) {
-        return window.IGuguruDashboardSearchFeed.fetchSearchFeed($card, preserve);
+    function fetchSearchFeed($card, preserve, initial) {
+        return window.IGuguruDashboardSearchFeed.fetchSearchFeed($card, preserve, initial);
     }
 
     function bindFeatureModule(feature) {
@@ -1166,11 +1191,14 @@
     }
 
     function initFeeds() {
+        if (typeof dashboardCore.markFeedObservationInit === 'function') {
+            dashboardCore.markFeedObservationInit($('.search-feed-card').length + $('[data-feed-content-id]').length);
+        }
         $('.search-feed-card').each(function () {
-            fetchSearchFeed($(this), false);
+            fetchSearchFeed($(this), false, true);
         });
         $('[data-feed-content-id]').each(function () {
-            fetch_content($(this));
+            fetch_content($(this), {initial: true});
         });
     }
 

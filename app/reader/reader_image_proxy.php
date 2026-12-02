@@ -445,7 +445,7 @@ final class ReaderImageProxyService
     }
 
     /** @return array<string,mixed> */
-    public function load(int $userId, string $token): array
+    public function load(int $userId, string $token, ?callable $admitFetch = null): array
     {
         if (!$this->enabled) {
             return $this->failure('proxy_disabled', 404);
@@ -472,6 +472,18 @@ final class ReaderImageProxyService
                 if ($this->store->canServeStale($cached)) {
                     $stale = $cached;
                 }
+            }
+        }
+
+        // Only a resolved owner token with a cache miss/stale entry can
+        // consume the outbound budget. Fresh images retain the total-only rate.
+        if ($admitFetch !== null) {
+            $denied = $admitFetch();
+            if ($denied !== null) {
+                if ($stale !== null) {
+                    return $this->success($stale, 'stale', true, (string) $denied['code']);
+                }
+                return $this->failure((string) $denied['code'], (int) $denied['status']);
             }
         }
 

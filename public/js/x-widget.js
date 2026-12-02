@@ -100,8 +100,11 @@
         }
     }
 
-    function refreshConnectionStatus() {
-        return apiRequest('x.config.status', {}, 5000)
+    function refreshConnectionStatus(initial) {
+        var core = window.IGuguruDashboardCore;
+        return (initial === true && core && typeof core.scheduleInitialRead === 'function'
+            ? core.scheduleInitialRead('x.config.status', {}, 5000)
+            : apiRequest('x.config.status', {}, 5000))
             .done(function (data) {
                 if (responseOk(data) && data.data && data.data.x_api) {
                     applyConnectionStatus(data.data.x_api);
@@ -372,7 +375,12 @@
         if (!/^[1-9][0-9]*$/.test(widgetId) || $card.data('x-loading') === true) { return; }
         $card.data('x-loading', true).attr('aria-busy', 'true');
         $card.find('.x-widget-refresh-trigger').prop('disabled', true);
-        apiRequest('x.timeline.fetch', {widget_id: widgetId, force: force ? '1' : '0'}, 7500)
+        var core = window.IGuguruDashboardCore;
+        var payload = {widget_id: widgetId, force: force ? '1' : '0'};
+        var request = core && typeof core.scheduleDashboardRead === 'function'
+            ? core.scheduleDashboardRead('x.timeline.fetch', payload, 7500, $card[0], force === true)
+            : apiRequest('x.timeline.fetch', payload, 7500);
+        request
             .done(function (data) {
                 if (!responseOk(data)) {
                     renderError($card, data && data.error && data.error.message ? data.error.message : 'Xを取得出来ませんでした。');
@@ -392,7 +400,9 @@
         var location = currentLocation();
         if (location === null) { return; }
         $('.registerXWidgetLocation').val(String(location));
-        apiRequest('widget.list', {widget_location: location}, 5000)
+        var core = window.IGuguruDashboardCore;
+        (core && typeof core.initialWidgetList === 'function' ? core.initialWidgetList(location)
+            : apiRequest('widget.list', {widget_location: location}, 5000))
             .done(function (data) {
                 if (!responseOk(data)) { return; }
                 var widgets = data && data.data && Array.isArray(data.data.widgets) ? data.data.widgets : [];
@@ -527,7 +537,7 @@
         injectUi();
         bindEvents();
         applyConnectionStatus(connectionStatus);
-        refreshConnectionStatus();
+        refreshConnectionStatus(true);
         loadWidgets();
     }
 

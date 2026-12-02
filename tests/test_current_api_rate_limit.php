@@ -38,7 +38,12 @@ try {
     assert_rate(api_rate_limit_is_network_action('feed.fetch'), 'feed network action classified');
     assert_rate(api_rate_limit_is_network_action('remote.connection.test'), 'remote network action classified');
     assert_rate(api_rate_limit_is_network_action('mail.message.send'), 'mail network action classified');
-    assert_rate(!api_rate_limit_is_network_action('calendar.event.list'), 'local action not in network bucket');
+    foreach (['feed.reader', 'feed.reader.fulltext', 'widget.allrss.fetch', 'widget.infoboard.fetch', 'mail.widget.fetch', 'mail.widget.folders', 'mail.widget.folder.update', 'mail.widget.message', 'weather.forecast', 'airquality.current', 'earthquake.latest', 'widget.weather.create', 'widget.weather.update', 'widget.airquality.create', 'widget.airquality.update', 'calendar.holiday.refresh', 'calendar.ics.refresh', 'calendar.ics.sync_due', 'remote.direct.content', 'remote.direct.preview', 'remote.direct.editor.read', 'remote.direct.editor.save', 'remote.direct.upload', 'remote.direct.bulkzip'] as $action) {
+        assert_rate(api_rate_limit_is_network_action($action), $action . ' network action classified');
+    }
+    foreach (['calendar.event.list', 'calendar.ics.list', 'calendar.source.list', 'mail.widget.list', 'file.direct.content', 'file.direct.preview', 'file.direct.upload', 'reader.direct.image'] as $action) {
+        assert_rate(!api_rate_limit_is_network_action($action), $action . ' local action not in network bucket');
+    }
     assert_rate((fileperms($directory . '/all-' . $ids[0] . '.json') & 0077) === 0, 'counter file is owner-only');
     assert_rate(!preg_match('/secret|password|token|action|address|ip/i', (string) file_get_contents($directory . '/all-' . $ids[0] . '.json')), 'counter file stores no request data');
     foreach ([0, -1] as $invalidId) {
@@ -49,6 +54,22 @@ try {
             echo "PASS: invalid user rejected\n";
         }
     }
+    // Reconcile the documented main dispatcher rates against the production classifier.
+    $inventory = fopen(dirname(__DIR__) . '/docs/v1.56.0-d3-action-inventory.tsv', 'r');
+    if (!is_resource($inventory)) { throw new RuntimeException('Inventory unavailable'); }
+    $fields = fgetcsv($inventory, 0, "\t", '"', '');
+    $checked = 0;
+    while (($row = fgetcsv($inventory, 0, "\t", '"', '')) !== false) {
+        $item = array_combine($fields, $row);
+        if ($item['endpoint'] !== 'public/api_v1.php') { continue; }
+        $expected = api_rate_limit_is_network_action($item['action']) ? 'total+network' : 'total';
+        if ($expected !== $item['rate_class']) {
+            throw new RuntimeException('D7 rate inventory drift: ' . $item['action']);
+        }
+        $checked++;
+    }
+    fclose($inventory);
+    assert_rate($checked > 0, 'D7 main API rate classifications match current code (' . $checked . ' actions)');
     echo "All current API rate-limit unit checks passed.\n";
 } finally {
     foreach (['all', 'network'] as $bucket) {

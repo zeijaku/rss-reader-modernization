@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/crypto_keyring.php';
+
 function remote_crypto_base64url_encode(string $value): string
 {
     return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
@@ -40,6 +42,25 @@ function remote_crypto_key(): string
         throw new AppRemoteCredentialException('Remote credential key is not configured.');
     }
     return $key;
+}
+
+function remote_crypto_read_key(string $id): string
+{
+    try {
+        return app_crypto_read_key(remote_crypto_key_id(), (string) APP_REMOTE_CREDENTIAL_KEY_B64,
+            'APP_REMOTE_CREDENTIAL_OLD_KEYS_JSON', $id, static function (string $encoded): string {
+                if (!function_exists('sodium_crypto_aead_xchacha20poly1305_ietf_encrypt')) {
+                    throw new AppRemoteCredentialException('Sodium extension is unavailable.');
+                }
+                $key = base64_decode(trim($encoded), true);
+                if (!is_string($key) || strlen($key) !== SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES) {
+                    throw new AppRemoteCredentialException('Credential key is invalid.');
+                }
+                return $key;
+            });
+    } catch (RuntimeException $exception) {
+        throw new AppRemoteCredentialException('Credential key is unavailable.');
+    }
 }
 
 function remote_crypto_aad(int $ownerId, int $connectionId): string
@@ -104,7 +125,7 @@ function remote_crypto_encrypt(int $ownerId, int $connectionId, array $credentia
 function remote_crypto_decrypt(int $ownerId, int $connectionId, string $envelope): array
 {
     $parts = explode('.', $envelope);
-    if (count($parts) !== 4 || $parts[0] !== 'v1' || !hash_equals(remote_crypto_key_id(), $parts[1])) {
+    if (count($parts) !== 4 || $parts[0] !== 'v1') {
         throw new AppRemoteCredentialException('Remote credential envelope is invalid.');
     }
     $nonce = remote_crypto_base64url_decode($parts[2]);
@@ -113,7 +134,7 @@ function remote_crypto_decrypt(int $ownerId, int $connectionId, string $envelope
         throw new AppRemoteCredentialException('Remote credential envelope is invalid.');
     }
 
-    $key = remote_crypto_key();
+    $key = remote_crypto_read_key($parts[1]);
     $plaintext = '';
     try {
         $plaintext = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(

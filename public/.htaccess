@@ -17,6 +17,9 @@ DirectoryIndex index.php
         Header always setifempty Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" "expr=-z resp('Permissions-Policy')"
     </Files>
     Header always set Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    # D5: observation only; do not enforce until inline code/styles and origins are reviewed.
+    # No report-uri/report-to: do not transmit page URLs or violation data to a collector.
+    Header always set Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https: http:; img-src 'self' data: blob: https: http:; frame-src 'self' https://www.youtube.com; media-src 'self' blob: https: http:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 
     # Versioned CSS and JavaScript URLs can be cached for a long period.
     <FilesMatch "\.(?:css|js)$">

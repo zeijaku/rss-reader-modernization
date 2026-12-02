@@ -42,3 +42,7 @@ Their historical license copies may remain under `licenses/` as repository histo
 - Brand iconは各商標権者の商標であり、Font Awesome上流のBrand Icons noticeが適用される。
 
 詳細な実ファイル対応は [`docs/dependencies.md`](docs/dependencies.md) を参照してください。
+
+## Runtime Composer packages and datasets
+
+The exact Composer IMAP production components and their individual licenses are listed in `tools/mail-runtime/composer.lock`, and their actual distributed files/notice hashes in `RUNTIME_SBOM.json` inside Runtime ZIPs. The English SCOWL and Japanese JMdict derivative game dictionaries retain their separate licenses and notices (see docs/v1.40-c2-english-dictionary.md and docs/v1.40-c3-japanese-dictionary.md). The offline common-password digest corpus retains provenance and upstream notices in `app/data/common-passwords-NOTICE.txt`. These datasets are not relicensed as application code.

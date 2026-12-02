@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Durable contract: formal Runtime ZIP includes Mail dependencies, not generated Source data."""
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,8 +26,21 @@ mailer = text('tools/build_mail_dependencies.sh')
 docs = text('docs/release-package.md')
 runner = text('tests/run-current-features.sh')
 
-check('directorytree/imapengine": "1.25.6"' in mailer,
-      'Mail provisioning retains reviewed exact ImapEngine version')
+manifest = json.loads(text('tools/mail-runtime/composer.json'))
+lock = json.loads(text('tools/mail-runtime/composer.lock'))
+packages = {p['name']: p for p in lock['packages']}
+check(manifest['require']['directorytree/imapengine'] == '1.25.6'
+      and packages['directorytree/imapengine']['version'].lstrip('v') == '1.25.6'
+      and manifest['config']['platform']['php'] == '8.3.0',
+      'Mail provisioning retains reviewed exact ImapEngine version and platform')
+check('cp "$SOURCE_DIR/composer.lock" "$DEST/composer.lock"' in mailer
+      and 'cmp "$SOURCE_DIR/composer.lock" "$DEST/composer.lock"' in mailer
+      and 'composer update' not in mailer
+      and not lock['packages-dev'] and all(p.get('license') for p in lock['packages']),
+      'Mail builder consumes the committed production-only dependency lock')
+check('cmp tools/mail-runtime/composer.lock "$RSS_RUNTIME_TEST_ROOT/composer.lock"' in ci
+      and 'python3 tools/audit_vendored_dependencies.py' in ci,
+      'Runtime CI checks shipped lock and audits non-Composer vendored versions')
 check('--no-scripts --no-plugins' in mailer and 'composer audit' in mailer,
       'Mail dependencies run no unreviewed Composer hooks and receive audit')
 check('mail_client_available()' in mailer and 'AppMailPinnedImapStream' in mailer,

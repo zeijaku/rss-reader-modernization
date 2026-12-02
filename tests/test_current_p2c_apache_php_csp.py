@@ -21,6 +21,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 COMMON_CSP = "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
 CONTENT_CSP = "default-src 'none'; sandbox"
+REPORT_ONLY = "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https: http:; img-src 'self' data: blob: https: http:; frame-src 'self' https://www.youtube.com; media-src 'self' blob: https: http:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 MICROPHONE_DENIED = "camera=(), microphone=(), geolocation=(), payment=()"
 MICROPHONE_ALLOWED = "camera=(), microphone=(self), geolocation=(), payment=()"
 
@@ -144,6 +145,8 @@ DocumentRoot "{public}"
             csp = [v for k, v in headers if k.lower() == "content-security-policy"]
             check(status == 200 and b"safe-fixture" in body, "allowlisted HTML reaches PHP backend")
             check(csp == [COMMON_CSP], "HTML retains the exact current enforcing CSP")
+            check([v for k, v in headers if k.lower() == "content-security-policy-report-only"] == [REPORT_ONLY],
+                  "HTML receives exactly one shipped report-only policy")
             microphone_policy = [v for k, v in headers if k.lower() == "permissions-policy"]
             check(microphone_policy == [MICROPHONE_DENIED], "Dashboard default microphone denial reaches the browser")
             status, headers, _ = request(apache_port, "/index.php?voice=1")
@@ -155,6 +158,8 @@ DocumentRoot "{public}"
             check(status == 200 and body == b"SAFE_BINARY_FIXTURE", "allowlisted binary endpoint runs PHP")
             check(csp.count(COMMON_CSP) == 1 and csp.count(CONTENT_CSP) == 1,
                   "both Apache common CSP and PHP sandbox CSP remain enforced independently")
+            check([v for k, v in headers if k.lower() == "content-security-policy-report-only"] == [REPORT_ONLY],
+                  "Binary endpoint retains report-only policy without replacing sandbox enforcement")
             norm = {k.lower(): v for k, v in headers}
             check(norm.get("permissions-policy") == MICROPHONE_DENIED, "Other PHP endpoints deny microphone access")
             check(norm.get("cross-origin-resource-policy") == "same-origin",

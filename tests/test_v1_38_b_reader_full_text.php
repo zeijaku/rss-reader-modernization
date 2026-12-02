@@ -81,7 +81,7 @@ $now = 1000;
 $clock = static function () use (&$now): int {
     return $now;
 };
-$cache = new ReaderFullTextCache($tmp, 5, 60, 4096, $clock);
+$cache = new ReaderFullTextCache($tmp, 5, 60, 4096, 7, $clock);
 $service = new ReaderFullTextService($cache, true);
 
 $transportCalls = 0;
@@ -121,6 +121,13 @@ v138b_check(
 $second = $service->load('https://article.example/read?id=1');
 v138b_check(($second['ok'] ?? false) === true && ($second['cache_status'] ?? '') === 'hit', 'fresh article is served from cache');
 v138b_check($transportCalls === 1, 'fresh cache hit does not perform another outbound fetch');
+$otherCache = new ReaderFullTextCache($tmp, 5, 60, 4096, 8, $clock);
+$sameUrl = 'https://article.example/read?id=1';
+v138b_check($cache->cachePath($sameUrl) !== $otherCache->cachePath($sameUrl)
+    && $otherCache->read($sameUrl) === null, 'D6-D another owner cannot reuse cached Full Text for the same URL');
+// Even a copied cache file must be rejected because the payload binds the owner.
+copy($cache->cachePath($sameUrl), $otherCache->cachePath($sameUrl));
+v138b_check($otherCache->read($sameUrl) === null, 'D6-D copied foreign-owner Full Text cache rejected');
 
 $now = 1010;
 $GLOBALS['app_http_fetch_test_transport'] = static function (array $request) use (&$transportCalls): array {

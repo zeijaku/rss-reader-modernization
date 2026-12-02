@@ -6,6 +6,10 @@
  * Environment variables take precedence over values in this file.
  */
 return [
+    'APP_ICS_URL_CRYPTO_MODE' => 'legacy',
+    'APP_ICS_URL_KEY_ID' => 'primary',
+    'APP_ICS_URL_KEY_B64' => '',
+    'APP_ICS_URL_OLD_KEYS_JSON' => '{}',
     'APP_ENV' => 'production',
     'APP_DEBUG' => false,
     'APP_LOG_ENABLED' => false,
@@ -36,6 +40,7 @@ return [
     // Keep this key separate from APP_REMOTE_CREDENTIAL_KEY_B64.
     'APP_TOTP_SECRET_KEY_ID' => 'primary',
     'APP_TOTP_SECRET_KEY_B64' => 'replace-with-base64-encoded-32-byte-key',
+    'APP_TOTP_SECRET_OLD_KEYS_JSON' => '{}',
     'APP_TOTP_ISSUER' => 'iGuguru',
 
     'REGISTRATION_RATE_WINDOW' => '900',
@@ -85,8 +90,12 @@ return [
 
     // V1.34/V1.35 Mail credentials and Gmail OAuth2.
     // Generate the credential key with: php -r "echo base64_encode(random_bytes(32)), PHP_EOL;"
+    // D3: '*' preserves existing users; 'none' disables; or comma-separated IDs.
+    'APP_MAIL_ALLOWED_USER_IDS' => '*',
+    'APP_REMOTE_ALLOWED_USER_IDS' => '*',
     'APP_MAIL_CREDENTIAL_KEY_ID' => 'primary',
     'APP_MAIL_CREDENTIAL_KEY_B64' => 'replace-with-base64-encoded-32-byte-key',
+    'APP_MAIL_CREDENTIAL_OLD_KEYS_JSON' => '{}',
     'APP_MAIL_IMAP_TIMEOUT_SECONDS' => '5',
     'APP_MAIL_SMTP_TIMEOUT_SECONDS' => '5',
     'APP_MAIL_GOOGLE_OAUTH_CLIENT_ID' => '',
@@ -100,6 +109,7 @@ return [
     // Do not use an arbitrary 32/64-character string; strict Base64 decoding must yield exactly 32 bytes.
     'APP_REMOTE_CREDENTIAL_KEY_ID' => 'primary',
     'APP_REMOTE_CREDENTIAL_KEY_B64' => 'replace-with-base64-encoded-32-byte-key',
+    'APP_REMOTE_CREDENTIAL_OLD_KEYS_JSON' => '{}',
     'APP_REMOTE_ALLOWED_PORTS' => '21,22,443',
     // Set false to disable unencrypted FTP for both existing and new connections.
     'APP_REMOTE_PLAINTEXT_FTP_ENABLED' => true,
@@ -114,6 +124,17 @@ return [
     'APP_REMOTE_TEMP_DIR' => '/absolute/private/path/rss-reader/remote-tmp',
     'APP_REMOTE_SSH_KNOWN_HOSTS_FILE' => '/absolute/private/path/.ssh/known_hosts',
     'APP_REMOTE_USER_AGENT' => 'iGuguru-RemoteFiles/1.30',
+
+    // D5 File Library quota: choose limits after reviewing actual usage and hosting capacity.
+    'APP_FILE_QUOTA_MAX_BYTES' => '0',
+    'APP_FILE_QUOTA_MAX_COUNT' => '0',
+
+    // D6-A optional GPT monthly caps (USD, unset/empty = disabled).
+    // 'APP_OPENAI_USER_ID' => '7',
+    // 'APP_OPENAI_MODEL' => 'gpt-6-luna',
+    // 'OPENAI_API_KEY' => '',
+    // 'APP_OPENAI_MONTHLY_LIMIT_USD' => '5.00',
+    // 'APP_OPENAI_OWNER_MONTHLY_LIMIT_USD' => '5.00',
 
     'DB_DRIVER' => 'mysql',
     'DB_HOST' => 'replace-with-your-db-host',

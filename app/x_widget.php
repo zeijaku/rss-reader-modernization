@@ -125,7 +125,7 @@ function x_api_bearer_token_raw_value(): string
 function x_api_bearer_token(): ?string
 {
     $token = x_api_bearer_token_raw_value();
-    if ($token === '' || strlen($token) > 4096 || preg_match('/[\x00-\x1F\x7F]/', $token) === 1) {
+    if ($token === '' || strlen($token) > 4096 || preg_match('/[\x00-\x20\x7F]/', $token) === 1) {
         return null;
     }
     return $token;
@@ -219,6 +219,9 @@ function x_widget_connection_status(): array
 /** @return array{ok:bool,url:string,status:int,body:string,error_code:string,error_message:string} */
 function x_api_safe_fetch(string $url, string $token, ?callable $resolver = null, ?callable $transport = null): array
 {
+    if ($token === '' || strlen($token) > 4096 || preg_match('/[\x00-\x20\x7f]/', $token) === 1) {
+        return ['ok' => false, 'url' => $url, 'status' => 0, 'body' => '', 'error_code' => 'invalid_target', 'error_message' => 'X API credential is invalid.'];
+    }
     $parts = parse_url($url);
     if (!is_array($parts)
         || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
@@ -253,7 +256,7 @@ function x_api_safe_fetch(string $url, string $token, ?callable $resolver = null
         'status' => (int) ($response['status'] ?? 0),
         'body' => is_string($response['body'] ?? null) ? $response['body'] : '',
         'error_code' => (string) ($response['error_code'] ?? ''),
-        'error_message' => (string) ($response['error_message'] ?? ''),
+        'error_message' => ($response['ok'] ?? false) === true ? '' : 'X API request failed.',
     ];
 }
 
@@ -291,6 +294,9 @@ function x_api_request_json(string $url, ?callable $fetcher = null): array
     }
 
     $body = is_string($response['body'] ?? null) ? $response['body'] : '';
+    if (strlen($body) > 524288) {
+        throw new XApiRequestException('X API response exceeded the size limit.', $status, 'x_invalid_payload');
+    }
     try {
         $json = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
     } catch (JsonException) {

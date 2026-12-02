@@ -203,7 +203,7 @@ Legacy版はStock登録時に記事ページをserver-side fetchしてtitleを�
 
 ## Error handling / logging
 
-Productionは `APP_DEBUG=false`。
+Productionは `APP_DEBUG=false`。HTTPでのDebug出力は `APP_ENV=development` または `testing` と `APP_DEBUG=true` の両方が必要です。Productionおよび未認識の環境名では、設定にかかわらずPHP Warning等をHTTP Responseへ出力しません。PHP起動前のHosting設定も別途確認してください。
 
 - unexpected exceptionはgeneric response
 - detailはprivate error logへ
@@ -355,3 +355,61 @@ Public Endpoint一覧は[`v1-19-public-endpoints.md`](v1-19-public-endpoints.md)
 - ETag / Last-Modified / HTTP 304とbounded stale-if-errorを実装済み。Security errorはstale表示やBackoffで隠さない。
 
 SecurityはSB-15で完了ではなく、今後のEngine/Frontend変更でも回帰testを維持する前提です。
+
+### D5 password registration/change policy
+
+New passwords must satisfy the configured minimum Unicode code-point count and bcrypt's 72-byte ceiling on the supported PHP matrix. The local common-password digest corpus is checked only for new credentials; existing logins are not blocked by this corpus. No password or digest is sent to a remote service. See `app/data/common-passwords-NOTICE.txt` for the snapshot, policy coverage, licensing, and limitations. Missing or invalid corpus data fails closed for registration/change.
+
+### D5 concurrent authentication admission
+
+Before password/second-factor verification, reserve an attempt atomically in the existing private file-backed storage. Separate admission IP and identity+IP buckets use the existing LOGIN_RATE_* / AUTH_2FA_RATE_* thresholds and window/block durations; existing failure counters remain. All admitted attempts (including successful ones) consume the IP admission budget until expiry; success clears pair state only, under the lock instead of unlinking. For default thresholds this is at most 30 attempts per IP per 15 minutes per password/second-factor family. Account settings/step-up share the password family. An IP rejection happens before allocating new identity buckets. No account-wide lockout; shared NAT/proxy addresses may need operator review, and distributed-IP attacks remain a deployment concern. Corrupt/oversized state, symlinks and write errors fail closed. Do not delete live counter files concurrently with requests; stop traffic first for maintenance. Single/shared filesystem scope only. No proxy header is trusted, no credentials are persisted.
+
+### D5 Security Activity ownership
+
+Failed credential login events resolve a unique active account subject at write time using the keyed identity. A failed login is not proof of an authenticated actor. Owner UI reads only rows bound to its user ID; historical NULL-user rows and unknown/ambiguous subjects remain private audit evidence and are not reassigned or deleted. Reuse of an email address cannot expose another account's historical events. No schema migration or data backfill. Audit writes remain best effort and never log credential contents.
+
+### D5 Recovery Code generation policy
+
+New Recovery Codes contain 24 independently generated base32 characters (120 bits), displayed as six groups of four. Existing 16-character/80-bit v1 codes retain their exact hash and one-time semantics; no database migration, secret rotation, or forced replacement. New v2 SHA-256 hashes are domain-separated from v1 and bound to user ID. Recommend voluntary regeneration while the Authenticator is available, since legacy codes do not satisfy the >=112-bit criterion for a plain hash. Regeneration explicitly invalidates all prior codes as before. Rollback to pre-D5 application code cannot consume newly issued v2 codes: preserve access to Authenticator and prefer forward fix; do not restore stale security records or replay used codes. Login and Step-up accept both lengths. New issue/display validates six groups. Existing 32-character input bound accommodates the 29-character formatted code.
+
+### D5 sensitive account changes
+
+Email/password update APIs check current MFA state on the server before reserving a password attempt or entering the existing mutation service. Enrolled accounts must have an active owner-matched recent MFA Step-up grant; current-password verification is still mandatory within the mutation. Non-enrolled accounts retain the existing current-password flow. Unavailable/malformed MFA policy returns generic 503, not a bypass. A successful update rotates the session/CSRF and clears the grant as before. Dashboard and Settings guide users to the existing Security tab and reset stale Step-up UI when the API rejects. No forced MFA enrollment or new settings/migration. Concurrent factor-state changes across sessions and all other MFA management/session-revocation operations still need separate review.
+
+### D5 session revocation reauthentication
+
+Individual/all-other Session revocation now requires the current password for every request (one fresh factor). The existing password attempt admission and failure buckets are reused; invalid/missing password cannot revoke a Session, a valid password cannot override owner scoping, and strict positive Session IDs reject malformed inputs. Password is cleared from the input before the request and on Account Settings close; never recorded in audit telemetry. Normal logout of the current Session is unchanged. No schema/config change.
+
+### D5 TOTP enrollment concurrency
+
+Confirmation and enabled-code consumption now compare the exact verified encrypted Secret envelope in the conditional UPDATE, in addition to owner, enabled state and replay step. If a concurrent change or re-encryption occurs, the proof fails closed and the user retries. Recovery generation binds the verified enrollment snapshot to its replacement transaction; the transaction locks the same TOTP row as disable, rechecks enabled state and envelope hash, and refuses stale issuance before deleting or inserting recovery rows. No key/secret format, TOTP clock-skew window, schema or prior enrollment changes. Synthetic fixtures inject changes between SELECT and UPDATE; full simultaneous production workload not exercised.
+
+
+## D5: 運用ログと保持方針の確認
+
+以下はApplication sourceで確認したLog sinkの一覧です。Hostingで実際に設定されたPathや転送先・権限を確認した結果ではありません。
+
+| Sink | 保存先・形式 | 保持・アクセス上の確認事項 |
+|---|---|---|
+| Communication telemetry | `var/log/communication/requests-0.log` ～ `requests-6.log`、UTC JSONL | Opt-in。最大7ファイル、各最大10 MiB、1～7日のローテーション（書込み時）。0700/0600とbounded lock。無通信期間中の定期削除を保証しない |
+| Legacy access log | `APP_LOG_PATH`、既定 `var/log/access.log`、JST offset付きテキスト | Opt-in。Application内のローテーションなし。Hosting側で容量・保持・権限を設定 |
+| PHP/application error | `APP_ERROR_LOG_PATH`、既定 `var/log/error.log`、PHP log形式 | 設定先が書込み可能な場合に適用。PHP/Hosting側のfallbackやstartup log、時刻、ローテーションも確認 |
+| Authentication audit | Prefix付き `auth_audit_log` DB table、固定イベント・結果・認証方式等 | Owner別UI表示は最新20件まで（DB保持件数の制限ではない）。DB上のtimestampはtimezone offsetなし。自動削除・改ざん防止・監査書込み失敗の本番監視は未確立 |
+| Mail/provider diagnostic | PHP/application error sink | 固定分類や例外classを使う観測済み経路。全providerの間接的なログ情報の安全性は未確認 |
+| Web server / reverse proxy / DB / OS | Hosting依存 | Path、形式、外部転送先、権限、保持期間、時計の同期を運用者が確認 |
+
+Productionに適用する前に、(1) 保存先がWeb公開範囲外か、(2) 実行userと管理user以外が読めないか、(3) Request body、Cookie、認証Header、秘密URLやcredentialがHostingのaccess/error logに含まれないか、(4) 容量・保持期間とバックアップの扱い、(5) UTC/JST等の解釈と時計同期、(6) 監査書込み失敗や容量不足の通知経路、(7) 独立保護されたログ保存先が必要か、を確認します。
+
+認証監査DBの削除期間やLegacy/PHPログの自動削除は今回設定しません。証跡の消失を避けるため、保管目的・容量・運用者の承認に基づいて別途実施してください。File Libraryの論理Quotaと物理ディスクの監視は別の対策です。
+
+
+### D5: Context-specific password policy
+
+New registration/password change rejects the existing common-password corpus and exact normalized weak product/role words: `iguguru`, `rssreader`, `rssreadermodernization`, `igugururssreader`, `rssreaderiguguru`, `admin`, `administrator`, `root`, `password`. The comparison ignores ASCII case, digits and the separators listed in auth_context_password_is_blocked(); it does not reject arbitrary passphrases containing these words. The actual password is never normalized for hashing. Existing passwords and login are unchanged; no periodic expiry or forced password change is introduced. This is a product-specific list, not a comprehensive organization- or breach-specific dictionary.
+
+The HTML File Library upload/delete form uses the same authenticated owner request budget as the JSON upload and other direct routes, after CSRF and action validation. Quota and rate failures use the existing localized notice area; no change to successful upload/delete navigation.
+
+
+### D5: Authentication audit failure visibility
+
+Audit writes remain best-effort: unavailable audit storage never blocks otherwise valid authentication or changes. A fixed `Authentication audit write failed.` diagnostic now reaches the configured PHP error log even with APP_DEBUG=false, at most once per request; no exception text, identity, event or credential is logged. This is not a global rate cap or delivery guarantee. Configure host rotation and monitoring for this message; verify alert delivery and access in the actual deployment. If audit storage is unavailable, restore the table/permissions rather than disabling authentication safeguards. Audit history is not automatically deleted. The storage time basis is the PHP runtime timezone (legacy DATETIME without offset); approve retention and confirm historic timezone before any purge. No new automatic destructive process.

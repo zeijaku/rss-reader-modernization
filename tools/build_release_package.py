@@ -9,6 +9,11 @@ import stat
 import sys
 import zipfile
 
+sys.dont_write_bytecode = True
+from runtime_sbom import encode_inventory
+from dashboard_bundles import build_dashboard_bundles, is_dashboard_bundle
+from package_runtime_state import is_generated_runtime_file, check_empty_placeholder
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 SEMVER = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
@@ -41,15 +46,6 @@ DOC_FILES = (
 FORBIDDEN_EXACT = {'config/local.php', '.env', 'rss.sql', 'rss.zip'}
 FORBIDDEN_SUFFIXES = (
     '.sqlite', '.sqlite3', '.db', '.dump', '.bak', '.backup', '.log', '.pid', '.zip'
-)
-RUNTIME_DIRS = (
-    'var/session',
-    'var/log',
-    'var/cache',
-    'var/db-migration',
-    'var/security/login-throttle',
-    'var/security/api-throttle',
-    'var/m4f-evidence',
 )
 
 
@@ -111,14 +107,6 @@ def validate_mode(
     fail('unsupported mode')
 
 
-def is_generated_runtime_file(rel: str) -> bool:
-    posix = PurePosixPath(rel)
-    return any(
-        rel.startswith(runtime + '/') and posix.name != '.gitkeep'
-        for runtime in RUNTIME_DIRS
-    )
-
-
 def collect_source_files(mail_dependencies_dir: Path | None = None) -> dict[str, Path]:
     files: dict[str, Path] = {}
     for rel in ROOT_FILES + DOC_FILES:
@@ -135,10 +123,11 @@ def collect_source_files(mail_dependencies_dir: Path | None = None) -> dict[str,
             if not path.is_file():
                 continue
             rel = path.relative_to(ROOT).as_posix()
+            if is_generated_runtime_file(rel) or is_dashboard_bundle(rel):
+                continue
             if path.is_symlink():
                 fail(f'symlink is not allowed in release package: {rel}')
-            if is_generated_runtime_file(rel):
-                continue
+            check_empty_placeholder(rel, path.stat().st_size)
             files[rel] = path
 
     if mail_dependencies_dir is not None:
@@ -232,7 +221,9 @@ def build(mode: str, release: str, output_dir: Path, mail_dependencies_dir: Path
     payload: dict[str, bytes] = {
         rel: path.read_bytes() for rel, path in source_files.items()
     }
+    payload.update(build_dashboard_bundles(payload['public/index.php'].decode('utf-8'), asset_revision, payload.__getitem__))
     payload['RELEASE_BUILD.txt'] = build_text
+    payload['RUNTIME_SBOM.json'] = encode_inventory(version, payload, payload.__getitem__)
     manifest_lines = [
         f'{sha256_bytes(data)}  {rel}' for rel, data in sorted(payload.items())
     ]

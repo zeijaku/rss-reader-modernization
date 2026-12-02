@@ -5,6 +5,7 @@ declare(strict_types=1);
 define('APP_RESPONSE_FORMAT', 'json');
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/api.php';
 require_once dirname(__DIR__) . '/app/remote_file/remote_bootstrap.php';
 
@@ -152,6 +153,10 @@ if ($userId === null) {
     ]);
 }
 
+if (!app_capability_allowed($userId, 'remote')) {
+    remote_editor_emit(403, ['ok' => false, 'error' => ['code' => 'feature_forbidden', 'message' => 'This feature is not enabled for this account.']]);
+}
+
 if ($method === 'GET') {
     $connectionId = app_validate_positive_int($_GET['remote_connection_id'] ?? null);
     $path = remote_path_normalize_relative($_GET['path'] ?? null);
@@ -162,6 +167,10 @@ if ($method === 'GET') {
         ]);
     }
 
+    $limit = api_rate_limit_direct_error($userId, 'remote.direct.editor.read');
+    if ($limit !== null) {
+        remote_editor_emit($limit['status'], ['ok' => false, 'error' => ['code' => $limit['code'], 'message' => $limit['message']]]);
+    }
     app_session_release();
     try {
         $data = remote_editor_read($userId, $connectionId, $path);
@@ -212,6 +221,10 @@ try {
     $expectedSha256 = $input['expected_sha256'] ?? null;
     if ($connectionId === null || $path === null || $path === '/' || !is_string($expectedSha256)) {
         throw new AppRemoteEditorException('editor_state_invalid', 422);
+    }
+    $limit = api_rate_limit_direct_error($userId, 'remote.direct.editor.save');
+    if ($limit !== null) {
+        remote_editor_emit($limit['status'], ['ok' => false, 'error' => ['code' => $limit['code'], 'message' => $limit['message']]]);
     }
     $text = remote_editor_decode_save_text($input);
 

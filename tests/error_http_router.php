@@ -28,5 +28,18 @@ if ($path === '/__config-exception' || $path === '/__api-config-exception') {
     putenv('DB_TABLE_PREFIX=bad-prefix');
 }
 
+if ($path === '/__production-debug' || $path === '/__development-debug') {
+    putenv('APP_ENV=' . ($path === '/__production-debug' ? 'production' : 'development'));
+    putenv('APP_DEBUG=true');
+    require $root . '/app/bootstrap.php';
+    $enabled = filter_var(ini_get('display_errors'), FILTER_VALIDATE_BOOL);
+    if ($path === '/__production-debug') {
+        trigger_error('private-debug-canary /srv/private/config.php', E_USER_WARNING);
+    }
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode(['display_errors' => $enabled]);
+    return true;
+}
+
 require $root . '/app/bootstrap.php';
 throw new RuntimeException('sensitive-test-message /srv/private/config.php password=secret');

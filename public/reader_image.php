@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/reader/reader_image_proxy.php';
 
 function reader_image_error(int $status, string $message): never
@@ -36,11 +37,17 @@ if ($token === null) {
     reader_image_error(404, 'Image not found.');
 }
 
+$limit = api_rate_limit_direct_error($userId, 'reader.direct.image');
+if ($limit !== null) {
+    reader_image_error($limit['status'], $limit['message']);
+}
 // Release the PHP session lock before cache/dns/network I/O.
 app_session_release();
 
 try {
-    $loaded = ReaderImageProxyService::fromRuntimeConfiguration()->load($userId, $token);
+    $loaded = ReaderImageProxyService::fromRuntimeConfiguration()->load(
+        $userId, $token, static fn(): ?array => api_rate_limit_direct_error($userId, 'reader.direct.image', true)
+    );
 } catch (Throwable $exception) {
     error_log(sprintf(
         'Reader Image proxy failed user_id=%d class=%s',
@@ -52,6 +59,9 @@ try {
 
 if (($loaded['ok'] ?? false) !== true) {
     $code = is_string($loaded['error_code'] ?? null) ? (string) $loaded['error_code'] : 'transport_error';
+    if ($code === 'rate_limited' || $code === 'rate_limit_unavailable') {
+        reader_image_error($code === 'rate_limited' ? 429 : 503, 'Image request limit exceeded.');
+    }
     $status = in_array($code, ['invalid_token', 'not_found', 'proxy_disabled'], true) ? 404 : 502;
     error_log(sprintf(
         'Reader Image proxy unavailable user_id=%d code=%s upstream_status=%d',

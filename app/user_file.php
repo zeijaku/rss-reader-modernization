@@ -295,6 +295,91 @@ function user_file_table_identifier(): string
     return '`' . $prefix . 'user_file`';
 }
 
+/** Zero disables a quota dimension; invalid explicit settings fail closed on writes. */
+function user_file_quota_setting(string $key): int
+{
+    $raw = app_env($key, '0');
+    $value = filter_var($raw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+    if ($value === false) {
+        throw new UserFileUploadException('file_quota_unavailable', 503, 'File Library quota configuration is invalid.');
+    }
+    return $value;
+}
+
+/**
+ * Serialize quota admission and metadata creation before moving any file.
+ * All first-party upload/import entry points use this wrapper. MySQL locks
+ * the existing owner row (InnoDB); SQLite reserves its writer transaction.
+ * No new table, quota counter, or deletion of existing files is required.
+ */
+function user_file_with_quota(int $userId, int $bytes, callable $store): array
+{
+    $maxBytes = user_file_quota_setting('APP_FILE_QUOTA_MAX_BYTES');
+    $maxCount = user_file_quota_setting('APP_FILE_QUOTA_MAX_COUNT');
+    if ($maxBytes === 0 && $maxCount === 0) {
+        return $store();
+    }
+    $pdo = conn_db();
+    $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    if (!in_array($driver, ['mysql', 'sqlite'], true) || $pdo->inTransaction() || $bytes <= 0) {
+        throw new UserFileUploadException('file_quota_unavailable', 503, 'File Library quota is unavailable.');
+    }
+    $started = false;
+    try {
+        if ($driver === 'sqlite') {
+            $pdo->exec('BEGIN IMMEDIATE');
+        } else {
+            $pdo->beginTransaction();
+        }
+        $started = true;
+        // Validate the prefix through the same identifier helper as metadata.
+        $ownerTable = str_replace('user_file`', 'user_info`', user_file_table_identifier());
+        $owner = $pdo->prepare('SELECT user_id FROM ' . $ownerTable
+            . ' WHERE user_id = :owner AND user_flag = 0' . ($driver === 'mysql' ? ' FOR UPDATE' : ''));
+        $owner->execute([':owner' => $userId]);
+        $activeOwner = $owner->fetchColumn();
+        $owner->closeCursor();
+        if ($activeOwner === false) {
+            throw new UserFileUploadException('file_quota_unavailable', 503, 'File Library quota is unavailable.');
+        }
+        $usage = $pdo->prepare('SELECT COUNT(*) AS file_count, COALESCE(SUM(file_size), 0) AS total_bytes FROM '
+            . user_file_table_identifier() . ' WHERE file_owner = :owner AND file_flag = 0');
+        $usage->execute([':owner' => $userId]);
+        $row = $usage->fetch(PDO::FETCH_ASSOC);
+        $usage->closeCursor();
+        $count = is_array($row) ? filter_var($row['file_count'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) : false;
+        $total = is_array($row) ? filter_var($row['total_bytes'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) : false;
+        if ($count === false || $total === false) {
+            throw new UserFileUploadException('file_quota_unavailable', 503, 'File Library quota is unavailable.');
+        }
+        if (($maxCount > 0 && $count >= $maxCount)
+            || ($maxBytes > 0 && ($total > $maxBytes || $bytes > $maxBytes - $total))) {
+            throw new UserFileUploadException('file_quota_exceeded', 409, 'File Library storage quota exceeded. Delete unneeded files or contact the administrator.');
+        }
+        $result = $store();
+        if ($driver === 'sqlite') {
+            $pdo->exec('COMMIT');
+        } else {
+            $pdo->commit();
+        }
+        $started = false;
+        return $result;
+    } catch (Throwable $exception) {
+        if ($started) {
+            try {
+                if ($driver === 'sqlite') {
+                    $pdo->exec('ROLLBACK');
+                } elseif ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+            } catch (Throwable $rollbackError) {
+                error_log('File Library quota rollback failed: ' . $rollbackError::class);
+            }
+        }
+        throw $exception;
+    }
+}
+
 /** @param array{original_name:string,extension:string,mime_type:string,file_size:int} $metadata */
 function user_file_insert_metadata(int $userId, string $storedName, array $metadata): array
 {
@@ -348,16 +433,20 @@ function user_file_store_upload(
     $destination = $directory . DIRECTORY_SEPARATOR . $storedName;
     $mover = $moveUploaded ?? static fn(string $from, string $to): bool => move_uploaded_file($from, $to);
 
-    if (!$mover($metadata['tmp_name'], $destination) || !is_file($destination)) {
-        @unlink($destination);
-        throw new UserFileUploadException('storage_write_failed', 503, 'Unable to store uploaded file.');
-    }
-    @chmod($destination, 0640);
-
+    $attempted = false;
     try {
-        return user_file_insert_metadata($userId, $storedName, $metadata);
+        return user_file_with_quota($userId, $metadata['file_size'], static function () use (
+            $userId, $metadata, $storedName, $destination, $mover, &$attempted
+        ): array {
+            $attempted = true;
+            if (!$mover($metadata['tmp_name'], $destination) || !is_file($destination)) {
+                throw new UserFileUploadException('storage_write_failed', 503, 'Unable to store uploaded file.');
+            }
+            @chmod($destination, 0640);
+            return user_file_insert_metadata($userId, $storedName, $metadata);
+        });
     } catch (Throwable $exception) {
-        @unlink($destination);
+        if ($attempted) { @unlink($destination); }
         throw $exception;
     }
 }
@@ -425,23 +514,27 @@ function user_file_store_local_file(int $userId, string $sourcePath, string $ori
     $storedName = user_file_generate_stored_name($metadata['extension'], $directory);
     $destination = $directory . DIRECTORY_SEPARATOR . $storedName;
 
-    $moved = $removeSource ? @rename($sourcePath, $destination) : false;
-    if (!$moved) {
-        $moved = @copy($sourcePath, $destination);
-        if ($moved && $removeSource) {
-            @unlink($sourcePath);
-        }
-    }
-    if (!$moved || !is_file($destination)) {
-        @unlink($destination);
-        throw new UserFileUploadException('storage_write_failed', 503, 'Unable to store imported file.');
-    }
-    @chmod($destination, 0640);
-
+    $attempted = false;
     try {
-        return user_file_insert_metadata($userId, $storedName, $metadata);
+        return user_file_with_quota($userId, $metadata['file_size'], static function () use (
+            $userId, $metadata, $storedName, $destination, $sourcePath, $removeSource, &$attempted
+        ): array {
+            $attempted = true;
+            $moved = $removeSource ? @rename($sourcePath, $destination) : false;
+            if (!$moved) {
+                $moved = @copy($sourcePath, $destination);
+                if ($moved && $removeSource) {
+                    @unlink($sourcePath);
+                }
+            }
+            if (!$moved || !is_file($destination)) {
+                throw new UserFileUploadException('storage_write_failed', 503, 'Unable to store imported file.');
+            }
+            @chmod($destination, 0640);
+            return user_file_insert_metadata($userId, $storedName, $metadata);
+        });
     } catch (Throwable $exception) {
-        @unlink($destination);
+        if ($attempted) { @unlink($destination); }
         throw $exception;
     }
 }

@@ -22,6 +22,12 @@
                         <div><dt>推定残額</dt><dd data-openai-usage-remaining>—</dd></div>
                     </dl>
                     <small data-openai-usage-note></small>
+                    <dl class="mt-2 mb-1" data-openai-monthly hidden>
+                        <div><dt>月間利用額（UTC）</dt><dd data-openai-monthly-spent>—</dd></div>
+                        <div><dt>予約・未確定額</dt><dd data-openai-monthly-held>—</dd></div>
+                        <div><dt>月間利用枠残額</dt><dd data-openai-monthly-remaining>—</dd></div>
+                    </dl>
+                    <small data-openai-monthly-note></small>
                     <a class="d-block mt-2" href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">OpenAI Billingを開く</a>
                 </div>
             </div>
@@ -40,11 +46,11 @@
                 <label class="visually-hidden" for="openai-prompt-<?php echo $widgetId; ?>">メッセージ</label>
                 <textarea class="form-control" id="openai-prompt-<?php echo $widgetId; ?>" data-openai-prompt rows="2" placeholder="GPTにメッセージを送る" aria-describedby="openai-status-<?php echo $widgetId; ?>" disabled required></textarea>
                 <input type="file" data-openai-file accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.log,.md,.csv,.json,.php,.js,.py,.html,.css,.sql,.ps1,.sh,.yaml,.yml" hidden>
-                <button type="button" class="btn btn-outline-secondary" data-openai-attach aria-label="ファイルを添付" title="ファイルを添付" disabled><i class="fas fa-paperclip" aria-hidden="true"></i></button>
+                <button type="button" class="btn btn-outline-secondary" data-openai-attach aria-label="ファイルを添付" title="ファイルを添付（送信時にOpenAIへ渡されます。機密情報に注意）" disabled><i class="fas fa-paperclip" aria-hidden="true"></i></button>
                 <button type="button" class="btn btn-outline-secondary" data-openai-mic aria-label="音声入力" title="音声入力" aria-pressed="false" disabled><i class="fas fa-microphone" aria-hidden="true"></i></button>
                 <button type="submit" class="btn btn-primary" data-openai-send disabled><i class="fas fa-paper-plane me-1" aria-hidden="true"></i>送信</button>
                 <div class="openai-widget-attachment" data-openai-attachment hidden>
-                    <span data-openai-attachment-name></span>
+                    <span data-openai-attachment-name title="このファイルは送信時にOpenAIへ渡されます。機密情報に注意してください。"></span>
                     <button type="button" class="btn btn-sm btn-link" data-openai-attachment-remove aria-label="添付を外す" title="添付を外す"><i class="fas fa-times" aria-hidden="true"></i></button>
                 </div>
                 <small class="openai-widget-status text-muted" id="openai-status-<?php echo $widgetId; ?>" data-openai-status role="status">会話を読み込み中…</small>
@@ -59,6 +65,7 @@
                     <button type="button" class="btn-close" data-bs-theme="dark" data-bs-dismiss="modal" aria-label="閉じる"></button>
                 </div>
                 <div class="modal-body">
+                    <p class="small text-muted mb-3">質問・会話履歴・選択した添付はOpenAIへ送信されます。パスワード・APIキーなどの機密情報を入力せず、AIの回答やリンク先を確認してください。</p>
                     <form class="border-bottom pb-3 mb-3" data-openai-layout-form>
                         <div class="row row-cols-2 row-cols-sm-3 g-2">
                             <div class="col">

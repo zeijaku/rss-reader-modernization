@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/capabilities.php';
+
 const OPENAI_WIDGET_MAX_THREADS = 6;
 const OPENAI_WIDGET_MAX_BYTES = 56000;
 const OPENAI_WIDGET_PROMPT_BYTES = 4000;
@@ -11,7 +13,7 @@ const OPENAI_WIDGET_ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
 
 function openai_widget_allowed_user(int $ownerId): bool
 {
-    return $ownerId > 0 && app_validate_positive_int(app_env('APP_OPENAI_USER_ID')) === $ownerId;
+    return app_capability_allowed($ownerId, 'openai');
 }
 
 function openai_widget_initial_state(): array

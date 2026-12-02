@@ -538,6 +538,11 @@ function mail_account_update(int $ownerId, int $accountId, array $input): ?array
     if ($ownerId <= 0 || $accountId <= 0) {
         return null;
     }
+    // Reject unavailable or foreign accounts before host validation can perform DNS.
+    // Keep the locked lookup below to recheck ownership before changing any data.
+    if (mail_account_find_owned($ownerId, $accountId, false, false) === null) {
+        return null;
+    }
     $data = mail_account_validate_input($input, false);
     $smtpInputProvided = mail_account_has_smtp_input($input);
     $smtp = null;

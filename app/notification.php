@@ -15,13 +15,23 @@ function notification_allowed_source_types(): array { return ['calendar', 'task'
 function notification_validate_target_url(mixed $value): ?string
 {
     if ($value === null || $value === '') return null;
-    if (!is_string($value) || strlen($value) > NOTIFICATION_TARGET_URL_MAX_LENGTH || preg_match('/[\\x00-\\x1F\\x7F]/', $value) === 1) {
+    if (!is_string($value) || strlen($value) > NOTIFICATION_TARGET_URL_MAX_LENGTH || str_contains($value, chr(92)) || preg_match('/[\\x00-\\x1F\\x7F]/', $value) === 1) {
         throw new InvalidArgumentException('Notification target URL is invalid.');
     }
     if (!(str_starts_with($value, './') || str_starts_with($value, '?') || str_starts_with($value, '#'))) {
         throw new InvalidArgumentException('Notification target URL must be an internal relative URL.');
     }
     return $value;
+}
+
+/** Legacy/imported DB rows are data, not trusted navigation commands. */
+function notification_safe_stored_target(mixed $value): ?string
+{
+    try {
+        return notification_validate_target_url($value);
+    } catch (InvalidArgumentException) {
+        return null;
+    }
 }
 
 function notification_validate_datetime(mixed $value): string
@@ -92,7 +102,7 @@ function notification_list(int $ownerId, int $limit = 50): array
     $count->execute([':owner'=>$ownerId,':now'=>$now]);
     $stmt=$pdo->prepare('SELECT notification_id,notification_type,notification_source_type,notification_source_id,notification_title,notification_body,notification_target_url,notification_due_at,notification_read_at,notification_created_at FROM '.db_table_identifier('notification').' WHERE notification_owner=:owner AND notification_hidden_at IS NULL AND notification_due_at<=:now ORDER BY notification_due_at DESC,notification_id DESC LIMIT '.$limit);
     $stmt->execute([':owner'=>$ownerId,':now'=>$now]); $rows=[];
-    foreach($stmt->fetchAll() as $row){$rows[]=['notification_id'=>(int)$row['notification_id'],'type'=>(string)$row['notification_type'],'source_type'=>(string)$row['notification_source_type'],'source_id'=>$row['notification_source_id']===null?null:(string)$row['notification_source_id'],'title'=>(string)$row['notification_title'],'body'=>(string)$row['notification_body'],'target_url'=>$row['notification_target_url']===null?null:(string)$row['notification_target_url'],'due_at'=>(string)$row['notification_due_at'],'read'=>$row['notification_read_at']!==null,'created_at'=>(string)$row['notification_created_at']];}
+    foreach($stmt->fetchAll() as $row){$rows[]=['notification_id'=>(int)$row['notification_id'],'type'=>(string)$row['notification_type'],'source_type'=>(string)$row['notification_source_type'],'source_id'=>$row['notification_source_id']===null?null:(string)$row['notification_source_id'],'title'=>(string)$row['notification_title'],'body'=>(string)$row['notification_body'],'target_url'=>notification_safe_stored_target($row['notification_target_url']),'due_at'=>(string)$row['notification_due_at'],'read'=>$row['notification_read_at']!==null,'created_at'=>(string)$row['notification_created_at']];}
     return ['notifications'=>$rows,'unread_count'=>(int)$count->fetchColumn()];
 }
 

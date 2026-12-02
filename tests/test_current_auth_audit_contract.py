@@ -32,7 +32,7 @@ check("hash_hmac('sha256', 'auth-audit-ip:v1:'" in audit, 'REMOTE_ADDR is transf
 check('HTTP_X_FORWARDED_FOR' not in audit and 'HTTP_CF_CONNECTING_IP' not in audit, 'Audit does not trust proxy forwarding headers implicitly')
 check("in_array($event, auth_audit_log_allowed_events(), true)" in audit, 'Audit events are allowlisted')
 check("in_array($result, ['success', 'failure'], true)" in audit, 'Audit results are allowlisted')
-check("if (defined('APP_DEBUG') && APP_DEBUG)" in audit, 'Audit DB failures do not spam production logs or break authentication')
+check("static $reported = false;" in audit and "if ($reported)" in audit and "@error_log('Authentication audit write failed.');" in audit, 'Audit DB failure emits a fixed production diagnostic once per request without changing best-effort behavior')
 
 # Secret material must not be accepted as columns or event payload fields.
 for forbidden in ['auth_audit_log_password','auth_audit_log_totp_code','auth_audit_log_recovery_code','auth_audit_log_totp_secret','auth_audit_log_session_id','auth_audit_log_user_agent','auth_audit_log_ip_address']:
@@ -47,6 +47,9 @@ check("auth_audit_log_record('two_factor', 'success'" in index and "'two_factor'
 check("auth_audit_log_record('recovery_code', 'success'" in index, 'Recovery Code login use is audited')
 check("auth_audit_log_record('login', 'success', $userId, null, 'remember')" in persistent, 'Remember restoration login is audited')
 check("auth_audit_log_record('logout', 'success'" in logout, 'Explicit Logout is audited before session destruction')
+for event in ['totp_begin', 'totp_provisioning']:
+    check("'" + event + "'" in audit and "'" + event + "'" in view and "auth_audit_log_record('" + event + "', 'success'" in totp_api, 'MFA enrollment audit event and label: ' + event)
+check("auth_audit_log_record($event, 'failure', $userId, null, 'password')" in totp_api, 'admitted MFA password failures audited without credentials')
 check("auth_audit_log_record('totp_enable', 'success'" in totp_api and "auth_audit_log_record('totp_enable', 'failure'" in totp_api, '2FA enable success/failure is audited')
 check("auth_audit_log_record('recovery_codes_generate', 'success'" in totp_api, 'Recovery Code generation/regeneration is audited')
 check("auth_audit_log_record('step_up', 'success'" in security_api and "auth_audit_log_record('step_up', 'failure'" in security_api, 'Step-up success/failure is audited')

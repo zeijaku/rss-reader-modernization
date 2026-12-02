@@ -394,7 +394,7 @@ function camera_video_api_list(int $userId, array $input): array
     try {
         $widgets = camera_video_list_widgets($userId, $location);
     } catch (PDOException $exception) {
-        error_log('Camera / Video Widget list failed: ' . $exception->getMessage());
+        error_log('Camera / Video Widget list failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Dashboard Widget migration is required.', 503);
     }
     return api_success(['widgets' => $widgets]);
@@ -416,7 +416,7 @@ function camera_video_api_create(int $userId, array $input): array
     try {
         $widgetId = camera_video_create_widget($userId, $location, $style, $width, $height, $config);
     } catch (PDOException $exception) {
-        error_log('Camera / Video Widget create failed: ' . $exception->getMessage());
+        error_log('Camera / Video Widget create failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Dashboard Widget migration is required.', 503);
     }
     return api_success(['widget_id' => $widgetId], 201);
@@ -440,7 +440,7 @@ function camera_video_api_update(int $userId, array $input): array
             return api_error('not_found', 'Camera / Video Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Camera / Video Widget update failed: ' . $exception->getMessage());
+        error_log('Camera / Video Widget update failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Dashboard Widget migration is required.', 503);
     }
     return api_success(['widget_id' => $widgetId]);
@@ -459,7 +459,7 @@ function camera_video_api_delete(int $userId, array $input): array
             return api_error('not_found', 'Camera / Video Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Camera / Video Widget delete failed: ' . $exception->getMessage());
+        error_log('Camera / Video Widget delete failed: ' . $exception::class);
         return api_error('dashboard_widget_unavailable', 'Dashboard Widget migration is required.', 503);
     }
     return api_success(['widget_id' => $widgetId]);

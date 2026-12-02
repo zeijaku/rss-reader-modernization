@@ -197,7 +197,7 @@ function mail_widget_read_latest(array $account, string $password, int $limit, ?
     }
     $username = mail_account_validate_username($account['username'] ?? null);
 
-    foreach ($target['ips'] as $ip) {
+    foreach (array_slice($target['ips'], 0, 3) as $ip) {
         $mailbox = null;
         try {
             $mailbox = new DirectoryTree\ImapEngine\Mailbox([
@@ -333,7 +333,7 @@ function mail_widget_read_folders(array $account, string $password, ?callable $r
     }
     $username = mail_account_validate_username($account['username'] ?? null);
 
-    foreach ($target['ips'] as $ip) {
+    foreach (array_slice($target['ips'], 0, 3) as $ip) {
         $mailbox = null;
         try {
             $mailbox = new DirectoryTree\ImapEngine\Mailbox([
@@ -424,7 +424,7 @@ function mail_widget_read_message_text(array $account, string $password, int $ui
     }
     $username = mail_account_validate_username($account['username'] ?? null);
 
-    foreach ($target['ips'] as $ip) {
+    foreach (array_slice($target['ips'], 0, 3) as $ip) {
         $mailbox = null;
         try {
             $mailbox = new DirectoryTree\ImapEngine\Mailbox([
@@ -483,7 +483,12 @@ function mail_widget_read_message_text(array $account, string $password, int $ui
                 return array_merge($empty, ['code' => 'body_too_large']);
             }
 
+            $stream->limitLiteralBytes(262144);
             $raw = $message->bodyPart($part->partNumber(), true);
+            if (is_string($raw) && strlen($raw) > 262144) {
+                $mailbox->disconnect();
+                return array_merge($empty, ['code' => 'body_too_large']);
+            }
             $decoded = DirectoryTree\ImapEngine\Support\BodyPartDecoder::text($part, $raw);
             $safe = mail_widget_safe_body_text($decoded, 20000);
             $truncated = is_string($decoded) && app_text_length(trim($decoded)) > app_text_length($safe);
@@ -492,6 +497,9 @@ function mail_widget_read_message_text(array $account, string $password, int $ui
         } catch (Throwable $exception) {
             if ($mailbox instanceof DirectoryTree\ImapEngine\Mailbox) {
                 $mailbox->disconnect();
+            }
+            if ($exception instanceof AppMailImapLimitException) {
+                return array_merge($empty, ['code' => 'body_too_large']);
             }
             if (is_a($exception, DirectoryTree\ImapEngine\Exceptions\ImapCommandException::class)) {
                 return array_merge($empty, ['code' => 'imap_rejected']);
@@ -865,6 +873,9 @@ function mail_widget_fetch_message_text(int $ownerId, int $widgetId, int $uid, ?
 /** @return array{status:int,body:array<string,mixed>} */
 function api_mail_widget_dispatch(string $action, int $userId, array $input): array
 {
+    if (!app_capability_allowed($userId, 'mail')) {
+        return api_error('feature_forbidden', 'This feature is not enabled for this account.', 403);
+    }
     try {
         if ($action === 'mail.widget.list') {
             $location = dashboard_widget_validate_location($input['widget_location'] ?? null);
@@ -886,6 +897,9 @@ function api_mail_widget_dispatch(string $action, int $userId, array $input): ar
                 $location = dashboard_widget_validate_location($input['widget_location'] ?? null);
                 if ($location === null) {
                     return api_validation_error('widget_location must be 0, 1, 2, or 3.');
+                }
+                if (mail_account_find_owned($userId, $accountId, false, false) === null) {
+                    return api_validation_error('Mail Widget settings are invalid.');
                 }
                 return api_success(['widget_id' => mail_widget_create($userId, $accountId, $location, $style, $width, $height, $config)], 201);
             }

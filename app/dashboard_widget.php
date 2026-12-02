@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/capabilities.php';
+
 /**
  * V1.1-D Dashboard Widget共通基盤。
  * Feed本体は従来通りcontentを正本とし、このTableでは配置情報だけを扱う。
@@ -335,6 +337,9 @@ function dashboard_widget_public_list(int $ownerId, int $location): array
 {
     $result = [];
     foreach (search_dashboard_widgets($ownerId, $location) as $row) {
+        if ($row['widget_type'] === 'openai_chat' && !app_capability_allowed($ownerId, 'openai')) {
+            continue;
+        }
         $public = [
             'widget_id' => $row['widget_id'],
             'widget_location' => $row['widget_location'],
@@ -627,6 +632,8 @@ function dashboard_widget_lock_order(PDO $pdo, int $ownerId, int $location): arr
 {
     $sql = 'SELECT widget_id FROM ' . db_table_identifier('dashboard_widget') . ' '
         . 'WHERE widget_owner = :owner AND widget_location = :location AND widget_flag = 0 '
+        . (!app_capability_allowed($ownerId, 'mail') ? "AND widget_type <> 'mail' " : '')
+        . (!app_capability_allowed($ownerId, 'openai') ? "AND widget_type <> 'openai_chat' " : '')
         . 'ORDER BY widget_sort_order ASC, widget_id ASC';
     if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
         $sql .= ' FOR UPDATE';

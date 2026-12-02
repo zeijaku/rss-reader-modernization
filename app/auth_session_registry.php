@@ -202,6 +202,15 @@ function auth_session_registry_validate_current(int $userId, ?int $now = null): 
         return ['ok' => false, 'reason' => 'invalid_session'];
     }
 
+    // Existing authenticated sessions must not survive an account disable/delete,
+    // including adoption of old PHP sessions without a registry token.
+    $active = conn_db()->prepare('SELECT user_id FROM ' . db_table_identifier('user_info')
+        . ' WHERE user_id = :user_id AND user_flag = 0 LIMIT 1');
+    $active->execute([':user_id' => $userId]);
+    if ($active->fetchColumn() === false) {
+        return ['ok' => false, 'reason' => 'invalid_user'];
+    }
+
     $now ??= time();
     $token = auth_session_registry_current_token();
     if ($token === null) {

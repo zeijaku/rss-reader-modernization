@@ -96,3 +96,12 @@ gh attestation verify \
 ```
 
 Release workflow自身も、検証Jobから公開JobへArtifactを引き渡した後、SHA-256とAttestationの両方を再検証してからTag / GitHub Releaseを公開します。
+
+### Private runtime packaging boundary (D5)
+
+Both Runtime and Complete Source builders/verifiers allow only the explicitly listed, empty `var/` directory placeholders. All actual uploads, remote temporary files, caches, sessions, throttle counters, logs and unknown future runtime directories are excluded even if present in a dirty local tree. A nonempty known placeholder fails packaging. Build from a clean source checkout, never from production or a directory containing externally configured private storage or arbitrary secret files. These checks do not prove that every untracked source/document file is safe.
+
+
+### Exact main CI release gate
+
+A final release-request push starts CI and Release independently. Release verification waits for the successful CI push run on the exact main commit SHA and explicitly verifies the seven core job conclusions before building or publishing. A failed, skipped, cancelled or missing required check blocks release; the gate is bounded and fails closed. No branch protection bypass, tag overwrite or publication on a failed main CI. The existing SHA256, provenance, clean-room and immutable tag checks remain in place. The standard GitHub Release contains two ZIPs (Runtime and Complete Source) and their SHA256 files; the Runtime also supports updating an existing installation with the update guide.

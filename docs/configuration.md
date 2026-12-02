@@ -198,3 +198,26 @@ Shared hosting等で環境変数が使いにくい場合は `config/local.php` �
 - DocumentRoot、PHP Version、Extension、write permissionの記録
 
 実値をRepositoryやDocumentationへ写さないでください。
+
+
+## File Library quota（D5）
+
+| Key | Default | 内容 |
+|---|---:|---|
+| `APP_FILE_QUOTA_MAX_BYTES` | `0` | Ownerごとの有効ファイルの合計バイト数。0は無効 |
+| `APP_FILE_QUOTA_MAX_COUNT` | `0` | Ownerごとの有効ファイル件数。0は無効 |
+
+非負整数のみ指定できます。不正な設定はFile Libraryへの新規保存を503で拒否します。既存利用者への突然の制限を避けるため初期値は0です。運用者は既存のOwner別使用量とHosting容量を確認して両方の上限を設定してください。通常UploadとRemote Filesからの取り込みに共通適用されます。上限超過時は409（file_quota_exceeded）で拒否し、既存ファイルは削除しません。削除済みの論理レコードは集計対象外です。MySQL/MariaDBのInnoDB Owner行ロックで同時保存を直列化します。全Writerが同じ設定・DBを使用することが前提です。
+
+これは有効なFile Libraryメタデータの論理Quotaです。ディスク全体、孤立ファイル、PHP upload一時ファイル、Remote一時ファイル、DB外の書込みは含みません。Hosting側の容量・監視・孤立ファイル対応は別途必要です。
+
+
+### D6-A GPT monthly local budget (development)
+
+- `APP_OPENAI_USER_ID`: single allowed account, unset denies GPT; `OPENAI_API_KEY` is server-only; `APP_OPENAI_MODEL` defaults to gpt-6-luna.
+- `APP_OPENAI_MONTHLY_LIMIT_USD`: optional installation-wide UTC calendar-month budget.
+- `APP_OPENAI_OWNER_MONTHLY_LIMIT_USD`: optional owner-specific budget; both limits apply if configured.
+- Unset/empty means no monetary limit; explicit "0" denies generation; example "5.00". Invalid nonempty values deny generation rather than silently disabling enforcement.
+- Private state under var/security/openai-usage is required even when limits are disabled; preserve it with the existing usage state during update and restore. The monthly ledger begins with this implementation, not historical provider charges. Enable at a known billing boundary or leave room for earlier usage. UI credit baseline edits cannot reset monthly accounting.
+- Local reservations use conservative estimates, not provider invoices or a guaranteed global billing ceiling. Image/PDF requests reserve the built-in model context maximum and may be denied even if actual usage would be smaller. Unknown models are allowed only with both limits disabled. Configure a provider-side hard spend limit independently; no new API key or Admin API permission is required here.
+- Existing API timeouts and output limits remain. Only one provider call at a time across widgets/articles for the installation. A pending/unknown charge retains its reservation; settlement or operator reconciliation remains necessary. Do not delete the ledger to retry. Never enable automatic replay of an uncertain request.

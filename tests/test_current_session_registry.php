@@ -54,6 +54,11 @@ final class GSessionStatement extends PDOStatement
         $this->fetchedRows = [];
         $this->affected = 0;
 
+        if (str_starts_with($this->sql, 'SELECT user_id FROM `ig_user_info`')) {
+            $this->fetchedRows = [['user_id' => (int) $params[':user_id']]];
+            return true;
+        }
+
         if (str_starts_with($this->sql, 'INSERT INTO `ig_auth_session`')) {
             $id = $this->pdo->allocateId();
             $this->pdo->rows[$id] = [

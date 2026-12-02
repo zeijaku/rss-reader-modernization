@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/remote_file/remote_bootstrap.php';
 
 function remote_zip_fail(int $status, string $message): never
@@ -29,6 +30,9 @@ $csrf = isset($_POST['csrf_token']) && is_string($_POST['csrf_token']) ? $_POST[
 if (!app_csrf_is_valid($csrf)) {
     remote_zip_fail(403, 'CSRF validation failed.');
 }
+if (!app_capability_allowed($userId, 'remote')) {
+    remote_zip_fail(403, 'This feature is not enabled for this account.');
+}
 $connectionId = app_validate_positive_int($_POST['remote_connection_id'] ?? null);
 $directory = remote_path_normalize_relative($_POST['path'] ?? null);
 $names = $_POST['names'] ?? null;
@@ -43,6 +47,19 @@ foreach ($names as $name) {
 }
 if (count(array_unique($names)) !== count($names)) {
     remote_zip_fail(422, 'Duplicate selection.');
+}
+$limit = api_rate_limit_direct_error($userId, 'remote.direct.bulkzip');
+if ($limit !== null) {
+    remote_zip_fail($limit['status'], $limit['message']);
+}
+// Reject foreign or disabled connections before allocating ZIP resources.
+try {
+    remote_service_owned_connection($userId, $connectionId);
+} catch (AppRemoteTransportException $exception) {
+    remote_zip_fail($exception->errorCode === 'not_found' ? 404 : 409, 'Remote connection not found or unavailable.');
+} catch (Throwable $exception) {
+    error_log('Remote ZIP ownership check failed: ' . $exception::class);
+    remote_zip_fail(503, 'Remote connection unavailable.');
 }
 if (!class_exists('ZipArchive')) {
     remote_zip_fail(503, 'ZIP extension is unavailable.');

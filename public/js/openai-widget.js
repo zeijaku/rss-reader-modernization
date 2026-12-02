@@ -2,6 +2,34 @@
     'use strict';
 
     const core = window.IGuguruDashboardCore;
+
+    // Keep only a pending marker in this tab, never the prompt or file contents.
+    const paidPending = new Set();
+    function paidBegin(scope) {
+        const storageKey = 'rss-openai-pending:' + location.pathname + ':' + scope;
+        let pending = paidPending.has(storageKey);
+        try { pending = pending || sessionStorage.getItem(storageKey) === '1'; } catch (_) {}
+        if (pending && !window.confirm('前の送信は課金済みの可能性があります。利用状況と回答を確認しましたか？ 新たに送信しますか？')) return null;
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        const id = Math.floor(Date.now() / 1000) + '-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        paidPending.add(storageKey);
+        try { sessionStorage.setItem(storageKey, '1'); } catch (_) {}
+        return {id, storageKey};
+    }
+    function paidFinish(attempt) {
+        if (!attempt) return;
+        paidPending.delete(attempt.storageKey);
+        try { sessionStorage.removeItem(attempt.storageKey); } catch (_) {}
+    }
+    function paidKnownRejection(status, error) {
+        if (error?.charge_uncertain === true) return false;
+        return status === 400 || status === 401 || status === 403 || status === 404
+            || status === 413 || status === 422 || status === 429
+            || (status === 409 && error?.code === 'openai_chat_conflict')
+            || ['openai_not_configured', 'openai_key_rejected', 'openai_model_unavailable'].includes(error?.code);
+    }
+
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const speechErrors = {
         'audio-capture': 'マイクが見つかりません。接続を確認してください。',
@@ -24,15 +52,27 @@
     ].map(pattern => pattern.source).join('|'), 'gi');
 
     function makeLink(label, destination) {
-        if (!/^https?:\/\//i.test(destination)) return null;
+        if (typeof destination !== 'string' || destination.length > 2048 || !/^https?:\/\//i.test(destination)
+            || /[\s\x00-\x1f\x7f\\\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(destination)) return null;
         try {
             const url = new URL(destination);
-            if (url.username || url.password) return null;
+            if (!url.hostname || url.username || url.password || !['http:', 'https:'].includes(url.protocol)) return null;
             const link = document.createElement('a');
             link.href = url.href;
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
-            link.textContent = label;
+            // The model can forge a trusted-looking label. Show the real host,
+            // and require a deliberate confirmation before following any AI link.
+            const safeLabel = label.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
+            link.textContent = label === destination && url.href === destination ? safeLabel : safeLabel + ' [' + url.host + ']';
+            link.title = url.href;
+            link.addEventListener('click', event => {
+                if (!window.confirm('AIが生成したリンクです。移動先を確認してください。\n' + url.href)) event.preventDefault();
+            });
+            // Middle-click must not bypass the confirmation.
+            link.addEventListener('auxclick', event => {
+                if (event.button === 1 && !window.confirm('AIが生成したリンクです。移動先を確認してください。\n' + url.href)) event.preventDefault();
+            });
             return link;
         } catch {
             return null;
@@ -265,6 +305,12 @@
 
         function renderUsage(data) {
             usage = data;
+            const monthly = data?.monthly;
+            get('monthly').hidden = !monthly;
+            get('monthly-spent').textContent = monthly ? dollars.format(monthly.spent_usd) : '—';
+            get('monthly-held').textContent = monthly ? dollars.format(monthly.held_usd) : '—';
+            get('monthly-remaining').textContent = monthly?.remaining_usd == null ? '制限なし' : dollars.format(monthly.remaining_usd);
+            get('monthly-note').textContent = monthly ? monthly.month + ' UTC / ' + (monthly.unbounded ? '料金未確定・管理者確認' : 'Reader内の概算・Billingとは別') : '';
             get('usage-baseline').textContent = data?.baseline_usd == null ? '未設定' : dollars.format(data.baseline_usd);
             get('usage-spent').textContent = data == null ? '—' : dollars.format(data.spent_usd);
             get('usage-remaining').textContent = creditExhausted || data?.remaining_usd == null ? '—' : dollars.format(data.remaining_usd);
@@ -462,7 +508,7 @@
             showStatus(message);
         }
 
-        async function request(action, payload, pendingText, file = null) {
+        async function request(action, payload, pendingText, file = null, attempt = null) {
             if (busy) return null;
             busy = true;
             card.setAttribute('aria-busy', 'true');
@@ -477,14 +523,18 @@
                     requestBody.set('openai_attachment', file);
                 }
                 const result = await core.apiRequestPromise('widget.openai.' + action, requestBody,
-                    action === 'send' ? 45000 : 6000);
+                    action === 'send' ? 45000 : 6000, action === 'get');
                 if (result?.ok && result.data) {
-                    if (action === 'send') creditExhausted = false;
+                    if (action === 'send') { creditExhausted = false; paidFinish(attempt); }
                     return result.data;
                 }
+                if (attempt && paidKnownRejection(0, result?.error)) paidFinish(attempt);
                 reportRequestError(result?.error, result?.error?.message || 'GPT Widgetを更新できませんでした。');
             } catch (failure) {
-                reportRequestError(failure.xhr?.responseJSON?.error, core.apiErrorMessage(failure.xhr || null, failure.textStatus || ''));
+                const error = failure.xhr?.responseJSON?.error;
+                if (attempt && paidKnownRejection(failure.xhr?.status, error)) paidFinish(attempt);
+                reportRequestError(error, core.apiErrorMessage(failure.xhr || null, failure.textStatus || '')
+                    + (attempt && paidPending.has(attempt.storageKey) ? ' 課金済みの可能性があります。再送前に確認してください。' : ''));
             } finally {
                 busy = false;
                 card.setAttribute('aria-busy', 'false');
@@ -637,11 +687,14 @@
             event.preventDefault();
             const thread = currentThread();
             if (!thread || send.disabled) return;
+            const attempt = paidBegin(widgetId + ':' + thread.id);
+            if (!attempt) return;
             const data = await request('send', {
+                request_id: attempt.id,
                 thread_id: thread.id,
                 message_count: thread.messages.length,
                 prompt: prompt.value
-            }, 'GPTが回答を生成中…', attachments.get(thread.id));
+            }, 'GPTが回答を生成中…', attachments.get(thread.id), attempt);
             if (data) {
                 drafts.delete(thread.id);
                 attachments.delete(thread.id);

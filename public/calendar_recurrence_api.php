@@ -304,7 +304,7 @@ try {
 } catch (LengthException|InvalidArgumentException $exception) {
     calendar_recurrence_error('validation_error', $exception->getMessage(), 422);
 } catch (PDOException $exception) {
-    error_log('Calendar recurrence API failed: ' . $exception->getMessage());
+    error_log('Calendar recurrence API failed: ' . $exception::class);
     if ($action === 'calendar.range.list') {
         calendar_recurrence_error('calendar_range_unavailable', 'Calendar data could not be loaded.', 503);
     }
@@ -319,6 +319,6 @@ try {
     }
     calendar_recurrence_error('calendar_recurrence_unavailable', 'Calendar recurrence migration is required.', 503);
 } catch (Throwable $exception) {
-    error_log('Calendar recurrence API failed: ' . $exception->getMessage());
+    error_log('Calendar recurrence API failed: ' . $exception::class);
     calendar_recurrence_error('internal_error', 'Calendar recurrence operation failed.', 500);
 }

@@ -14,6 +14,7 @@
                     <pre class="small font-monospace text-wrap text-break mt-2 mb-0" data-article-openai-summary></pre>
                 </details>
                 <p class="small text-muted" data-article-openai-title-only hidden>タイトルとURLを送信します。この記事の概要はありません。</p>
+                <p class="small text-muted">質問と表示中の記事情報をOpenAIへ送信します。URLの本文は取得しません。機密情報を含むURL・記事・質問は送信しないでください。AIの回答に認証情報を入力しないでください。</p>
                 <form data-article-openai-form>
                     <label class="form-label" for="articleOpenaiModel">使用モデル</label>
                     <select class="form-select mb-2" id="articleOpenaiModel">

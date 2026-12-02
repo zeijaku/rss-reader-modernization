@@ -22,7 +22,7 @@ function api_widget_info_board_create(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Information Board Widget create failed: ' . $exception->getMessage());
+        error_log('Information Board Widget create failed: ' . $exception::class);
         return api_error('info_board_unavailable', 'Information Board Widget could not be created.', 503);
     }
 
@@ -49,7 +49,7 @@ function api_widget_info_board_update(int $userId, array $input): array
     } catch (InvalidArgumentException $exception) {
         return api_validation_error($exception->getMessage());
     } catch (PDOException $exception) {
-        error_log('Information Board Widget update failed: ' . $exception->getMessage());
+        error_log('Information Board Widget update failed: ' . $exception::class);
         return api_error('info_board_unavailable', 'Information Board Widget could not be updated.', 503);
     }
 
@@ -69,7 +69,7 @@ function api_widget_info_board_delete(int $userId, array $input): array
             return api_error('not_found', 'Information Board Widget was not found.', 404);
         }
     } catch (PDOException $exception) {
-        error_log('Information Board Widget delete failed: ' . $exception->getMessage());
+        error_log('Information Board Widget delete failed: ' . $exception::class);
         return api_error('info_board_unavailable', 'Information Board Widget could not be deleted.', 503);
     }
 
@@ -99,7 +99,7 @@ function api_widget_info_board_fetch(int $userId, array $input): array
 
         $result = info_board_execute($userId, $widgetId);
     } catch (PDOException $exception) {
-        error_log('Information Board Widget read failed: ' . $exception->getMessage());
+        error_log('Information Board Widget read failed: ' . $exception::class);
         return api_error('info_board_unavailable', 'Information Board Widget could not be read.', 503);
     }
     if (($result['ok'] ?? false) !== true) {

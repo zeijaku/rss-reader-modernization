@@ -15,6 +15,11 @@ if ($currentUserId === null) {
     exit;
 }
 
+if (!app_capability_allowed($currentUserId, 'remote')) {
+    app_render_error_page(403);
+    exit;
+}
+
 $ui = user_ui_config($currentUserId);
 $navbarBackground = (string) ($ui['conf_style_nav'] ?? 'dark');
 $navbarScheme = $navbarBackground === 'light' ? 'light' : 'dark';

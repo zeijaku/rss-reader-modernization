@@ -20,6 +20,11 @@ function api_account_email_update(int $userId, array $input): array
         return api_error('current_password_invalid', '現在のパスワードを確認してください。', 403);
     }
 
+    $stepUpError = api_account_settings_step_up_error($userId);
+    if ($stepUpError !== null) {
+        return $stepUpError;
+    }
+
     $rate = api_account_settings_rate_status($userId);
     if ($rate['blocked']) {
         return api_error('account_settings_throttled', '試行回数が多いため、しばらく待ってから再度お試しください。', 429);
@@ -69,10 +74,15 @@ function api_account_password_update(int $userId, array $input): array
         return api_error('current_password_invalid', '現在のパスワードを確認してください。', 403);
     }
     if (!auth_password_is_valid_for_registration($newPassword)) {
-        return api_validation_error('新しいパスワードは' . AUTH_PASSWORD_MIN_LENGTH . '文字以上' . AUTH_PASSWORD_MAX_LENGTH . '文字以下で入力してください。');
+        return api_validation_error('新しいパスワードは' . AUTH_PASSWORD_MIN_LENGTH . '文字以上、' . min(72, AUTH_PASSWORD_MAX_LENGTH) . 'バイト以下で、よく使われるパスワード以外を指定してください。');
     }
     if (!hash_equals($newPassword, $newPasswordConfirmation)) {
         return api_validation_error('新しいパスワードが一致していません。');
+    }
+
+    $stepUpError = api_account_settings_step_up_error($userId);
+    if ($stepUpError !== null) {
+        return $stepUpError;
     }
 
     $rate = api_account_settings_rate_status($userId);
@@ -100,7 +110,7 @@ function api_account_password_update(int $userId, array $input): array
             return api_validation_error('現在とは異なるパスワードを入力してください。');
         }
         if ($reason === 'invalid_password') {
-            return api_validation_error('新しいパスワードは' . AUTH_PASSWORD_MIN_LENGTH . '文字以上' . AUTH_PASSWORD_MAX_LENGTH . '文字以下で入力してください。');
+            return api_validation_error('新しいパスワードは' . AUTH_PASSWORD_MIN_LENGTH . '文字以上、' . min(72, AUTH_PASSWORD_MAX_LENGTH) . 'バイト以下で、よく使われるパスワード以外を指定してください。');
         }
         if ($reason === 'not_found') {
             return api_error('not_found', 'Account was not found.', 404);
@@ -114,10 +124,36 @@ function api_account_password_update(int $userId, array $input): array
     return api_success(['csrf_token' => $csrfToken]);
 }
 
+/**
+ * Preserve password-only account settings for users without MFA. For an
+ * enrolled account require the existing, server-bound recent MFA step-up
+ * in addition to the mutation's current-password check.
+ * @return array{status:int,body:array<string,mixed>}|null
+ */
+function api_account_settings_step_up_error(int $userId): ?array
+{
+    try {
+        $totp = auth_totp_status($userId);
+        if (($totp['enabled'] ?? null) === false) {
+            return null;
+        }
+        if (($totp['enabled'] ?? null) !== true) {
+            throw new RuntimeException('Account authentication policy is unavailable.');
+        }
+        if (app_session_user_id() === $userId && app_session_step_up_is_valid()) {
+            return null;
+        }
+        return api_error('step_up_required', '2FAが有効です。セキュリティタブで本人確認してから、もう一度変更してください。', 403);
+    } catch (Throwable $exception) {
+        error_log('Account step-up policy unavailable: ' . $exception::class);
+        return api_error('account_security_unavailable', '本人確認の状態を確認できませんでした。', 503);
+    }
+}
+
 /** @return array{blocked:bool,retry_after:int} */
 function api_account_settings_rate_status(int $userId): array
 {
-    return login_throttle_status(account_settings_throttle_identity($userId), api_account_settings_remote_ip());
+    return login_throttle_status(account_settings_throttle_identity($userId), api_account_settings_remote_ip(), null, true);
 }
 
 function api_account_settings_record_failure(int $userId): void

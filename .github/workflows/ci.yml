@@ -36,6 +36,9 @@ jobs:
           bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
           VERSION="$(php -r 'require "app/version.php"; echo APP_VERSION;')"
           python3 tools/build_release_package.py --release "$VERSION" --mode final --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/package"
+          python3 tools/verify_release_package.py --release "$VERSION" --require-mail-dependencies "$RUNNER_TEMP/package/rss-reader-modernization-$VERSION.zip" "$RUNNER_TEMP/package/rss-reader-modernization-$VERSION.zip.sha256" > "$RUNNER_TEMP/runtime-verification.txt"
+          grep -F "PASS: runtime SBOM matches actual packaged versions, licenses and file hashes" "$RUNNER_TEMP/runtime-verification.txt"
+          python3 tests/test_current_package_private_state.py
           unzip -q "$RUNNER_TEMP/package/rss-reader-modernization-$VERSION.zip" -d "$RUNNER_TEMP/extracted"
           echo "RSS_RUNTIME_TEST_ROOT=$RUNNER_TEMP/extracted/rss-reader-modernization-$VERSION" >> "$GITHUB_ENV"
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
@@ -47,8 +50,16 @@ jobs:
       - name: Verify real extracted ZIP on PHP 8.3
         run: |
           composer check-platform-reqs --working-dir="$RSS_RUNTIME_TEST_ROOT" --no-dev
+          cmp tools/mail-runtime/composer.lock "$RSS_RUNTIME_TEST_ROOT/composer.lock"
           php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$RSS_RUNTIME_TEST_ROOT"
+          php -r 'require $argv[1]."/app/auth.php"; if (!auth_common_password_is_blocked("passwordpassword")) { exit(1); } echo "PASS: packaged offline password policy".PHP_EOL;' "$RSS_RUNTIME_TEST_ROOT"
           python3 tests/test_current_memo_http.py
+          php tests/test_current_mail_imap_stream.php
+
+      - name: Audit exact vendored dependency versions
+        env:
+          RSS_DEPENDENCY_AUDIT_TOKEN: ${{ github.token }}
+        run: python3 tools/audit_vendored_dependencies.py
 
   regression:
     name: PHP ${{ matrix.php }} regression
@@ -100,6 +111,19 @@ jobs:
 
       - name: Run the local CI-equivalent gate
         run: bash tests/run-ci.sh
+      - name: Checkout pinned D0 source for isolated comparison
+        if: matrix.php == '8.3' || matrix.php == '8.4'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          path: .d7-baseline
+          persist-credentials: false
+      - name: D7 paired performance and resource measurement
+        if: matrix.php == '8.3' || matrix.php == '8.4'
+        run: python3 tests/test_current_d7_performance.py --baseline .d7-baseline --repetitions 30
+      - name: Remove isolated D0 source
+        if: always() && (matrix.php == '8.3' || matrix.php == '8.4')
+        run: rm -rf -- .d7-baseline
 
 
 
@@ -137,6 +161,15 @@ jobs:
           node tests/test_current_memo_editor_browser.js
           node tests/test_current_memo_management_browser.js
           node tests/test_current_memo_integration_browser.js
+          node tests/test_current_dashboard_read_scheduler_browser.js
+          node tests/test_current_dashboard_bundle_browser.js
+          node tests/test_current_dashboard_initial_reads_browser.js
+          node tests/test_current_secondary_dashboard_browser.js
+          node tests/test_current_account_tabs_browser.js
+          node tests/test_current_notification_links_browser.js
+          node tests/test_current_openai_chat_browser.js
+          node tests/test_current_article_openai_browser.js
+          node tests/test_current_openai_drawer_browser.js
 
 
   calendar_transfer_mariadb:
@@ -162,6 +195,33 @@ jobs:
         env:
           REQUIRE_MEMO_MARIADB: '1'
         run: sh tests/test_current_memo_mariadb.sh
+
+      - name: Set up PHP for D4 database verification
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, pdo_sqlite, sodium
+          coverage: none
+      - name: Install encrypted backup test tool
+        run: |
+          if ! command -v age >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends age
+          fi
+      - name: Checkout pinned D0 schema for isolated upgrade
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          path: .d7-baseline
+          persist-credentials: false
+      - name: D4 migration, credential rotation and encrypted restore
+        env:
+          REQUIRE_D4_MARIADB: '1'
+          RSS_D7_BASELINE_ROOT: ${{ github.workspace }}/.d7-baseline
+        run: sh tests/test_current_d4_mariadb.sh
+      - name: Remove isolated D0 schema source
+        if: always()
+        run: rm -rf -- .d7-baseline
 
   p2b_apache_probe:
     name: P2-B Apache isolation probe
@@ -307,7 +367,7 @@ jobs:
   p2d_release_readiness:
     name: Generic final release source and package dry run
     needs: [regression, p2b_apache_probe]
-    if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') }}
+    if: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'release/') || startsWith(github.event.pull_request.title, 'Release ')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -374,3 +434,2231 @@ jobs:
             echo "PASS: formal Runtime ZIP IMAP autoload" . PHP_EOL;
           ' "build/runtime-verify/rss-reader-modernization-${RELEASE_VERSION}"
 
+  v156_d4_preview:
+    name: V1.56.0-dev.5 cumulative update and full Runtime preview
+    # Keep the verified D4 package tied to its original head; D5 work must not be labelled dev.5.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' && github.event.pull_request.head.sha == 'e89b523085dd832aa6ed1c875d90a62e60438f23' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.5'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.5'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.5
+          
+          正式Releaseではありません。D0〜D4累積検証版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          D1-D3 plus D4 key rotation, ICS URL protection, recovery guidance.
+          Migration 039 required on existing DB; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, vendor for overlay, var and user files.
+          See DEPLOY_dev5.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.5 preview (not a formal release); D0-D4 cumulative checkpoint. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/d5-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/d5-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/d5-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/d5-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/d5-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/d5-extracted"
+          root="$RUNNER_TEMP/d5-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.5" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+      - name: Build cumulative overlay and verify exact payload
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'd5-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/')) or p in ('config/.env.example','config/local.php.example','tools/communication_summary.py','tools/rotate_credentials.php','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.5_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.5 cumulative preview, not a formal release.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or V1.56.0-dev.4 Runtime and its working vendor tree for overlay.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. Apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve vendor, config/local.php, .env, var and user data. No file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.5. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version). After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          Production verification not performed. Do not deploy automatically.
+          """
+          (out/'DEPLOY_dev5.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          payload['DEPLOY_dev5.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','vendor/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          print('Verified overlay entries:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/d5-dist" && sha256sum -c *.zip.sha256)
+      - name: Publish verified D4 preview ZIPs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.5_verified_packages
+          path: ${{ runner.temp }}/d5-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d5_test_preview:
+    name: V1.56.0-dev.6 interim D5 test packages (not D5 exit)
+    # Interim test-only package; D5 exit remains open. Pin runtime source to previously tested checkpoint.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to previously tested checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=4be90af5e70f992a4e6b152b2a8cd533529dd12c
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned interim dev.6 checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.6'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.6'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.6
+          
+          正式Releaseではありません。D5未完了の隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          D0-D4 plus D5 hardening, MFA reauthentication/audit, rate limits, attachment limits, optional File Library quotas and locked dependencies. D5 exit not met: optional MFA policy, SQL/XSS/ASVS evidence, deployment TLS/HSTS, log retention and provider limits remain open.
+          Migration 039 required on existing DB; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev6.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.6 preview (not a formal release); D0-D5 interim test checkpoint; D5 exit not met. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev6-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev6-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev6-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev6-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev6-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev6-extracted"
+          root="$RUNNER_TEMP/dev6-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.6" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev6-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.6" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          echo 'PASS: dev.6 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev6-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.6_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.6 interim D5 test preview, not a formal release or D5 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. Apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.6. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 exit NOT met: MFA enforcement policy, remaining SQL/XSS and ASVS evidence, actual TLS/HSTS, log retention and provider-memory bounds remain open. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev6.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev6.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.6_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev6-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload interim D5 test preview ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.6_interim_test_packages
+          path: ${{ runner.temp }}/dev6-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d5_review_preview:
+    name: V1.56.0-dev.7 D5 review candidate packages (not D5 exit)
+    # Review candidate package; D5 exit remains open. Pin runtime source to previously tested checkpoint.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to previously tested checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=c8176e38bb2b063efd2e816d7381b239d136e91c
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.7 review checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.7'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.7'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.7
+          
+          正式Releaseではありません。D5未完了の隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          D0-D4 plus D5 hardening, MFA reauthentication/audit, rate limits, attachment limits, optional File Library quotas and locked dependencies. D5 dev.7: OPML upload validation, shared File Library HTML rate limits and localized errors, weak new password rejection, audit failure reporting and notification link safety. All 199 selected ASVS requirements initially classified; SQL/XSS and requirement evidence remain partial. D5 exit not met: policy, host and provider review remain open.
+          Migration 039 required on existing DB; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev7.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.7 preview (not a formal release); D0-D5 review checkpoint; D5 exit not met. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev7-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev7-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev7-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev7-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev7-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev7-extracted"
+          root="$RUNNER_TEMP/dev7-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.7" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev7-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.7" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          echo 'PASS: dev.7 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev7-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.7_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.7 D5 review candidate, not a formal release or D5 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. Apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.7. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 exit NOT met: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev7.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev7.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.7_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev7-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D5 review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.7_d5_review_packages
+          path: ${{ runner.temp }}/dev7-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d5_dev8_preview:
+    name: V1.56.0-dev.8 D5 review candidate packages (not D5 exit)
+    # Review candidate package; D5 exit remains open. Pin source to the reviewed checkpoint; current required CI jobs must pass.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to reviewed checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=de5fa7d4c79d0398b28028a4d196121778aff869
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.8 review checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.8'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.8'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.8
+          
+          正式Releaseではありません。D5未完了の隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          D0-D4 plus D5 hardening, MFA reauthentication/audit, rate limits, attachment limits, optional File Library quotas and locked dependencies. Includes dev.7 hardening plus dev.8 fixed Calendar import SQL field identifiers, negative tests and additional scoped SQL/XSS review. All 199 selected ASVS requirements initially classified; SQL/XSS and requirement evidence remain partial. D5 exit not met: policy, host and provider review remain open.
+          Migration 039 required on existing DB; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev8.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.8 preview (not a formal release); D0-D5 review checkpoint; D5 exit not met. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          mkdir -p "$RUNNER_TEMP/dev8-dist"
+          python3 tools/build_complete_package.py --mode preview --release 1.56.0-dev.8 --output-dir "$RUNNER_TEMP/dev8-dist"
+          complete="$RUNNER_TEMP/dev8-dist/rss-reader-modernization-1.56.0-dev.8-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.56.0-dev.8 "$complete" "$complete.sha256"
+          if python3 tools/verify_complete_package.py --release 1.56.0-dev.8 "$complete" "$complete.sha256"; then
+            echo 'Final verifier incorrectly accepted preview' >&2; exit 1
+          fi
+          if python3 tools/build_complete_package.py --release 1.56.0-dev.8 --output-dir "$RUNNER_TEMP/invalid-final"; then
+            echo 'Final builder incorrectly accepted preview' >&2; exit 1
+          fi
+          echo 'PASS: Complete Source preview verified and final mode rejected'
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev8-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev8-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev8-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev8-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev8-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev8-extracted"
+          root="$RUNNER_TEMP/dev8-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.8" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev8-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.8" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          echo 'PASS: dev.8 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev8-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.8_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.8 D5 review candidate, not a formal release or D5 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. Apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.8. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 exit NOT met: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-security-audit.md and d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev8.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev8.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.8_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev8-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D5 review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.8_d5_review_packages
+          path: ${{ runner.temp }}/dev8-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d5_dev9_preview:
+    name: V1.56.0-dev.9 D5 review candidate packages (not D5 exit)
+    # Review candidate package; D5 exit remains open. Pin source to the reviewed checkpoint; current required CI jobs must pass.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to reviewed checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=be89034044bf4efad39e0aff8f7e6a025487ce1e
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.9 review checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.9'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.9'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.9
+          
+          正式Releaseではありません。D5未完了の隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          D0-D4 plus D5 hardening, MFA reauthentication/audit, rate limits, attachment limits, optional File Library quotas and locked dependencies. Includes dev.8 hardening and dev.9 generated static dashboard bundles, preserved source fallback and clearer HTTP 503 notices. No new POST retry. Hosting root cause remains unverified. All 199 selected ASVS requirements initially classified; SQL/XSS and requirement evidence remain partial. D5 exit not met: policy, host and provider review remain open.
+          Migration 039 required on existing DB only if not already applied; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev9.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.9 preview (not a formal release); D0-D5 review checkpoint; D5 exit not met. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          mkdir -p "$RUNNER_TEMP/dev9-dist"
+          python3 tools/build_complete_package.py --mode preview --release 1.56.0-dev.9 --output-dir "$RUNNER_TEMP/dev9-dist"
+          complete="$RUNNER_TEMP/dev9-dist/rss-reader-modernization-1.56.0-dev.9-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.56.0-dev.9 "$complete" "$complete.sha256"
+          if python3 tools/verify_complete_package.py --release 1.56.0-dev.9 "$complete" "$complete.sha256"; then
+            echo 'Final verifier incorrectly accepted preview' >&2; exit 1
+          fi
+          if python3 tools/build_complete_package.py --release 1.56.0-dev.9 --output-dir "$RUNNER_TEMP/invalid-final"; then
+            echo 'Final builder incorrectly accepted preview' >&2; exit 1
+          fi
+          echo 'PASS: Complete Source preview verified and final mode rejected'
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev9-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev9-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev9-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev9-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev9-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev9-extracted"
+          root="$RUNNER_TEMP/dev9-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.9" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev9-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.9" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          echo 'PASS: dev.9 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev9-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.9_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.9 D5 review candidate, not a formal release or D5 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. If not already applied, apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.9. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          dev.9 includes five revision-specific static dashboard bundles; copy them before switching app/version.php. No new config or SQL relative to dev.8. Verify ordinary and cold-cache refresh in Network; 503 hosting cause is still open. See docs/v1.56.0-dev9-stability.md.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 exit NOT met: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-security-audit.md and d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev9.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              bundle_paths = {n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'public/js/dashboard-') and n.endswith('.bundle.1.56.0-dev.9.js')}
+              assert len(bundle_paths) == 5, bundle_paths
+              paths.update(bundle_paths)
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev9.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.9_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev9-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D5 review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.9_d5_review_packages
+          path: ${{ runner.temp }}/dev9-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d5_dev10_preview:
+    name: V1.56.0-dev.10 D5 review candidate packages (not D5 exit)
+    # Review candidate package; D5 exit remains open. Pin source to the reviewed checkpoint; current required CI jobs must pass.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to reviewed checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=f705822f07d47e3899610d4840dca4cb2c35b2bf
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.10 review checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.10'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.10'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.10
+          
+          正式Releaseではありません。D5未完了の隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          D0-D4 plus D5 hardening, MFA reauthentication/audit, rate limits, attachment limits, optional File Library quotas and locked dependencies. Includes dev.8 hardening, dev.9 static dashboard bundles and dev.10 shared in-flight widget discovery and explicit initial read queueing. No new POST retry. Hosting root cause remains unverified. All 199 selected ASVS requirements initially classified; SQL/XSS and requirement evidence remain partial. D5 exit not met: policy, host and provider review remain open.
+          Migration 039 required on existing DB only if not already applied; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev10.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.10 preview (not a formal release); D0-D5 review checkpoint; D5 exit not met. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          mkdir -p "$RUNNER_TEMP/dev10-dist"
+          python3 tools/build_complete_package.py --mode preview --release 1.56.0-dev.10 --output-dir "$RUNNER_TEMP/dev10-dist"
+          complete="$RUNNER_TEMP/dev10-dist/rss-reader-modernization-1.56.0-dev.10-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.56.0-dev.10 "$complete" "$complete.sha256"
+          if python3 tools/verify_complete_package.py --release 1.56.0-dev.10 "$complete" "$complete.sha256"; then
+            echo 'Final verifier incorrectly accepted preview' >&2; exit 1
+          fi
+          if python3 tools/build_complete_package.py --release 1.56.0-dev.10 --output-dir "$RUNNER_TEMP/invalid-final"; then
+            echo 'Final builder incorrectly accepted preview' >&2; exit 1
+          fi
+          echo 'PASS: Complete Source preview verified and final mode rejected'
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev10-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev10-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev10-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev10-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev10-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev10-extracted"
+          root="$RUNNER_TEMP/dev10-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.10" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev10-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.10" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          echo 'PASS: dev.10 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev10-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.10_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.10 D5 review candidate, not a formal release or D5 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. If not already applied, apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.10. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          dev.10 includes five revision-specific static dashboard bundles; copy them before switching app/version.php. No new config or SQL relative to dev.9. Startup discovery shares pending widget lists and uses existing three-slot scheduler, no new retry. Verify ordinary and cold-cache refresh in Network; occasional hosting 503 may remain. See docs/v1.56.0-dev10-stability.md.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 exit NOT met: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-security-audit.md and d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev10.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              bundle_paths = {n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'public/js/dashboard-') and n.endswith('.bundle.1.56.0-dev.10.js')}
+              assert len(bundle_paths) == 5, bundle_paths
+              paths.update(bundle_paths)
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev10.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.10_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev10-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D5 review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.10_d5_review_packages
+          path: ${{ runner.temp }}/dev10-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d5_dev11_preview:
+    name: V1.56.0-dev.11 D5 review candidate packages (not D5 exit)
+    # Review candidate package; D5 exit remains open. Pin source to the reviewed checkpoint; current required CI jobs must pass.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to reviewed checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=7ebd360043fd4022cba500ce477a6c65e1f27427
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.11 review checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.11'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.11'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.11
+          
+          正式Releaseではありません。D5未完了の隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          D0-D4 plus D5 hardening, MFA reauthentication/audit, rate limits, attachment limits, optional File Library quotas and locked dependencies. Includes dev.9 bundles and dev.10 startup mitigation, plus dev.11 optional XML external entity protection and GET-only OAuth callback, with focused direct HTTP and XML regression tests. No new POST retry or dependency changes. Hosting root cause remains unverified. All 199 selected ASVS requirements initially classified; SQL/XSS and requirement evidence remain partial. D5 exit not met: policy, host and provider review remain open.
+          Migration 039 required on existing DB only if not already applied; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev11.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.11 preview (not a formal release); D0-D5 review checkpoint; D5 exit not met. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          mkdir -p "$RUNNER_TEMP/dev11-dist"
+          python3 tools/build_complete_package.py --mode preview --release 1.56.0-dev.11 --output-dir "$RUNNER_TEMP/dev11-dist"
+          complete="$RUNNER_TEMP/dev11-dist/rss-reader-modernization-1.56.0-dev.11-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.56.0-dev.11 "$complete" "$complete.sha256"
+          if python3 tools/verify_complete_package.py --release 1.56.0-dev.11 "$complete" "$complete.sha256"; then
+            echo 'Final verifier incorrectly accepted preview' >&2; exit 1
+          fi
+          if python3 tools/build_complete_package.py --release 1.56.0-dev.11 --output-dir "$RUNNER_TEMP/invalid-final"; then
+            echo 'Final builder incorrectly accepted preview' >&2; exit 1
+          fi
+          echo 'PASS: Complete Source preview verified and final mode rejected'
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev11-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev11-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev11-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev11-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev11-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev11-extracted"
+          root="$RUNNER_TEMP/dev11-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.11" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev11-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.11" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          echo 'PASS: dev.11 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev11-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.11_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.11 D5 review candidate, not a formal release or D5 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. If not already applied, apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.11. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          dev.11 includes five revision-specific static dashboard bundles; copy them before switching app/version.php. No new config or SQL relative to dev.10. Preserve dev.10 startup mitigation. Verify normal RSS/OPML/WebDAV parsing, Gmail OAuth GET callback, ordinary/cold reload, login and existing features. Occasional hosting 503 may remain. See docs/v1.56.0-d5-security-audit.md.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 exit NOT met: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-security-audit.md and d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev11.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              bundle_paths = {n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'public/js/dashboard-') and n.endswith('.bundle.1.56.0-dev.11.js')}
+              assert len(bundle_paths) == 5, bundle_paths
+              paths.update(bundle_paths)
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev11.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.11_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev11-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D5 review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.11_d5_review_packages
+          path: ${{ runner.temp }}/dev11-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d6a_dev12_preview:
+    name: V1.56.0-dev.12 D6-A review candidate packages
+    # D6-A review candidate package; D5 residuals and D6-B/C/D remain open. Pin source to the reviewed checkpoint; current required CI jobs must pass.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to reviewed checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=ba43fa1cc530afbbd1998451ef474ad603d92dc6
+          if [ "$(git rev-parse "$PR_HEAD^")" = "8ace4e8f677f518a073dfd8e14d95b30b885f0fc" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.12 D6-A checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.12'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.12'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.12
+          
+          正式Releaseではありません。D6-Aの隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          Includes D0-D5 review and dev.10 startup mitigation, dev.11 XML/OAuth fixes, plus D6-A shared GPT monthly budget, reservations, UTC accounting, replay journal, pricing and usage display. No automatic paid POST retry. D5 residuals and D6-B/C/D remain open. No ASVS compliance or exact provider billing guarantee.
+          Migration 039 required on existing DB only if not already applied; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev12.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.12 preview (not a formal release); D6-A review checkpoint; D5 residuals and D6-B/C/D open. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          mkdir -p "$RUNNER_TEMP/dev12-dist"
+          python3 tools/build_complete_package.py --mode preview --release 1.56.0-dev.12 --output-dir "$RUNNER_TEMP/dev12-dist"
+          complete="$RUNNER_TEMP/dev12-dist/rss-reader-modernization-1.56.0-dev.12-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.56.0-dev.12 "$complete" "$complete.sha256"
+          if python3 tools/verify_complete_package.py --release 1.56.0-dev.12 "$complete" "$complete.sha256"; then
+            echo 'Final verifier incorrectly accepted preview' >&2; exit 1
+          fi
+          if python3 tools/build_complete_package.py --release 1.56.0-dev.12 --output-dir "$RUNNER_TEMP/invalid-final"; then
+            echo 'Final builder incorrectly accepted preview' >&2; exit 1
+          fi
+          echo 'PASS: Complete Source preview verified and final mode rejected'
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev12-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev12-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev12-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev12-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev12-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev12-extracted"
+          root="$RUNNER_TEMP/dev12-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.12" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev12-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.12" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          echo 'PASS: dev.12 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev12-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.12_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.12 D6-A review candidate, not a formal release or D5/D6 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. If not already applied, apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.12. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          dev.12 includes five revision-specific dashboard bundles; copy them before switching app/version.php, then hard reload all GPT pages (generation now requires a request ID). No SQL or vendor change relative to verified dev.11 with identical lock. Optional APP_OPENAI_MONTHLY_LIMIT_USD and APP_OPENAI_OWNER_MONTHLY_LIMIT_USD defaults unset; examples 5.00. Preserve var/security/openai-usage, including monthly ledgers and replay journals; never delete them to restore the budget. UTC month, local estimates only, opaque attachments may be refused under a small cap. Check provider Billing/hard limits separately. See docs/v1.56.0-d6-a-budget.md. Preserve dev.10 startup mitigation; occasional hosting 503 may remain.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 residuals remain: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-security-audit.md and d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev12.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              bundle_paths = {n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'public/js/dashboard-') and n.endswith('.bundle.1.56.0-dev.12.js')}
+              assert len(bundle_paths) == 5, bundle_paths
+              paths.update(bundle_paths)
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev12.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.12_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev12-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D6-A review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.12_d6a_review_packages
+          path: ${{ runner.temp }}/dev12-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d6b_dev13_preview:
+    name: V1.56.0-dev.13 D6-B review candidate packages
+    # D6-B review candidate package; D5 residuals and D6-C/D remain open. Pin source to the reviewed checkpoint; current required CI jobs must pass.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to reviewed checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=f14cde6ae4e821c3737bd9dd06db70c52e8377e8
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.13 D6-B checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.13'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.13'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.13
+          
+          正式Releaseではありません。D6-Bの隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          Includes D0-D5 review, dev.10 startup mitigation, dev.11 XML/OAuth fixes and dev.12 D6-A shared budget/replay controls, plus D6-B isolated untrusted article/attachment input, exact-key accident guard, and safer AI links. No AI tool execution, no automatic paid POST retry. D5 residuals and D6-C/D remain open. Prompt injection is not eliminated; no ASVS compliance or provider billing guarantee.
+          Migration 039 required on existing DB only if not already applied; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev13.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.13 preview (not a formal release); D6-B review checkpoint; D5 residuals and D6-C/D open. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          mkdir -p "$RUNNER_TEMP/dev13-dist"
+          python3 tools/build_complete_package.py --mode preview --release 1.56.0-dev.13 --output-dir "$RUNNER_TEMP/dev13-dist"
+          complete="$RUNNER_TEMP/dev13-dist/rss-reader-modernization-1.56.0-dev.13-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.56.0-dev.13 "$complete" "$complete.sha256"
+          if python3 tools/verify_complete_package.py --release 1.56.0-dev.13 "$complete" "$complete.sha256"; then
+            echo 'Final verifier incorrectly accepted preview' >&2; exit 1
+          fi
+          if python3 tools/build_complete_package.py --release 1.56.0-dev.13 --output-dir "$RUNNER_TEMP/invalid-final"; then
+            echo 'Final builder incorrectly accepted preview' >&2; exit 1
+          fi
+          echo 'PASS: Complete Source preview verified and final mode rejected'
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev13-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev13-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev13-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev13-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev13-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev13-extracted"
+          root="$RUNNER_TEMP/dev13-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.13" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev13-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.13" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          echo 'PASS: dev.13 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev13-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.13_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.13 D6-B review candidate, not a formal release or D5/D6 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. If not already applied, apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.13. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          dev.13 includes five revision-specific dashboard bundles; copy them before switching app/version.php, then hard reload all GPT pages. No SQL, config or vendor changes relative to verified dev.12 with identical lock. Preserve var/security/openai-usage, including monthly ledgers and replay journals. Existing monthly cap defaults and UTC accounting unchanged. GPT questions and current attachments go to OpenAI; never submit secrets. The exact server key guard is not general DLP. Review AI answers and confirm generated link destinations. No automatic tool execution. See docs/v1.56.0-d6-a-budget.md and docs/v1.56.0-d6-b-ai-security.md. Preserve dev.10 startup mitigation; occasional hosting 503 may remain.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 residuals remain: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-security-audit.md and d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev13.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              bundle_paths = {n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'public/js/dashboard-') and n.endswith('.bundle.1.56.0-dev.13.js')}
+              assert len(bundle_paths) == 5, bundle_paths
+              paths.update(bundle_paths)
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev13.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.13_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev13-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D6-B review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.13_d6b_review_packages
+          path: ${{ runner.temp }}/dev13-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d6b_dev14_preview:
+    name: V1.56.0-dev.14 D6-B review candidate packages
+    # D6-B review candidate package; D5 residuals and D6-C/D remain open. Pin source to the reviewed checkpoint; current required CI jobs must pass.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to reviewed checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=63f71a81f29a09e30fd33fb79384a3871374c064
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.14 D6-B checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.14'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.14'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.14
+          
+          正式Releaseではありません。D6-Bの隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          Includes dev.13 D6-B AI security changes and dev.14 GPT usage popover visibility fix. Shared header overflow no longer clips the GPT usage panel; open card stacking corrected. Production CSS browser hit-testing added. No API/SQL/config/vendor changes. D5 residuals and D6-C/D remain open; not a formal release.
+          Migration 039 required on existing DB only if not already applied; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev14.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.14 preview (not a formal release); D6-B review checkpoint; D5 residuals and D6-C/D open. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          mkdir -p "$RUNNER_TEMP/dev14-dist"
+          python3 tools/build_complete_package.py --mode preview --release 1.56.0-dev.14 --output-dir "$RUNNER_TEMP/dev14-dist"
+          complete="$RUNNER_TEMP/dev14-dist/rss-reader-modernization-1.56.0-dev.14-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.56.0-dev.14 "$complete" "$complete.sha256"
+          if python3 tools/verify_complete_package.py --release 1.56.0-dev.14 "$complete" "$complete.sha256"; then
+            echo 'Final verifier incorrectly accepted preview' >&2; exit 1
+          fi
+          if python3 tools/build_complete_package.py --release 1.56.0-dev.14 --output-dir "$RUNNER_TEMP/invalid-final"; then
+            echo 'Final builder incorrectly accepted preview' >&2; exit 1
+          fi
+          echo 'PASS: Complete Source preview verified and final mode rejected'
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev14-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev14-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev14-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev14-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev14-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev14-extracted"
+          root="$RUNNER_TEMP/dev14-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.14" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev14-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.14" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          echo 'PASS: dev.14 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev14-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.14_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.14 D6-B review candidate, not a formal release or D5/D6 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. If not already applied, apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.14. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          dev.14 includes five revision-specific dashboard bundles; copy them before switching app/version.php, then hard reload. No SQL, config or vendor changes relative to verified dev.13 with identical lock. Preserve var/security/openai-usage, monthly ledgers and replay journals. GPT usage icon now displays its monthly rows and Billing link outside the compact header. Hover/tap, narrow card and overlap checks run with production stylesheets. See docs/v1.56.0-d6-b-ai-security.md. Existing AI security and D6-A limitations unchanged.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 residuals remain: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-security-audit.md and d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev14.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              bundle_paths = {n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'public/js/dashboard-') and n.endswith('.bundle.1.56.0-dev.14.js')}
+              assert len(bundle_paths) == 5, bundle_paths
+              paths.update(bundle_paths)
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev14.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.14_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev14-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D6-B review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.14_d6b_review_packages
+          path: ${{ runner.temp }}/dev14-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d6c_dev15_preview:
+    name: V1.56.0-dev.15 D6-C review candidate packages
+    # D6-C review candidate package; D5 residuals and D6-D remains open. Pin source to the reviewed checkpoint; current required CI jobs must pass.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to reviewed checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=072f99dac49c188630e5a59948b29be18181efe0
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.15 D6-C checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.15'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.15'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.15
+          
+          正式Releaseではありません。D6-Cの隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          Includes dev.14 D6-B accepted fixes and dev.15 D6-C Mail/Remote transport hardening: IMAP TLS/receive limits, fixed OAuth target binding, SMTP one-send test, Remote pinning, PASV, proxy and temp safeguards. No DB/config/vendor changes; no actual mail/provider operations. D5 residuals and D6-D remain open; not a formal release.
+          Migration 039 required on existing DB only if not already applied; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev15.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.15 preview (not a formal release); D6-C review checkpoint; D5 residuals and D6-D open. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          mkdir -p "$RUNNER_TEMP/dev15-dist"
+          python3 tools/build_complete_package.py --mode preview --release 1.56.0-dev.15 --output-dir "$RUNNER_TEMP/dev15-dist"
+          complete="$RUNNER_TEMP/dev15-dist/rss-reader-modernization-1.56.0-dev.15-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.56.0-dev.15 "$complete" "$complete.sha256"
+          if python3 tools/verify_complete_package.py --release 1.56.0-dev.15 "$complete" "$complete.sha256"; then
+            echo 'Final verifier incorrectly accepted preview' >&2; exit 1
+          fi
+          if python3 tools/build_complete_package.py --release 1.56.0-dev.15 --output-dir "$RUNNER_TEMP/invalid-final"; then
+            echo 'Final builder incorrectly accepted preview' >&2; exit 1
+          fi
+          echo 'PASS: Complete Source preview verified and final mode rejected'
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev15-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev15-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev15-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev15-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev15-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev15-extracted"
+          root="$RUNNER_TEMP/dev15-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.15" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          RSS_RUNTIME_TEST_ROOT="$root" php tests/test_current_mail_imap_stream.php
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev15-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.15" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          RSS_RUNTIME_TEST_ROOT="$root" php tests/test_current_mail_imap_stream.php
+          echo 'PASS: dev.15 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev15-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.15_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.15 D6-C review candidate, not a formal release or D5/D6 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. If not already applied, apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.15. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          dev.15 includes five revision-specific dashboard bundles; copy them before switching app/version.php, then hard reload. No SQL, config or vendor changes relative to verified dev.14 with identical lock. Preserve private state including monthly ledgers and replay journals. Mail/Remote transport tightened: failed STARTTLS aborts; large IMAP responses may be refused; direct Remote connections ignore environment proxy variables; FTP remains supported with explicit plaintext risk. Verify normal Mail viewing/reply/attachments and Remote listing/upload/download/editor on isolated test servers. See docs/v1.56.0-d6-c-mail-remote.md. Existing D6-A/B limitations unchanged.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 residuals remain: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-security-audit.md and d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev15.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              bundle_paths = {n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'public/js/dashboard-') and n.endswith('.bundle.1.56.0-dev.15.js')}
+              assert len(bundle_paths) == 5, bundle_paths
+              paths.update(bundle_paths)
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev15.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.15_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev15-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D6-C review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.15_d6c_review_packages
+          path: ${{ runner.temp }}/dev15-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d6d_dev16_preview:
+    name: V1.56.0-dev.16 D6-D review candidate packages
+    # D6-D review candidate package; D5 residuals, live Remote Files and D7 remain open. Pin source to the reviewed checkpoint; current required CI jobs must pass.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to reviewed checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=44aae075cbc07adeb4900cae1b024c5de2b9656c
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.16 D6-D checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.16'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.16'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.16
+          
+          正式Releaseではありません。D6-Dの隔離環境向け検証専用版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          Includes accepted dev.15 D6-C work (live Remote Files verification deferred) and dev.16 D6-D shared outbound HTTP/SSRF hardening, owner-specific Reader cache, cache-miss image admission, weather/AQI/earthquake rate coverage and HTTPS adapter checks. No DB/config/vendor changes; no external provider calls. D5 residuals and D7 integrated audit remain open; not a formal release.
+          Migration 039 required on existing DB only if not already applied; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev16.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.16 preview (not a formal release); D6-D review checkpoint; D5 residuals, live Remote Files and D7 open. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          mkdir -p "$RUNNER_TEMP/dev16-dist"
+          python3 tools/build_complete_package.py --mode preview --release 1.56.0-dev.16 --output-dir "$RUNNER_TEMP/dev16-dist"
+          complete="$RUNNER_TEMP/dev16-dist/rss-reader-modernization-1.56.0-dev.16-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.56.0-dev.16 "$complete" "$complete.sha256"
+          if python3 tools/verify_complete_package.py --release 1.56.0-dev.16 "$complete" "$complete.sha256"; then
+            echo 'Final verifier incorrectly accepted preview' >&2; exit 1
+          fi
+          if python3 tools/build_complete_package.py --release 1.56.0-dev.16 --output-dir "$RUNNER_TEMP/invalid-final"; then
+            echo 'Final builder incorrectly accepted preview' >&2; exit 1
+          fi
+          echo 'PASS: Complete Source preview verified and final mode rejected'
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev16-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev16-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev16-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev16-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev16-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev16-extracted"
+          root="$RUNNER_TEMP/dev16-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.16" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          RSS_RUNTIME_TEST_ROOT="$root" php tests/test_current_mail_imap_stream.php
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev16-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.16" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          RSS_RUNTIME_TEST_ROOT="$root" php tests/test_current_mail_imap_stream.php
+          echo 'PASS: dev.16 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev16-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.16_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.16 D6-D review candidate, not a formal release or D5/D6 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. If not already applied, apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.16. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          dev.16 includes five revision-specific dashboard bundles; copy them before switching app/version.php, then hard reload. No SQL, config or vendor changes relative to verified dev.15 with identical lock. Preserve private state including monthly ledgers and replay journals. HTTP fetchers now ignore environment proxies for direct validated IP pinning; RSS HTTP still works. Reader Full Text cache keys are owner-specific; old cache files are not migrated or deleted, first access may refetch. Reader image cache misses and additional Weather/AQI/earthquake actions consume the existing network bucket. Test RSS/Reader/Search/All RSS/Information Board and configured public widgets/ICS in an isolated environment. Live Remote Files remains unverified. See docs/v1.56.0-d6-d-outbound.md; existing D6-A/B/C limits remain.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 residuals remain: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-security-audit.md and d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev16.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              bundle_paths = {n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'public/js/dashboard-') and n.endswith('.bundle.1.56.0-dev.16.js')}
+              assert len(bundle_paths) == 5, bundle_paths
+              paths.update(bundle_paths)
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev16.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.16_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev16-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D6-D review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.16_d6d_review_packages
+          path: ${{ runner.temp }}/dev16-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  v156_d7_dev17_preview:
+    name: V1.56.0-dev.17 D7 audit review candidate packages (not D7 exit)
+    # D7 audit review candidate package; D5 residuals, live Remote Files and D7 remain open. Pin source to the reviewed checkpoint; current required CI jobs must pass.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'dev/v1.56.0-d3-authorization' }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restrict package to reviewed checkpoint
+        id: scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline=c3bf3131ce137e34bf88a283d15ea52bb3e3d75d
+          if [ "$(git rev-parse "$PR_HEAD^")" = "$baseline" ] && git diff --quiet "$baseline" HEAD -- . ':!.github/workflows/ci.yml'; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=no' >> "$GITHUB_OUTPUT"
+            echo 'Not the pinned dev.17 D7 checkpoint; no artifact generated.'
+          fi
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Prepare verified checkpoint (no production changes)
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 55bc4a05fca8bab431e059807e2244a2005d3fa6 HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/version.php')
+          s = p.read_text()
+          assert s.count("'1.55.1'") == 2 and s.count("'RSS Reader Modernization 1.55.1'") == 1
+          p.write_text(s.replace("'1.55.1'", "'1.56.0-dev.17'").replace("'RSS Reader Modernization 1.55.1'", "'RSS Reader Modernization 1.56.0-dev.17'"))
+          notes = """# RSS Reader Modernization 1.56.0-dev.17
+          
+          正式Releaseではありません。D7の隔離環境向け監査検証版。PHP 8.3以上。
+          Base: V1.55.1 (55bc4a05fca8bab431e059807e2244a2005d3fa6).
+          Source: tested PR checkout; see deployment guide.
+          Packaging-only staged version/asset revision and preview notes.
+          Includes user-accepted dev.16 D6-D runtime and D7 audit, paired D0 performance, inventory and recovery tests, and full-schema synthetic migration/rollback. No new application feature or SQL/config/vendor changes versus dev.16. D5 residuals, optional MFA policy, live Remote Files and operational verification remain open. D7 exit not yet authorized; not a formal release.
+          Migration 039 required on existing DB only if not already applied; optional ICS key setup and migration.
+          Preserve config/local.php, .env, keys, DB, var and user files. Replace root vendor as a complete tree using bundled composer.json/lock; never mix dependency trees.
+          See DEPLOY_dev17.txt supplied alongside the ZIPs for update order and rollback.
+          Verification limits: synthetic CI; production and real provider access not tested.
+          """
+          p = Path('RELEASE_NOTES.md')
+          p.write_text(notes)
+          for name in ('README.md', 'CHANGELOG.md'):
+              p = Path(name)
+              p.write_text('> V1.56.0-dev.17 preview (not a formal release); D7 audit review checkpoint; D5 residuals, live Remote Files and D7 open. See RELEASE_NOTES.md.\n\n' + p.read_text())
+          PY
+          mkdir -p "$RUNNER_TEMP/dev17-dist"
+          python3 tools/build_complete_package.py --mode preview --release 1.56.0-dev.17 --output-dir "$RUNNER_TEMP/dev17-dist"
+          complete="$RUNNER_TEMP/dev17-dist/rss-reader-modernization-1.56.0-dev.17-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.56.0-dev.17 "$complete" "$complete.sha256"
+          if python3 tools/verify_complete_package.py --release 1.56.0-dev.17 "$complete" "$complete.sha256"; then
+            echo 'Final verifier incorrectly accepted preview' >&2; exit 1
+          fi
+          if python3 tools/build_complete_package.py --release 1.56.0-dev.17 --output-dir "$RUNNER_TEMP/invalid-final"; then
+            echo 'Final builder incorrectly accepted preview' >&2; exit 1
+          fi
+          echo 'PASS: Complete Source preview verified and final mode rejected'
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify full Runtime preview
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev17-dist"
+          python3 tools/build_release_package.py --release 1.56.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$RUNNER_TEMP/dev17-dist"
+          python3 tools/verify_release_package.py --release 1.56.0 --require-mail-dependencies "$RUNNER_TEMP/dev17-dist/rss-reader-modernization-1.56.0-preview.zip" "$RUNNER_TEMP/dev17-dist/rss-reader-modernization-1.56.0-preview.zip.sha256"
+          unzip -q "$RUNNER_TEMP/dev17-dist/rss-reader-modernization-1.56.0-preview.zip" -d "$RUNNER_TEMP/dev17-extracted"
+          root="$RUNNER_TEMP/dev17-extracted/rss-reader-modernization-1.56.0-preview"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.17" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          RSS_RUNTIME_TEST_ROOT="$root" php tests/test_current_mail_imap_stream.php
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        if: steps.scope.outputs.build == 'yes'
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify extracted Runtime on PHP 8.4
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dev17-extracted/rss-reader-modernization-1.56.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$root"
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.56.0-dev.17" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$root"
+          RSS_RUNTIME_TEST_ROOT="$root" php tests/test_current_mail_imap_stream.php
+          echo 'PASS: dev.17 extracted Runtime PHP 8.4'
+      - name: Build cumulative overlay and verify exact payload
+        if: steps.scope.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          from pathlib import Path
+          out = Path(os.environ['RUNNER_TEMP']) / 'dev17-dist'
+          base = '55bc4a05fca8bab431e059807e2244a2005d3fa6'
+          raw = subprocess.check_output(['git','diff','--name-status','--no-renames','-z',base,'HEAD']).decode().split('\0')
+          assert raw.pop() == ''
+          changes = list(zip(raw[::2], raw[1::2]))
+          assert len(raw) == 2 * len(changes)
+          assert all(status in ('A','M') for status, _ in changes), 'Unexpected removal/rename; review before overlay'
+          paths = {p for _,p in changes if p.startswith(('app/','public/','tools/','licenses/','docs/')) or p in ('config/.env.example','config/local.php.example','THIRD_PARTY_NOTICES.md','database/schema.sql','database/migrations/039_v1_56_ics_url_capacity.sql')}
+          excluded = {p for _,p in changes} - paths
+          assert all(p.startswith(('tests/','docs/','.github/')) or p == '.gitignore' for p in excluded), excluded
+          paths.update(('app/version.php','RELEASE_NOTES.md','README.md','CHANGELOG.md','composer.json','composer.lock'))
+          full = out / 'rss-reader-modernization-1.56.0-preview.zip'
+          overlay = out / 'RSS_Reader_V1.56.0-dev.17_update.zip'
+          prefix = 'rss-reader-modernization-1.56.0-preview/'
+          source = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          guide = f"""V1.56.0-dev.17 D7 audit review candidate, not a formal release or D7 exit. Use isolated test environment only.
+          Source tested PR checkout: {source}
+          Base V1.55.1, 55bc4a05fca8bab431e059807e2244a2005d3fa6
+          PHP 8.3 or later. Requires existing V1.55.1 or prior V1.56.0 preview. Update includes complete new vendor tree and composer lock.
+          1. Confirm installed version, local changes, and completed migration 038. Back up code, DB, private config, keys, vendor, var and user files; stop writes.
+          2. Verify SHA256 sidecars; extract outside application root.
+          3. If not already applied, apply database/migrations/039_v1_56_ics_url_capacity.sql with your actual prefix; NEVER run schema.sql against existing DB.
+          4. Overlay: copy only files under ZIP root to APPLICATION ROOT (not public/). Preserve config/local.php, .env, keys, var and user data. Back up and replace root vendor/ as a complete tree; never merge old/new vendor. Copy composer.json and composer.lock. No other file deletions. Example config files are reference only.
+          5. Full Runtime: use instead of overlay, not in addition. Extract top-level folder; preserve private settings and data, replace vendor as a complete tree after backup. Fresh install only: use schema.sql per installation guide.
+          6. Run php tools/healthcheck.php and php tools/db_current.php verify. Refresh browser and confirm footer 1.56.0-dev.17. Check login/2FA, RSS, widgets, Calendar, Mail, Remote, GPT, files and cross-owner isolation with test accounts.
+          7. On failure stop writes, preserve new data and restore backed-up code (including version and vendor). New 24-symbol recovery codes are unreadable on older versions; do not downgrade after issuing them without a recovery plan. After key/ICS migration, code-only rollback is unsafe; restore a consistent DB/config/code recovery point or keep compatible readers.
+          dev.17 includes five revision-specific dashboard bundles; copy them before switching app/version.php, then hard reload. No SQL, config or vendor changes relative to verified dev.16 with identical lock. Existing runtime behavior unchanged. Preserve private state including GPT monthly ledgers and replay journals. Restore coordinated code/DB/config/payload and usage snapshot; never blindly resend uncertain operations. D7 uses synthetic all-table schema and recovery tests, not actual production recovery. Live Remote Files remains unverified. See docs/v1.56.0-d7-integrated-audit.md and docs/backup-and-restore.md. Optional MFA remains unchanged pending explicit policy disposition. No formal release authorization.
+          Default Mail/Remote eligibility unchanged; optional allowlists in example config. ICS defaults to legacy; use the D4 key rotation guide for migrate/enforce. Do not rotate keys automatically. Do not expose keys or user IDs in logs.
+          New MFA enrollment/QR/confirmation/recovery generation requires current password; confirmation/recovery also requires TOTP. Optional owner quotas default disabled; configure both limits after usage review. D5 residuals remain: all 199 selected ASVS requirements initially classified, not verified. See docs/v1.56.0-d5-security-audit.md and d5-closeout.md for SQL/XSS scope, policy, host and provider gaps. No ASVS compliance claim. No production verification; do not deploy this test preview to production.
+          """
+          (out/'DEPLOY_dev17.txt').write_text(guide, encoding='utf-8')
+          with zipfile.ZipFile(full) as source:
+              paths.update(n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'vendor/'))
+              bundle_paths = {n[len(prefix):] for n in source.namelist() if n.startswith(prefix+'public/js/dashboard-') and n.endswith('.bundle.1.56.0-dev.17.js')}
+              assert len(bundle_paths) == 5, bundle_paths
+              paths.update(bundle_paths)
+              assert 'vendor/autoload.php' in paths
+              payload = {p:source.read(prefix+p) for p in sorted(paths)}
+          assert payload['composer.lock'] == Path('tools/mail-runtime/composer.lock').read_bytes()
+          payload['DEPLOY_dev17.txt'] = guide.encode()
+          payload['docs/v1.56.0-d4-b-key-rotation.md'] = Path('docs/v1.56.0-d4-b-key-rotation.md').read_bytes()
+          payload['docs/backup-and-restore.md'] = Path('docs/backup-and-restore.md').read_bytes()
+          payload['UPDATE_MANIFEST.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+p+'\n' for p,data in sorted(payload.items())).encode()
+          with zipfile.ZipFile(overlay,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,data in sorted(payload.items()):
+                  z.writestr(p,data)
+          with zipfile.ZipFile(overlay) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(payload) and len(z.namelist()) == len(payload)
+              for p,data in payload.items():
+                  assert z.read(p) == data
+              assert not any(p.startswith(('var/','tests/','.github/')) or p in ('config/local.php','.env') for p in z.namelist())
+          (out/(overlay.name+'.sha256')).write_text(hashlib.sha256(overlay.read_bytes()).hexdigest()+'  '+overlay.name+'\n')
+          named_full = out / 'RSS_Reader_V1.56.0-dev.17_runtime.zip'
+          full.rename(named_full)
+          (out/(full.name+'.sha256')).unlink()
+          (out/(named_full.name+'.sha256')).write_text(hashlib.sha256(named_full.read_bytes()).hexdigest()+'  '+named_full.name+'\n')
+          print('Verified overlay entries including complete vendor:',len(payload))
+          PY
+          (cd "$RUNNER_TEMP/dev17-dist" && sha256sum -c *.zip.sha256)
+      - name: Upload D7 audit review candidate ZIPs
+        if: steps.scope.outputs.build == 'yes'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RSS_Reader_V1.56.0-dev.17_d7_audit_review_packages
+          path: ${{ runner.temp }}/dev17-dist/*
+          if-no-files-found: error
+          retention-days: 14

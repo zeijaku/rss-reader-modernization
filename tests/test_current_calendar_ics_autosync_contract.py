@@ -28,7 +28,7 @@ checks = {
         "ics_raw = :body" in model
         and "SET ics_status = 'error'" in model
         and "ics_last_checked_at = :checked" in model
-        and "ics_url = :url" in model,
+        and "calendar_ics_url_compare($pdo, ':url')" in model,
     "Full sync reports safe metadata only":
         all(key in model for key in ["'attempted'","'changed'","'failed'","'remaining'"])
         and "interval_minutes" in model

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 define('APP_RESPONSE_FORMAT', 'json');
 
+require_once dirname(__DIR__) . '/app/communication_log.php';
+AppCommunicationLog::start();
+
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/api.php';
@@ -51,7 +54,10 @@ function api_emit(array $response): never
         }
     }
     app_send_no_store_headers();
-    echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+    $encoded = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+    AppCommunicationLog::response($status, $encoded === false
+        ? ['ok' => false, 'error' => ['code' => 'response_encoding']] : $body);
+    echo $encoded;
     exit;
 }
 
@@ -128,10 +134,11 @@ if (!app_csrf_is_valid($csrfToken)) {
 }
 
 $action = isset($_POST['action']) && is_string($_POST['action']) ? trim($_POST['action']) : '';
-if ($action === '' || strlen($action) > 64 || preg_match('/^[a-z]+(?:\.[a-z]+)+$/', $action) !== 1) {
+if ($action === '' || strlen($action) > 64 || (preg_match('/^[a-z]+(?:\.[a-z]+)+$/', $action) !== 1 && $action !== 'account.session.revoke_others')) {
     api_emit(api_error('invalid_request', 'A valid action is required.', 400));
 }
 
+AppCommunicationLog::action($action);
 $contentLength = api_request_content_length();
 $contentType = isset($_SERVER['CONTENT_TYPE']) && is_string($_SERVER['CONTENT_TYPE'])
     ? strtolower(trim($_SERVER['CONTENT_TYPE']))
@@ -152,11 +159,20 @@ if ($contentLength !== null && $contentLength > $maxRequestBytes) {
 }
 
 try {
+    $capability = app_api_capability($action);
+    if (!app_capability_allowed($userId, $capability)) {
+        api_emit($capability === 'openai'
+            ? api_error('not_found', 'GPT Widgetを利用できません。', 404)
+            : api_error('feature_forbidden', 'This feature is not enabled for this account.', 403));
+    }
+
     // Count only authenticated, CSRF-valid, size-checked requests. The shared
     // per-user buckets cannot be evaded by opening additional browser sessions.
     $rateLimit = api_rate_limit_consume($userId, $action);
     if (!$rateLimit['allowed']) {
         header('Retry-After: ' . (string) $rateLimit['retry_after']);
+        // This response is emitted before the action handler can perform side effects.
+        header('X-Dashboard-Retry-Safe: pre-dispatch');
         api_emit(api_error('rate_limited', 'Too many requests. Please try again later.', 429));
     }
 
@@ -220,6 +236,7 @@ try {
         $reference = substr(hash('sha256', uniqid('', true)), 0, 12);
     }
 
+    AppCommunicationLog::reference($reference);
     // Never log arbitrary exception messages or filesystem paths: outbound
     // libraries may embed URLs, auth tokens, credentials, or user file names.
     error_log(sprintf(

@@ -20,6 +20,11 @@ const formattedAnswer = [
     '文中の \x60https://example.test/code\x60 はコードです。',
     '[無効なリンク](javascript:alert(1))、<img src="https://example.test/tracker" onerror="alert(1)">',
     '![画像](https://example.test/pixel.png)',
+    '[安全そうなログイン先](https://not-trusted.test/credential)',
+    '[制御文字入り](https://not-trusted.test/\u202ecredential)',
+    '[認証情報付きURL](https://user:password@not-trusted.test/)',
+    '[危険なデータURL](data:text/html,evil)',
+    '<iframe src="https://not-trusted.test/frame"></iframe>',
     '',
     fence + 'php',
     codeExample,
@@ -36,10 +41,30 @@ const card = execFileSync(process.env.PHP_BINARY || 'php',
     {encoding: 'utf8', env: {...process.env, APP_OPENAI_USER_ID: '7'}});
 const html = '<!doctype html><html lang="ja"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="fixture">'
-    + ['bootstrap-5.3.8.min', 'all', 'dashboard', 'openai-widget'].map(name => '<link rel="stylesheet" href="/css/' + name + '.css">').join('')
+    + ['bootstrap-5.3.8.min', 'all', 'dashboard', 'notification-center', 'utility-widgets', 'mini-game', 'game-widget', 'cursor-field', 'game-2048', 'reversi', 'clock-timer', 'memo-widget', 'openai-widget'].map(name => '<link rel="stylesheet" href="/css/' + name + '.css">').join('')
     + '</head><body><main id="main-content">' + card + '</main>'
     + ['jquery-3.7.1.min', 'bootstrap.bundle-5.3.8.min', 'dashboard-core', 'openai-widget'].map(name => '<script src="/js/' + name + '.js"></script>').join('')
     + '</body></html>';
+
+// A bounding box/visibility assertion alone does not detect an overflow-clipped
+// descendant. Hit-test the real painted rows and Billing link instead.
+async function assertUsagePainted(usagePanel) {
+    await usagePanel.waitFor({state: 'visible'});
+    const visible = await usagePanel.evaluate(node => {
+        const targets = [node.querySelector('strong'), node.querySelector('[data-openai-monthly-spent]'),
+            node.querySelector('[data-openai-monthly-held]'), node.querySelector('[data-openai-monthly-remaining]'),
+            node.querySelector('a')];
+        const box = node.getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1
+            && targets.every(target => {
+                if (!target) return false;
+                const r = target.getBoundingClientRect();
+                return r.width > 0 && r.height > 0
+                    && target.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+            });
+    });
+    assert(visible, 'Usage panel, all monthly values and Billing link are actually painted and unobstructed');
+}
 
 async function verify(browser, width) {
     const context = await browser.newContext({viewport: {width, height: 850}, hasTouch: width < 600});
@@ -47,12 +72,19 @@ async function verify(browser, width) {
     const pending = new Promise(resolve => { finishSend = resolve; });
     const errors = [];
     const sent = [];
+    const requestIds = new Set();
     const savedHeights = [];
     let selectedModel = '';
     const thread = {id: 'fixture-thread', title: '会話', messages: []};
-    let usage = {baseline_usd: null, spent_usd: 0, remaining_usd: null, unpriced: 0};
+    const monthly = {month: '2026-12', spent_usd: 0.12, held_usd: 0.2, remaining_usd: 4.68, unbounded: false};
+    let usage = {baseline_usd: null, spent_usd: 0, remaining_usd: null, unpriced: 0, monthly};
     try {
         const page = await context.newPage();
+        const unexpectedRequests = [];
+        await context.route(/^https?:\/\/(?:example\.test|not-trusted\.test)\//, route => {
+            unexpectedRequests.push(route.request().url());
+            return route.abort();
+        });
         page.on('pageerror', error => errors.push(error.message));
         await page.addInitScript(() => {
             Object.defineProperty(navigator, 'clipboard', {
@@ -108,10 +140,14 @@ async function verify(browser, width) {
                 }
                 if (input.get('action') === 'widget.openai.budget') {
                     assert.equal(input.get('baseline'), '4.32');
-                    usage = {baseline_usd: 4.32, spent_usd: 0, remaining_usd: 4.32, unpriced: 0};
+                    usage = {baseline_usd: 4.32, spent_usd: 0, remaining_usd: 4.32, unpriced: 0, monthly};
                     return route.fulfill({json: {ok: true, data: {usage}}});
                 }
                 if (input.get('action') === 'widget.openai.send') {
+                    const id = input.get('request_id');
+                    assert.match(id, /^\d{10}-[a-f0-9]{32}$/);
+                    assert(!requestIds.has(id));
+                    requestIds.add(id);
                     sent.push(input.get('prompt'));
                     if (sent.length === 2) return route.fulfill({status: 429, json: {ok: false, error: {message: '送信制限'}}});
                     if (sent.length === 4) return route.fulfill({status: 429, json: {ok: false, error: {
@@ -180,8 +216,36 @@ async function verify(browser, width) {
         await usagePanel.waitFor();
         assert.equal(await usageToggle.getAttribute('aria-expanded'), 'true');
         assert.equal(await usagePanel.locator('[data-openai-usage-remaining]').textContent(), '$4.32');
+        assert.equal(await usagePanel.locator('[data-openai-monthly-spent]').textContent(), '$0.12');
+        assert.equal(await usagePanel.locator('[data-openai-monthly-held]').textContent(), '$0.20');
+        assert.equal(await usagePanel.locator('[data-openai-monthly-remaining]').textContent(), '$4.68');
         const usageBox = await usagePanel.boundingBox();
         assert(usageBox.x >= 0 && usageBox.x + usageBox.width <= width);
+        await assertUsagePainted(usagePanel);
+        // A later positioned widget (e.g. an adjacent row/card drag handle)
+        // must not cover the open usage overlay. Emulate its stacking layer
+        // in this otherwise single-widget fixture.
+        await usagePanel.evaluate(node => {
+            const r = node.getBoundingClientRect();
+            const neighbour = document.createElement('div');
+            neighbour.id = 'fixture-overlap-card';
+            neighbour.className = 'dashboard-widget';
+            Object.assign(neighbour.style, {position: 'fixed', zIndex: '1',
+                left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px',
+                background: '#ddd'});
+            document.querySelector('.openai-widget').parentElement.append(neighbour);
+        });
+        await assertUsagePainted(usagePanel);
+        await page.locator('#fixture-overlap-card').evaluate(node => node.remove());
+        if (width >= 600) {
+            await usagePanel.getByRole('link', {name: 'OpenAI Billingを開く'}).hover();
+            await assertUsagePainted(usagePanel);
+        }
+        // Click outside the popover, then continue the original chat checks.
+        await page.mouse.click(1, 1);
+        await usagePanel.waitFor({state: 'hidden'});
+        assert.equal(await panel.evaluate(node => getComputedStyle(node).zIndex), 'auto',
+            'Closed GPT card returns to ordinary stacking');
         await prompt.click();
         await usagePanel.waitFor({state: 'hidden'});
         await page.evaluate(() => { window.speechError = 'audio-capture'; });
@@ -288,9 +352,19 @@ async function verify(browser, width) {
         const links = answer.getByRole('link');
         assert.deepEqual(await links.evaluateAll(nodes => nodes.map(node => [node.href, node.target, node.rel])), [
             ['https://example.test/reference_(PHP)?page=1', '_blank', 'noopener noreferrer'],
-            ['https://example.test/weather?city=hiroshima&day=1', '_blank', 'noopener noreferrer']
+            ['https://example.test/weather?city=hiroshima&day=1', '_blank', 'noopener noreferrer'],
+            ['https://not-trusted.test/credential', '_blank', 'noopener noreferrer']
         ]);
-        assert.equal(await answer.locator('img, script').count(), 0);
+        assert.equal(await answer.locator('img, script, iframe, form').count(), 0);
+        const misleading = answer.getByRole('link', {name: '安全そうなログイン先 [not-trusted.test]'});
+        assert.equal(await misleading.getAttribute('title'), 'https://not-trusted.test/credential');
+        const linkConfirm = page.waitForEvent('dialog');
+        const clickLink = misleading.click();
+        const confirmLink = await linkConfirm;
+        assert.match(confirmLink.message(), /https:\/\/not-trusted\.test\/credential/);
+        await confirmLink.dismiss();
+        await clickLink;
+        assert.deepEqual(unexpectedRequests, [], 'No automatic network request or navigation after declining an AI link');
         assert((await answer.textContent()).includes('[無効なリンク](javascript:alert(1))'));
         const block = answer.locator('.openai-message-code');
         assert.equal(await block.locator('pre code').textContent(), codeExample);
@@ -375,6 +449,7 @@ async function verify(browser, width) {
             const popupBox = await usagePanel.boundingBox();
             const cardBounds = await panel.boundingBox();
             assert(popupBox.x >= cardBounds.x && popupBox.x + popupBox.width <= cardBounds.x + cardBounds.width);
+            await assertUsagePainted(usagePanel);
         }
         await settings.click();
         assert.equal(await heightPicker.inputValue(), '2');
@@ -395,7 +470,7 @@ async function verify(browser, width) {
         await model.getByText('gpt-6-luna', {exact: true}).waitFor();
         assert.equal(await prompt.inputValue(), '残高確認');
         assert.deepEqual(errors, []);
-        console.log('PASS: GPT Widget appearance, attachments, usage, voice, formatting, copy, scroll and shortcuts at ' + width + 'px');
+        console.log('PASS: GPT Widget usage popover painted with production CSS, overlap hit-test, appearance, attachments, voice, formatting, copy, scroll and shortcuts at ' + width + 'px');
     } finally {
         finishSend();
         await context.close();

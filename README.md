@@ -9,8 +9,10 @@
 
 ## Stable Release
 
-**Stable release:** `RSS Reader Modernization 1.55.1`
-Release tag: `v1.55.1`
+**Stable release:** `RSS Reader Modernization 1.56.0`
+Release tag: `v1.56.0`
+
+Version 1.56.0は既存機能を維持しながら、通信安定化、認証・Owner境界、Credential保護、外部通信、GPT料金管理とバックアップ検証を強化するSecurity / Infrastructure Releaseです。PHP 8.3以上。V1.55.1からは未適用の場合のみMigration 039が必要です。必須Config追加なし。2FAは任意のままです。[更新手順](docs/update.md#v1560-正式版へ更新)と[総合監査](docs/v1.56.0-d7-integrated-audit.md)を参照してください。実環境のRemote Files・Hosting 503などは継続確認事項です。
 
 Version 1.55.1はPHP 8.3互換のComposer依存関係と完成Runtime ZIPの実HTTP検証を追加する修正版です。最低対応PHPは8.3。DB変更なし。
 

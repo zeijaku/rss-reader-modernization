@@ -64,3 +64,47 @@ foreach (['curl_0', 'curl_1000', 'curl_67-extra', 'curl_-1'] as $invalid) {
         "Malformed diagnostic identifier {$invalid} remains generic");
 }
 echo "All current Remote Files cURL diagnostics tests passed.\n";
+
+
+// No network: validate the exact transport boundary for all four protocols.
+foreach (['ftp' => ['ftp',21], 'ftps' => ['ftp',21], 'sftp' => ['sftp',22], 'webdav' => ['https',443]] as $protocol => [$scheme,$port]) {
+    $request = ['protocol' => $protocol, 'url' => $scheme . '://files.example.com:' . $port . '/safe/file',
+        'ip' => '93.184.216.34', 'target' => ['ok'=>true,'protocol'=>$protocol,'host'=>'files.example.com','port'=>$port,'ips'=>['93.184.216.34']]];
+    diagnostic_check(remote_curl_target_matches($request), "D6-C {$protocol} accepts the validated pinned endpoint");
+    foreach ([
+        ['url' => $scheme . '://other.example.com:' . $port . '/safe/file'],
+        ['url' => $scheme . '://user:pass@files.example.com:' . $port . '/safe/file'],
+        ['url' => $scheme . '://files.example.com:' . ($port + 1) . '/safe/file'],
+        ['ip' => '127.0.0.1'],
+        ['target' => array_replace($request['target'], ['ok'=>false])],
+        ['target' => array_replace($request['target'], ['ips'=>[]])],
+    ] as $change) {
+        diagnostic_check(!remote_curl_target_matches(array_replace($request, $change)), "D6-C {$protocol} rejects mismatched or unvalidated endpoint");
+    }
+}
+$literal = ['protocol'=>'webdav','url'=>'https://[2606:4700:4700::1111]:443/safe','ip'=>'2606:4700:4700::1111',
+    'target'=>['ok'=>true,'protocol'=>'webdav','host'=>'2606:4700:4700::1111','port'=>443,'ips'=>['2606:4700:4700::1111']]];
+diagnostic_check(remote_curl_target_matches($literal), 'D6-C literal IPv6 remains supported');
+$literal['target']['ips'][] = '2606:4700:4700::1001';
+$literal['ip'] = '2606:4700:4700::1001';
+diagnostic_check(!remote_curl_target_matches($literal), 'D6-C IP literal cannot disagree with the pin');
+
+
+// Test private workspace creation with synthetic data only.
+$workspace = sys_get_temp_dir() . '/rss-d6c-' . bin2hex(random_bytes(8));
+define('APP_REMOTE_TEMP_DIR', $workspace);
+$path = null;
+$keyPath = null;
+try {
+    $path = remote_temp_create_file('fixture-');
+    $keyPath = remote_curl_write_private_key('synthetic-key-fixture');
+    diagnostic_check(dirname($path) === realpath($workspace) && dirname($keyPath) === realpath($workspace),
+        'D6-C temporary data and key files cannot fall back outside private workspace');
+    clearstatcache();
+    diagnostic_check((fileperms($path) & 0777) === 0600 && (fileperms($keyPath) & 0777) === 0600
+        && (fileperms($workspace) & 0777) === 0700, 'D6-C private workspace and file modes');
+} finally {
+    if (is_string($path)) { @unlink($path); }
+    if (is_string($keyPath)) { @unlink($keyPath); }
+    @rmdir($workspace);
+}

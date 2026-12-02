@@ -5,6 +5,7 @@ declare(strict_types=1);
 define('APP_RESPONSE_FORMAT', 'json');
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 require_once dirname(__DIR__) . '/app/api.php';
 require_once dirname(__DIR__) . '/app/remote_file/remote_bootstrap.php';
 
@@ -99,6 +100,9 @@ $csrf = isset($_POST['csrf_token']) && is_string($_POST['csrf_token']) ? $_POST[
 if (!app_csrf_is_valid($csrf)) {
     remote_upload_emit(403, ['ok' => false, 'error' => ['code' => 'csrf_invalid', 'message' => 'CSRF validation failed.']]);
 }
+if (!app_capability_allowed($userId, 'remote')) {
+    remote_upload_emit(403, ['ok' => false, 'error' => ['code' => 'feature_forbidden', 'message' => 'This feature is not enabled for this account.']]);
+}
 $contentLength = remote_upload_content_length();
 if ($contentLength !== null && $contentLength > APP_REMOTE_UPLOAD_MAX_REQUEST_BYTES) {
     remote_upload_emit(413, ['ok' => false, 'error' => ['code' => 'request_too_large', 'message' => 'Upload request is too large.']]);
@@ -106,6 +110,10 @@ if ($contentLength !== null && $contentLength > APP_REMOTE_UPLOAD_MAX_REQUEST_BY
 $connectionId = app_validate_positive_int($_POST['remote_connection_id'] ?? null);
 $directory = remote_path_normalize_relative($_POST['path'] ?? '/');
 $overwrite = ($_POST['overwrite'] ?? '0') === '1';
+$limit = api_rate_limit_direct_error($userId, 'remote.direct.upload');
+if ($limit !== null) {
+    remote_upload_emit($limit['status'], ['ok' => false, 'error' => ['code' => $limit['code'], 'message' => $limit['message']]]);
+}
 $file = $_FILES['file'] ?? null;
 if ($connectionId === null || $directory === null || !is_array($file)) {
     remote_upload_emit(422, ['ok' => false, 'error' => ['code' => 'invalid_request', 'message' => 'Connection, path and file are required.']]);
