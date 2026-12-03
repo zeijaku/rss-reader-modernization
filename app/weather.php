@@ -246,6 +246,41 @@ function weather_cache_write(array $config, array $forecast): void
     );
 }
 
+/** Optional current-condition fields must never turn missing or invalid data into zero. */
+function weather_current_number(mixed $value, float $min, float $max): ?float
+{
+    if (!is_numeric($value)) {
+        return null;
+    }
+    $number = (float) $value;
+    return is_finite($number) && $number >= $min && $number <= $max
+        ? round($number, 1)
+        : null;
+}
+
+/** @return array<string,mixed> */
+function weather_current_details(array $current): array
+{
+    $isDay = match ($current['is_day'] ?? null) {
+        0, 0.0, '0' => false,
+        1, 1.0, '1' => true,
+        default => null,
+    };
+    $interval = $current['interval'] ?? null;
+    return [
+        'apparent_temperature' => weather_current_number($current['apparent_temperature'] ?? null, -150, 100),
+        'humidity' => weather_current_number($current['relative_humidity_2m'] ?? null, 0, 100),
+        'wind_speed' => weather_current_number($current['wind_speed_10m'] ?? null, 0, 200),
+        'wind_direction' => weather_current_number($current['wind_direction_10m'] ?? null, 0, 360),
+        'wind_gusts' => weather_current_number($current['wind_gusts_10m'] ?? null, 0, 200),
+        'surface_pressure' => weather_current_number($current['surface_pressure'] ?? null, 1, 1200),
+        'precipitation' => weather_current_number($current['precipitation'] ?? null, 0, 1000),
+        // Open-Meteo precipitation is a backward-looking sum in mm, not an hourly rate.
+        'precipitation_interval_seconds' => is_int($interval) && $interval > 0 && $interval <= 86400 ? $interval : null,
+        'is_day' => $isDay,
+    ];
+}
+
 /** @return array<string,mixed>|null */
 function weather_parse_forecast(string $body, array $config): ?array
 {
@@ -326,7 +361,7 @@ function weather_parse_forecast(string $body, array $config): ?array
             'weather_code' => $currentCode,
             'label' => $currentMeta['label'],
             'icon' => $currentMeta['icon'],
-        ],
+        ] + weather_current_details($json['current']),
         'temperature_change' => $temperatureChange,
         'days' => $days,
         'updated_at' => gmdate('c'),
@@ -350,7 +385,10 @@ function weather_forecast(array $config, bool $force = false, ?callable $fetcher
     $url = APP_WEATHER_FORECAST_URL . '?' . http_build_query([
         'latitude' => sprintf('%.5f', $config['latitude']),
         'longitude' => sprintf('%.5f', $config['longitude']),
-        'current' => 'temperature_2m,weather_code',
+        'current' => 'temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,precipitation,is_day',
+        'temperature_unit' => 'celsius',
+        'wind_speed_unit' => 'ms',
+        'precipitation_unit' => 'mm',
         'daily' => 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
         'timezone' => $config['timezone'],
         'forecast_days' => $config['forecast_days'],

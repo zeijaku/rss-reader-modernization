@@ -158,12 +158,77 @@ $forecast = weather_forecast($weatherConfig, true, static function (string $url)
     parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
     v115_check($query['past_days'] === '1' && $query['forecast_days'] === '3'
         && $query['timezone'] === 'Asia/Tokyo', 'Weather requests yesterday alongside the configured forecast');
+    v115_check(explode(',', $query['current'] ?? '') === [
+        'temperature_2m', 'weather_code', 'apparent_temperature', 'relative_humidity_2m',
+        'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'surface_pressure', 'precipitation', 'is_day',
+    ], 'Weather requests all D2 current variables');
+    v115_check(($query['temperature_unit'] ?? null) === 'celsius'
+        && ($query['wind_speed_unit'] ?? null) === 'ms'
+        && ($query['precipitation_unit'] ?? null) === 'mm'
+        && !isset($query['hourly']), 'Weather requests explicit units without hourly expansion');
     return ['ok' => true, 'body' => json_encode($weatherResponse, JSON_THROW_ON_ERROR)];
 });
 v115_check($forecast['temperature_change'] === ['max' => -2.1, 'min' => 1.8],
     'Weather computes location-local high and low changes across the year boundary');
 v115_check(array_column($forecast['days'], 'date') === ['2026-01-01', '2026-01-02', '2026-01-03'],
     'Weather keeps three forecast days starting today');
+$optionalCurrent = ['apparent_temperature', 'humidity', 'wind_speed', 'wind_direction',
+    'wind_gusts', 'surface_pressure', 'precipitation', 'precipitation_interval_seconds', 'is_day'];
+v115_check(array_intersect_key($forecast['current'], array_fill_keys($optionalCurrent, null))
+    === array_fill_keys($optionalCurrent, null), 'Weather accepts legacy responses and keeps missing optional values null');
+
+$extendedResponse = $weatherResponse;
+$extendedResponse['current'] += [
+    'apparent_temperature' => -2.34, 'relative_humidity_2m' => 62, 'wind_speed_10m' => 3.24,
+    'wind_direction_10m' => 315, 'wind_gusts_10m' => 6.78, 'surface_pressure' => 1018.2,
+    'precipitation' => 0.4, 'interval' => 900, 'is_day' => 1,
+];
+$extended = weather_forecast($weatherConfig, true, static fn(string $url): array =>
+    ['ok' => true, 'body' => json_encode($extendedResponse, JSON_THROW_ON_ERROR)]);
+v115_check(array_intersect_key($extended['current'], array_fill_keys($optionalCurrent, null)) === [
+    'apparent_temperature' => -2.3, 'humidity' => 62.0, 'wind_speed' => 3.2, 'wind_direction' => 315.0,
+    'wind_gusts' => 6.8, 'surface_pressure' => 1018.2, 'precipitation' => 0.4,
+    'precipitation_interval_seconds' => 900, 'is_day' => true,
+], 'Weather parses extended current conditions and accumulation interval');
+v115_check($extended['current']['temperature'] === $forecast['current']['temperature']
+    && $extended['current']['label'] === $forecast['current']['label']
+    && $extended['current']['icon'] === $forecast['current']['icon']
+    && $extended['days'] === $forecast['days']
+    && $extended['temperature_change'] === $forecast['temperature_change'],
+    'Weather preserves existing current and daily fields');
+
+$zeroResponse = $extendedResponse;
+$zeroResponse['current'] = array_replace($zeroResponse['current'], [
+    'relative_humidity_2m' => 0, 'wind_speed_10m' => 0, 'wind_direction_10m' => 0,
+    'wind_gusts_10m' => 0, 'precipitation' => 0, 'is_day' => 0,
+]);
+$zero = weather_parse_forecast(json_encode($zeroResponse, JSON_THROW_ON_ERROR), $weatherConfig);
+v115_check($zero['current']['humidity'] === 0.0 && $zero['current']['wind_speed'] === 0.0
+    && $zero['current']['wind_direction'] === 0.0 && $zero['current']['wind_gusts'] === 0.0
+    && $zero['current']['precipitation'] === 0.0 && $zero['current']['is_day'] === false,
+    'Weather distinguishes valid zero and night from unknown');
+
+$invalidResponse = $extendedResponse;
+$invalidResponse['current'] = array_replace($invalidResponse['current'], [
+    'apparent_temperature' => '1e999', 'relative_humidity_2m' => 101, 'wind_speed_10m' => -1,
+    'wind_direction_10m' => 361, 'wind_gusts_10m' => [], 'surface_pressure' => 0,
+    'precipitation' => -0.1, 'interval' => -900, 'is_day' => 0.5,
+]);
+$invalid = weather_parse_forecast(json_encode($invalidResponse, JSON_THROW_ON_ERROR), $weatherConfig);
+v115_check(is_array($invalid) && array_intersect_key($invalid['current'], array_fill_keys($optionalCurrent, null))
+    === array_fill_keys($optionalCurrent, null), 'Weather ignores invalid optional fields without losing the forecast');
+$invalidResponse['current']['is_day'] = true;
+$invalid = weather_parse_forecast(json_encode($invalidResponse, JSON_THROW_ON_ERROR), $weatherConfig);
+v115_check($invalid['current']['is_day'] === null, 'Weather rejects nonnumeric day/night flag');
+v115_check(weather_parse_forecast('{bad', $weatherConfig) === null, 'Weather rejects invalid JSON');
+$cached = weather_forecast($weatherConfig, false, static function (string $url): array {
+    throw new RuntimeException('Fresh cache must avoid a network request');
+});
+v115_check(($cached['current']['is_day'] ?? null) === true
+    && ($cached['current']['wind_speed'] ?? null) === 3.2
+    && ($cached['current']['precipitation_interval_seconds'] ?? null) === 900,
+    'Weather extended current conditions survive cache round-trip');
+
 $weatherResponse['daily']['temperature_2m_min'][0] = null;
 $forecast = weather_parse_forecast(json_encode($weatherResponse, JSON_THROW_ON_ERROR), $weatherConfig);
 v115_check(is_array($forecast) && $forecast['temperature_change'] === null && count($forecast['days']) === 3,
@@ -199,6 +264,14 @@ v115_check(!earthquake_xml_is_safe('<!DOCTYPE x [<!ENTITY y SYSTEM "file:///etc/
 $weatherPayload = ['location_name'=>'広島市','timezone'=>'Asia/Tokyo','current'=>['temperature'=>30.1,'weather_code'=>1,'label'=>'晴れ','icon'=>'fas fa-sun'],'days'=>[['date'=>'2026-08-15','weather_code'=>1,'label'=>'晴れ','icon'=>'fas fa-sun','temperature_max'=>34.0,'temperature_min'=>25.0,'precipitation_probability'=>10]],'updated_at'=>'2026-08-15T14:30:00Z','stale'=>false];
 weather_cache_write($weatherConfig, $weatherPayload);
 v115_check((weather_cache_read($weatherConfig, false)['current']['temperature'] ?? null) === 30.1, 'Weather shared cache remains readable');
+$legacyCached = weather_forecast($weatherConfig, false, static function (string $url): array {
+    throw new RuntimeException('Legacy fresh cache must remain usable');
+});
+v115_check($legacyCached['current']['temperature'] === 30.1 && !isset($legacyCached['current']['humidity']),
+    'Weather reads a legacy fresh cache without fabricating new values');
+$legacyStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok' => false]);
+v115_check($legacyStale['stale'] === true && $legacyStale['current']['temperature'] === 30.1
+    && !isset($legacyStale['current']['precipitation']), 'Weather preserves legacy cache fallback on fetch failure');
 $airPayload = ['location_name'=>'広島市','timezone'=>'Asia/Tokyo','observed_at'=>'2026-08-16T00:00','us_aqi'=>42,'aqi_label'=>'良好','pm2_5'=>8.0,'pm10'=>15.1,'uv_index'=>7.0,'uv_label'=>'強い','updated_at'=>'2026-08-15T15:00:00Z','stale'=>false];
 air_quality_cache_write($airConfig, $airPayload);
 v115_check((air_quality_cache_read($airConfig, false)['us_aqi'] ?? null) === 42, 'Air Quality shared cache remains readable');
