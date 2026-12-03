@@ -23,7 +23,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
                 const u=new URL(route.request().url());
                 if(u.hostname!=='startup.test')return route.abort();
                 if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:weatherFixture
-                    ?html.replace('</head>','<link rel="stylesheet" href="/css/utility-widgets.css"></head>')
+                    ?html.replace('</head>','<link rel="stylesheet" href="/css/all.css"><link rel="stylesheet" href="/css/utility-widgets.css"></head>')
                         .replace('data-dashboard-widget-location="0"></div>','data-dashboard-widget-location="0">'+weatherCard(81)+weatherCard(82)+'</div>')
                     :html});
                 if(u.pathname==='/api_v1.php'){
@@ -55,7 +55,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
                 }
                 const file=path.join(root,'public',u.pathname);
                 if(!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
-                return route.fulfill({contentType:u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8',body:fs.readFileSync(file)});
+                const contentType=u.pathname.endsWith('.css')?'text/css; charset=utf-8':u.pathname.endsWith('.woff2')?'font/woff2':u.pathname.endsWith('.ttf')?'font/ttf':'text/javascript; charset=utf-8';
+                return route.fulfill({contentType,body:fs.readFileSync(file)});
             });
             await page.goto('http://startup.test/');
             await page.waitForFunction(()=>window.IGuguruDashboardCore&&IGuguruDashboardCore.readSchedulerSnapshot().completed>=4);
