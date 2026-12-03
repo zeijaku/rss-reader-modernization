@@ -17,7 +17,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             const tag=n=>'<script src="/js/'+n+'"></script>';
             const scripts=['jquery-3.7.1.min.js','bootstrap.bundle-5.3.8.min.js','clock-timer.js',
                 'dashboard-core.js','notification-center.js','utility-widgets.js','connection-monitor.js','x-widget.js','mail-widget.js'];
-            const html='<!doctype html><html><head><meta name="csrf-token" content="'+'a'.repeat(64)+'"></head><body><div id="app-notice" hidden></div><main id="main-content" data-dashboard-current-tab="0" data-dashboard-user-id="7"><div class="dashboard-grid" data-dashboard-widget-location="0"></div></main><div id="widgetCatalog-utility"><div class="widget-catalog-grid"></div></div><div id="widgetCatalog-information"><div class="widget-catalog-grid"></div></div><div id="notificationCenterStatus"></div><div id="notificationCenterList"></div><div id="notificationCenterEmpty"></div>'+scripts.map(tag).join('')+'</body></html>';
+            const html='<!doctype html><html><head><meta charset="UTF-8"><meta name="csrf-token" content="'+'a'.repeat(64)+'"></head><body><div id="app-notice" hidden></div><main id="main-content" data-dashboard-current-tab="0" data-dashboard-user-id="7"><div class="dashboard-grid" data-dashboard-widget-location="0"></div></main><div id="widgetCatalog-utility"><div class="widget-catalog-grid"></div></div><div id="widgetCatalog-information"><div class="widget-catalog-grid"></div></div><div id="notificationCenterStatus"></div><div id="notificationCenterList"></div><div id="notificationCenterEmpty"></div>'+scripts.map(tag).join('')+'</body></html>';
             page.on('pageerror',e=>errors.push(String(e)));
             await context.route('**/*',async route=>{
                 const u=new URL(route.request().url());
@@ -55,7 +55,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
                 }
                 const file=path.join(root,'public',u.pathname);
                 if(!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
-                return route.fulfill({contentType:u.pathname.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(file)});
+                return route.fulfill({contentType:u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8',body:fs.readFileSync(file)});
             });
             await page.goto('http://startup.test/');
             await page.waitForFunction(()=>window.IGuguruDashboardCore&&IGuguruDashboardCore.readSchedulerSnapshot().completed>=4);
