@@ -281,6 +281,72 @@ function weather_current_details(array $current): array
     ];
 }
 
+/** Parse only the location-local ISO minute format returned by Open-Meteo. */
+function weather_local_time(mixed $value, DateTimeZone $timezone): ?DateTimeImmutable
+{
+    if (!is_string($value) || preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}\z/D', $value) !== 1) {
+        return null;
+    }
+    $time = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value, $timezone);
+    return $time !== false && $time->format('Y-m-d\TH:i') === $value ? $time : null;
+}
+
+/** @return list<array<string,mixed>> */
+function weather_parse_hourly(mixed $hourly, ?DateTimeImmutable $reference): array
+{
+    if ($reference === null || !is_array($hourly) || !is_array($hourly['time'] ?? null)
+        || !array_is_list($hourly['time'])) {
+        return [];
+    }
+    $start = $reference->getTimestamp();
+    $end = $start + 48 * 3600;
+    $timezone = $reference->getTimezone();
+    $hours = [];
+    foreach ($hourly['time'] as $i => $value) {
+        $time = weather_local_time($value, $timezone);
+        if ($time === null || $time->format('i') !== '00') {
+            continue;
+        }
+        $timestamp = $time->getTimestamp();
+        // The hour ending at the reference time is already complete.
+        if ($timestamp <= $start || $timestamp > $end || isset($hours[$timestamp])) {
+            continue;
+        }
+        $field = static function (string $name) use ($hourly, $i): mixed {
+            $values = $hourly[$name] ?? null;
+            return is_array($values) ? ($values[$i] ?? null) : null;
+        };
+        $rawCode = $field('weather_code');
+        $code = is_numeric($rawCode) ? (float) $rawCode : -1.0;
+        $code = is_finite($code) && $code >= 0 && $code <= 99 && floor($code) === $code ? (int) $code : null;
+        $meta = $code !== null ? weather_code_meta($code) : ['label' => null, 'icon' => null];
+        $isDay = match ($field('is_day')) {
+            0, 0.0, '0' => false,
+            1, 1.0, '1' => true,
+            default => null,
+        };
+        $probability = weather_current_number($field('precipitation_probability'), 0, 100);
+        $hours[$timestamp] = [
+            'time' => $value,
+            'temperature' => weather_current_number($field('temperature_2m'), -150, 100),
+            'weather_code' => $code,
+            'label' => $meta['label'],
+            'icon' => $meta['icon'],
+            // Precipitation probability and amounts refer to the preceding hour.
+            'precipitation_probability' => $probability !== null ? (int) round($probability) : null,
+            'precipitation' => weather_current_number($field('precipitation'), 0, 1000),
+            'rain' => weather_current_number($field('rain'), 0, 1000),
+            'showers' => weather_current_number($field('showers'), 0, 1000),
+            'snowfall' => weather_current_number($field('snowfall'), 0, 1000), // cm, not mm
+            'wind_speed' => weather_current_number($field('wind_speed_10m'), 0, 200),
+            'uv_index' => weather_current_number($field('uv_index'), 0, 100),
+            'is_day' => $isDay,
+        ];
+    }
+    ksort($hours, SORT_NUMERIC);
+    return array_slice(array_values($hours), 0, 48);
+}
+
 /** @return array<string,mixed>|null */
 function weather_parse_forecast(string $body, array $config): ?array
 {
@@ -308,6 +374,7 @@ function weather_parse_forecast(string $body, array $config): ?array
 
     $timezone = new DateTimeZone($config['timezone']);
     $currentTime = $json['current']['time'] ?? null;
+    $reference = weather_local_time($currentTime, $timezone);
     $localDate = is_string($currentTime) ? substr($currentTime, 0, 10) : '';
     $today = preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/D', $localDate) === 1
         ? DateTimeImmutable::createFromFormat('!Y-m-d', $localDate, $timezone)
@@ -361,9 +428,11 @@ function weather_parse_forecast(string $body, array $config): ?array
             'weather_code' => $currentCode,
             'label' => $currentMeta['label'],
             'icon' => $currentMeta['icon'],
+            'time' => $reference !== null ? $currentTime : null,
         ] + weather_current_details($json['current']),
         'temperature_change' => $temperatureChange,
         'days' => $days,
+        'hourly' => weather_parse_hourly($json['hourly'] ?? null, $reference),
         'updated_at' => gmdate('c'),
         'stale' => false,
     ];
@@ -389,6 +458,7 @@ function weather_forecast(array $config, bool $force = false, ?callable $fetcher
         'temperature_unit' => 'celsius',
         'wind_speed_unit' => 'ms',
         'precipitation_unit' => 'mm',
+        'hourly' => 'temperature_2m,weather_code,precipitation_probability,precipitation,rain,showers,snowfall,wind_speed_10m,uv_index,is_day',
         'daily' => 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
         'timezone' => $config['timezone'],
         'forecast_days' => $config['forecast_days'],

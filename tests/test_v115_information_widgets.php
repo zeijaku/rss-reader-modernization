@@ -164,8 +164,11 @@ $forecast = weather_forecast($weatherConfig, true, static function (string $url)
     ], 'Weather requests all D2 current variables');
     v115_check(($query['temperature_unit'] ?? null) === 'celsius'
         && ($query['wind_speed_unit'] ?? null) === 'ms'
-        && ($query['precipitation_unit'] ?? null) === 'mm'
-        && !isset($query['hourly']), 'Weather requests explicit units without hourly expansion');
+        && ($query['precipitation_unit'] ?? null) === 'mm', 'Weather requests explicit units');
+    v115_check(explode(',', $query['hourly'] ?? '') === [
+        'temperature_2m', 'weather_code', 'precipitation_probability', 'precipitation', 'rain',
+        'showers', 'snowfall', 'wind_speed_10m', 'uv_index', 'is_day',
+    ], 'Weather requests all D4 hourly variables');
     return ['ok' => true, 'body' => json_encode($weatherResponse, JSON_THROW_ON_ERROR)];
 });
 v115_check($forecast['temperature_change'] === ['max' => -2.1, 'min' => 1.8],
@@ -229,6 +232,82 @@ v115_check(($cached['current']['is_day'] ?? null) === true
     && ($cached['current']['precipitation_interval_seconds'] ?? null) === 900,
     'Weather extended current conditions survive cache round-trip');
 
+v115_check($forecast['hourly'] === [], 'Weather accepts legacy API payload without hourly section');
+$hourlyResponse = $extendedResponse;
+$hourlyResponse['current']['time'] = '2026-01-01T23:30';
+$hourlyResponse['hourly'] = [];
+$hourStart = new DateTimeImmutable('2025-12-31 23:00', new DateTimeZone('Asia/Tokyo'));
+for ($i = 0; $i < 80; $i++) {
+    $hourlyResponse['hourly']['time'][] = $hourStart->modify("+$i hours")->format('Y-m-d\TH:i');
+    foreach (['temperature_2m'=>4.2, 'weather_code'=>0, 'precipitation_probability'=>0,
+        'precipitation'=>0, 'rain'=>0, 'showers'=>0, 'snowfall'=>0, 'wind_speed_10m'=>0,
+        'uv_index'=>0, 'is_day'=>0] as $field => $value) {
+        $hourlyResponse['hourly'][$field][] = $value;
+    }
+}
+$hourlyResponse['hourly']['weather_code'][26] = 73;
+$hourlyResponse['hourly']['precipitation_probability'][26] = 80;
+$hourlyResponse['hourly']['precipitation'][26] = 2.1;
+$hourlyResponse['hourly']['rain'][26] = 0.2;
+$hourlyResponse['hourly']['showers'][26] = 0.1;
+$hourlyResponse['hourly']['snowfall'][26] = 1.2;
+$hourlyResponse['hourly']['wind_speed_10m'][26] = 3.25;
+$hourlyResponse['hourly']['uv_index'][26] = 2.6;
+$hourlyResponse['hourly']['is_day'][26] = 1;
+$hourlyResponse['hourly']['temperature_2m'][27] = '1e999';
+$hourlyResponse['hourly']['weather_code'][27] = 1.5;
+$hourlyResponse['hourly']['precipitation_probability'][27] = 101;
+$hourlyResponse['hourly']['precipitation'][27] = -1;
+$hourlyResponse['hourly']['is_day'][27] = true;
+unset($hourlyResponse['hourly']['rain'][27]);
+$hourlyForecast = weather_forecast($weatherConfig, true, static fn(string $url): array =>
+    ['ok' => true, 'body' => json_encode($hourlyResponse, JSON_THROW_ON_ERROR)]);
+$hours = $hourlyForecast['hourly'];
+v115_check(count($hours) === 48 && $hours[0]['time'] === '2026-01-02T00:00'
+    && $hours[47]['time'] === '2026-01-03T23:00'
+    && $hourlyForecast['current']['time'] === '2026-01-01T23:30',
+    'Weather hourly window is location-local, strictly future, and bounded to 48 hours');
+v115_check($hours[0]['temperature'] === 4.2 && $hours[0]['weather_code'] === 0
+    && $hours[0]['precipitation_probability'] === 0 && $hours[0]['precipitation'] === 0.0
+    && $hours[0]['wind_speed'] === 0.0 && $hours[0]['uv_index'] === 0.0 && $hours[0]['is_day'] === false,
+    'Weather hourly parser preserves valid zero and night');
+v115_check($hours[1]['weather_code'] === 73 && $hours[1]['label'] === '雪'
+    && $hours[1]['icon'] === 'fas fa-snowflake' && $hours[1]['precipitation_probability'] === 80
+    && $hours[1]['precipitation'] === 2.1 && $hours[1]['rain'] === 0.2 && $hours[1]['showers'] === 0.1
+    && $hours[1]['snowfall'] === 1.2 && $hours[1]['wind_speed'] === 3.3 && $hours[1]['uv_index'] === 2.6
+    && $hours[1]['is_day'] === true, 'Weather parses hourly quantities with snow in cm');
+v115_check($hours[2]['temperature'] === null && $hours[2]['weather_code'] === null
+    && $hours[2]['label'] === null && $hours[2]['icon'] === null
+    && $hours[2]['precipitation_probability'] === null && $hours[2]['precipitation'] === null
+    && $hours[2]['rain'] === null && $hours[2]['is_day'] === null,
+    'Weather hourly malformed and missing fields remain null and do not shift indices');
+v115_check($hourlyForecast['days'] === $extended['days'] && $hourlyForecast['temperature_change'] === $extended['temperature_change'],
+    'Weather hourly expansion preserves daily forecast and previous-day comparison');
+$hourCache = weather_forecast($weatherConfig, false, static function (string $url): array {
+    throw new RuntimeException('Hourly cache must avoid a network request');
+});
+v115_check($hourCache['hourly'] == $hours && $hourCache['current']['time'] === '2026-01-01T23:30',
+    'Weather hourly cache round-trip');
+$hourStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok' => false]);
+v115_check($hourStale['stale'] === true && $hourStale['hourly'] == $hours,
+    'Weather hourly data retains stale flag on fetch failure');
+$invalidTime = $hourlyResponse;
+$invalidTime['current']['time'] = '2026-01-01T25:00';
+$noHours = weather_parse_forecast(json_encode($invalidTime, JSON_THROW_ON_ERROR), $weatherConfig);
+v115_check(is_array($noHours) && $noHours['hourly'] === [] && $noHours['current']['time'] === null,
+    'Weather rejects malformed reference time without losing daily forecast');
+$unordered = $extendedResponse;
+$unordered['current']['time'] = '2026-01-01T00:00';
+$unordered['hourly'] = [
+    'time'=>['2026-01-01T03:00','2026-01-01T00:00','2026-01-01T01:00','2026-01-01T01:00',
+        '2026-02-30T01:00','2026-01-01T01:30','2026-01-01T02:00','2026-01-03T01:00'],
+    'temperature_2m'=>[3,0,1,9,8,7,2,6], 'rain'=>'invalid column',
+];
+$sorted = weather_parse_forecast(json_encode($unordered, JSON_THROW_ON_ERROR), $weatherConfig)['hourly'];
+v115_check(array_column($sorted, 'time') === ['2026-01-01T01:00','2026-01-01T02:00','2026-01-01T03:00']
+    && array_column($sorted, 'temperature') === [1.0,2.0,3.0]
+    && array_column($sorted, 'rain') === [null,null,null],
+    'Weather hourly parser sorts, deduplicates and excludes invalid or out-of-window times');
 $weatherResponse['daily']['temperature_2m_min'][0] = null;
 $forecast = weather_parse_forecast(json_encode($weatherResponse, JSON_THROW_ON_ERROR), $weatherConfig);
 v115_check(is_array($forecast) && $forecast['temperature_change'] === null && count($forecast['days']) === 3,
@@ -267,7 +346,8 @@ v115_check((weather_cache_read($weatherConfig, false)['current']['temperature'] 
 $legacyCached = weather_forecast($weatherConfig, false, static function (string $url): array {
     throw new RuntimeException('Legacy fresh cache must remain usable');
 });
-v115_check($legacyCached['current']['temperature'] === 30.1 && !isset($legacyCached['current']['humidity']),
+v115_check($legacyCached['current']['temperature'] === 30.1 && !isset($legacyCached['current']['humidity'])
+    && !isset($legacyCached['hourly']),
     'Weather reads a legacy fresh cache without fabricating new values');
 $legacyStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok' => false]);
 v115_check($legacyStale['stale'] === true && $legacyStale['current']['temperature'] === 30.1
