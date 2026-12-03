@@ -384,6 +384,50 @@
         return (change > 0 ? '+' : change < 0 ? '−' : '') + String(magnitude) + '℃';
     }
 
+    function weatherCurrentIcon(current) {
+        var icon = safeIconClass(current.icon);
+        if (current.is_day === false) {
+            if (icon === 'fas fa-sun') { return 'fas fa-moon'; }
+            if (icon === 'fas fa-cloud-sun') { return 'fas fa-cloud-moon'; }
+        }
+        return icon;
+    }
+
+    function weatherNumber(value, unit) {
+        return Number.isFinite(value) ? String(value) + unit : '—';
+    }
+
+    function weatherWindDirection(value) {
+        if (!Number.isFinite(value) || value < 0 || value > 360) { return '—'; }
+        var directions = ['北', '北北東', '北東', '東北東', '東', '東南東', '南東', '南南東',
+            '南', '南南西', '南西', '西南西', '西', '西北西', '北西', '北北西'];
+        return directions[Math.round(value / 22.5) % directions.length];
+    }
+
+    function renderWeatherCurrentDetails($body, current) {
+        var interval = current.precipitation_interval_seconds;
+        var rainLabel = '降水量';
+        if (Number.isInteger(interval) && interval > 0) {
+            rainLabel += '（直前' + (interval % 60 === 0 ? String(interval / 60) + '分' : String(interval) + '秒') + '）';
+        }
+        var items = [
+            ['体感温度', weatherNumber(current.apparent_temperature, '℃')],
+            ['湿度', weatherNumber(current.humidity, '%')],
+            ['風向', current.wind_speed === 0 ? '無風' : weatherWindDirection(current.wind_direction)],
+            ['風速', weatherNumber(current.wind_speed, ' m/s')],
+            ['突風', weatherNumber(current.wind_gusts, ' m/s')],
+            ['地上気圧', weatherNumber(current.surface_pressure, ' hPa')],
+            [rainLabel, weatherNumber(current.precipitation, ' mm')]
+        ];
+        var $details = $('<dl>').addClass('weather-current-details');
+        items.forEach(function (item) {
+            $details.append($('<div>').addClass('weather-current-detail').append(
+                $('<dt>').text(item[0]), $('<dd>').text(item[1])
+            ));
+        });
+        $body.append($details);
+    }
+
     function renderForecast($card, forecast) {
         var current = forecast && forecast.current ? forecast.current : null;
         var days = forecast && $.isArray(forecast.days) ? forecast.days : [];
@@ -393,7 +437,7 @@
         }
         var $body = $('<div>');
         var $current = $('<div class="weather-current">');
-        $current.append($('<div class="weather-current-icon">').append($('<i aria-hidden="true">').addClass(safeIconClass(current.icon))));
+        $current.append($('<div class="weather-current-icon">').append($('<i aria-hidden="true">').addClass(weatherCurrentIcon(current))));
         var $text = $('<div>');
         $text.append($('<div class="weather-location information-widget-location text-muted">').text(String(forecast.location_name || '')));
         $text.append($('<div class="weather-current-label">').text(String(current.label || '')));
@@ -425,6 +469,7 @@
         if (forecast.stale === true) {
             common.appendStale($body);
         }
+        renderWeatherCurrentDetails($body, current);
         common.appendFooter($body, {
             updatedAt: forecast.updated_at,
             updatedLabel: '更新',

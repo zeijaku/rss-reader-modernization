@@ -11,6 +11,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             const context=await browser.newContext({viewport:{width,height:800}});
             const page=await context.newPage(), seen=[], errors=[];
             let active=0,peak=0,hold=false,gate,failedLocation=null,notificationFailure=false;
+            let weatherFixture=false, weatherRefreshed=false;
+            const weatherCard=id=>'<section class="dashboard-widget weather-card" style="width:280px;max-width:100%" data-dashboard-widget-id="'+id+'" data-widget-width="1"><div class="weather-card-inner"><div class="weather-card-header"><button type="button" class="weather-refresh-trigger">更新</button></div><div class="weather-card-body"></div></div></section>';
+            const weatherBase={location_name:'広島市',current:{temperature:12.4,weather_code:0,label:'快晴',icon:'fas fa-sun'},temperature_change:{max:2,min:-1},days:[{date:'2026-12-04',label:'快晴',icon:'fas fa-sun',temperature_max:14,temperature_min:5,precipitation_probability:0}],updated_at:'2026-12-04T00:00:00Z',stale:false};
             const tag=n=>'<script src="/js/'+n+'"></script>';
             const scripts=['jquery-3.7.1.min.js','bootstrap.bundle-5.3.8.min.js','clock-timer.js',
                 'dashboard-core.js','notification-center.js','utility-widgets.js','connection-monitor.js','x-widget.js','mail-widget.js'];
@@ -19,7 +22,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             await context.route('**/*',async route=>{
                 const u=new URL(route.request().url());
                 if(u.hostname!=='startup.test')return route.abort();
-                if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
+                if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:weatherFixture
+                    ?html.replace('</head>','<link rel="stylesheet" href="/css/utility-widgets.css"></head>')
+                        .replace('data-dashboard-widget-location="0"></div>','data-dashboard-widget-location="0">'+weatherCard(81)+weatherCard(82)+'</div>')
+                    :html});
                 if(u.pathname==='/api_v1.php'){
                     const d=Object.fromEntries(new URLSearchParams(route.request().postData()||''));
                     seen.push(d);
@@ -29,6 +35,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
                         if(hold&&!mutation)await gate;
                         else await sleep(350);
                         let status=200,headers={},body={ok:true,data:{widgets:[],notifications:[],unread_count:0}};
+                        if(d.action==='weather.forecast'){
+                            const current=d.widget_id==='81'?{...weatherBase.current,apparent_temperature:weatherRefreshed?null:10.8,
+                                humidity:weatherRefreshed?'0':62,wind_speed:weatherRefreshed?0:3.2,wind_direction:315,
+                                wind_gusts:6.8,surface_pressure:1018.2,precipitation:0,precipitation_interval_seconds:900,
+                                is_day:weatherRefreshed?true:false}:weatherBase.current;
+                            body={ok:true,data:{forecast:{...weatherBase,current,stale:d.widget_id==='82'}}};
+                        }
                         if(d.action==='widget.list'&&d.widget_location===failedLocation){
                             status=503;body={ok:false,error:{code:'dashboard_widget_unavailable',message:'fixture'}};
                         }
@@ -103,6 +116,38 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             assert.equal(seen.filter(d=>d.action==='widget.list'&&d.widget_location==='2').length,2);
             assert.equal(errors.length,0,errors.join('\n'));
             console.log('PASS: startup discovery coalesced; max 3 scheduled reads; fair dispatch, fresh CSRF, mutation bypass, independent responses, no cache/replay, failure recovery at '+width+'px');
+            // Exercise real Weather rendering with new and legacy payloads, then a manual refresh.
+            weatherFixture=true;
+            await page.reload();
+            const card=page.locator('.weather-card[data-dashboard-widget-id="81"]');
+            const legacy=page.locator('.weather-card[data-dashboard-widget-id="82"]');
+            await card.locator('.weather-current-details').waitFor();
+            await legacy.locator('.weather-current-details').waitFor();
+            const details=async locator=>locator.locator('.weather-current-detail').evaluateAll(nodes=>
+                Object.fromEntries(nodes.map(n=>[n.querySelector('dt').textContent,n.querySelector('dd').textContent])));
+            assert.deepEqual(await details(card),{'体感温度':'10.8℃','湿度':'62%','風向':'北西','風速':'3.2 m/s',
+                '突風':'6.8 m/s','地上気圧':'1018.2 hPa','降水量（直前15分）':'0 mm'});
+            assert.equal(await card.locator('.weather-current-icon i').getAttribute('class'),'fas fa-moon');
+            assert.equal(await card.locator('.weather-current-temp').textContent(),'12.4℃');
+            assert.equal(await card.locator('.weather-day-rain').textContent(),'降水 0%');
+            assert.equal(await card.locator('.weather-temperature-change').count(),1);
+            assert.equal(await legacy.locator('.information-widget-stale').count(),1);
+            assert.ok(Object.values(await details(legacy)).every(value=>value==='—'));
+            assert.equal(await legacy.locator('.weather-current-icon i').getAttribute('class'),'fas fa-sun');
+            assert.equal(await card.locator('.information-widget-source a').getAttribute('href'),'https://open-meteo.com/');
+            assert.ok(await card.locator('.weather-current-details').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+            weatherRefreshed=true;
+            await card.locator('.weather-refresh-trigger').click();
+            await card.locator('.weather-current-icon i.fa-sun').waitFor();
+            const refreshed=await details(card);
+            assert.equal(refreshed['体感温度'],'—');
+            assert.equal(refreshed['湿度'],'—','nonnumeric payload is not displayed as zero');
+            assert.equal(refreshed['風向'],'無風');
+            assert.equal(refreshed['風速'],'0 m/s');
+            assert.equal(refreshed['降水量（直前15分）'],'0 mm');
+            assert.ok(seen.some(d=>d.action==='weather.forecast'&&d.widget_id==='81'&&d.force==='1'));
+            assert.equal(errors.length,0,errors.join('\n'));
+            console.log('PASS: Weather extended current details, legacy/stale payload, night icon, zero/missing and refresh at '+width+'px');
             await context.close();
         }
     }finally{await browser.close();}
