@@ -308,6 +308,67 @@ v115_check(array_column($sorted, 'time') === ['2026-01-01T01:00','2026-01-01T02:
     && array_column($sorted, 'temperature') === [1.0,2.0,3.0]
     && array_column($sorted, 'rain') === [null,null,null],
     'Weather hourly parser sorts, deduplicates and excludes invalid or out-of-window times');
+// D6 rain outlook: interval ending at midnight belongs to the previous day.
+v115_check($hourlyForecast['rain_outlook']['as_of'] === '2026-01-01T23:30'
+    && $hourlyForecast['rain_outlook']['today']['status'] === 'low'
+    && $hourlyForecast['rain_outlook']['today']['umbrella_recommended'] === false
+    && $hourlyForecast['rain_outlook']['tomorrow']['status'] === 'mixed_expected'
+    && $hourlyForecast['rain_outlook']['tomorrow']['start_from'] === '2026-01-02T00:00'
+    && $hourlyForecast['rain_outlook']['tomorrow']['start_until'] === '2026-01-02T01:00'
+    && $hourlyForecast['rain_outlook']['tomorrow']['umbrella_advice'] === 'strongly_recommended',
+    'Weather rain outlook separates today and tomorrow and identifies mixed precipitation');
+v115_check($hourCache['rain_outlook'] === $hourlyForecast['rain_outlook']
+    && $hourStale['rain_outlook'] === $hourlyForecast['rain_outlook'] && $hourStale['stale'] === true,
+    'Weather rain outlook survives cache and retains original reference on stale fallback');
+v115_check($forecast['rain_outlook']['today']['status'] === 'unknown'
+    && $forecast['rain_outlook']['today']['umbrella_recommended'] === null
+    && $noHours['rain_outlook'] === null, 'Weather rain outlook unknown without hourly data or valid reference');
+$rainReference = new DateTimeImmutable('2026-12-31 22:30', new DateTimeZone('Asia/Tokyo'));
+$drySlot = ['weather_code'=>0,'precipitation_probability'=>10,'precipitation'=>0.0,'rain'=>0.0,'showers'=>0.0,'snowfall'=>0.0];
+$rainSlots = [];
+for ($i = 0; $i < 26; $i++) {
+    $rainSlots[] = ['time'=>(new DateTimeImmutable('2026-12-31 23:00', $rainReference->getTimezone()))->modify("+$i hours")->format('Y-m-d\TH:i')] + $drySlot;
+}
+$dryOutlook = weather_rain_outlook($rainSlots, $rainReference);
+v115_check($dryOutlook['today']['coverage_complete'] && $dryOutlook['tomorrow']['coverage_complete']
+    && $dryOutlook['today']['umbrella_advice'] === 'not_needed'
+    && $dryOutlook['tomorrow']['date'] === '2027-01-01', 'Weather complete dry coverage across year boundary');
+foreach ([29=>'not_needed',30=>'consider',49=>'consider',50=>'recommended',69=>'recommended',70=>'strongly_recommended'] as $probability=>$advice) {
+    $slots = $rainSlots;
+    $slots[1]['precipitation_probability'] = $probability;
+    $result = weather_rain_outlook($slots, $rainReference)['today'];
+    v115_check($result['umbrella_advice'] === $advice && $result['start_from'] === null
+        && $result['start_until'] === null, 'Weather probability boundary '.$probability.' does not invent onset');
+}
+$slots = $rainSlots;
+$slots[1] = array_replace($slots[1], ['rain'=>0.1,'precipitation'=>0.1,'weather_code'=>61]);
+$result = weather_rain_outlook($slots, $rainReference);
+v115_check($result['today']['status'] === 'rain_expected' && $result['today']['start_from'] === '2026-12-31T23:00'
+    && $result['today']['start_until'] === '2027-01-01T00:00' && $result['today']['umbrella_recommended'] === true
+    && $result['tomorrow']['status'] === 'low', 'Weather midnight accumulation belongs to the previous day');
+$slots[0] = array_replace($slots[0], ['showers'=>0.2,'precipitation'=>0.2,'weather_code'=>80]);
+$result = weather_rain_outlook($slots, $rainReference)['today'];
+v115_check($result['start_from'] === '2026-12-31T22:00' && $result['start_interval_in_progress'] === true,
+    'Weather marks partially elapsed onset interval without inventing a future minute');
+$slots = $rainSlots;
+$slots[2] = array_replace($slots[2], ['snowfall'=>1.2,'precipitation'=>1.0,'weather_code'=>73,'precipitation_probability'=>90]);
+$result = weather_rain_outlook($slots, $rainReference)['tomorrow'];
+v115_check($result['status'] === 'snow_expected' && $result['start_from'] === null
+    && $result['umbrella_recommended'] === null, 'Weather snow alone is not rain onset or umbrella advice');
+$slots[2] = array_replace($slots[2], ['snowfall'=>null,'weather_code'=>null,'precipitation_probability'=>null]);
+$result = weather_rain_outlook($slots, $rainReference)['tomorrow'];
+v115_check($result['status'] === 'precipitation_expected' && $result['start_from'] === null
+    && $result['umbrella_recommended'] === true, 'Weather unclassified precipitation is not asserted to be rain');
+$slots = $rainSlots;
+unset($slots[3]);
+$result = weather_rain_outlook($slots, $rainReference)['tomorrow'];
+v115_check(!$result['coverage_complete'] && $result['status'] === 'unknown'
+    && $result['umbrella_recommended'] === null, 'Weather missing interval cannot imply umbrella unnecessary');
+$slots = $rainSlots;
+$slots[2] = array_replace($slots[2], ['rain'=>null,'showers'=>null,'precipitation'=>0.2,'weather_code'=>61]);
+$result = weather_rain_outlook($slots, $rainReference)['tomorrow'];
+v115_check($result['status'] === 'rain_expected' && $result['start_from'] === '2027-01-01T00:00',
+    'Weather explicit rain code with measurable total can resolve missing components');
 $weatherResponse['daily']['temperature_2m_min'][0] = null;
 $forecast = weather_parse_forecast(json_encode($weatherResponse, JSON_THROW_ON_ERROR), $weatherConfig);
 v115_check(is_array($forecast) && $forecast['temperature_change'] === null && count($forecast['days']) === 3,
@@ -347,7 +408,7 @@ $legacyCached = weather_forecast($weatherConfig, false, static function (string 
     throw new RuntimeException('Legacy fresh cache must remain usable');
 });
 v115_check($legacyCached['current']['temperature'] === 30.1 && !isset($legacyCached['current']['humidity'])
-    && !isset($legacyCached['hourly']),
+    && !isset($legacyCached['hourly']) && !isset($legacyCached['rain_outlook']),
     'Weather reads a legacy fresh cache without fabricating new values');
 $legacyStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok' => false]);
 v115_check($legacyStale['stale'] === true && $legacyStale['current']['temperature'] === 30.1

@@ -347,6 +347,120 @@ function weather_parse_hourly(mixed $hourly, ?DateTimeImmutable $reference): arr
     return array_slice(array_values($hours), 0, 48);
 }
 
+/** Classify measurable precipitation without treating snow or missing components as rain. */
+function weather_hourly_precipitation_kind(array $hour): string
+{
+    $rain = weather_current_number($hour['rain'] ?? null, 0, 1000);
+    $showers = weather_current_number($hour['showers'] ?? null, 0, 1000);
+    $snow = weather_current_number($hour['snowfall'] ?? null, 0, 1000);
+    $total = weather_current_number($hour['precipitation'] ?? null, 0, 1000);
+    $code = $hour['weather_code'] ?? null;
+    $rainCode = in_array($code, [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82], true);
+    $snowCode = in_array($code, [71, 73, 75, 77, 85, 86], true);
+    $hasRain = ($rain !== null && $rain >= 0.1) || ($showers !== null && $showers >= 0.1);
+    $hasSnow = $snow !== null && $snow >= 0.1; // snowfall is in cm
+    // If component data is incomplete, use the explicit weather type only with measurable total.
+    if ($total !== null && $total >= 0.1) {
+        $hasRain = $hasRain || ($rainCode && ($rain === null || $showers === null));
+        $hasSnow = $hasSnow || ($snowCode && $snow === null);
+    }
+    if ($hasRain && $hasSnow) { return 'mixed'; }
+    if ($hasRain) { return 'rain'; }
+    if ($hasSnow) { return 'snow'; }
+    if ($total !== null && $total >= 0.1) { return 'unknown_wet'; }
+    return $total !== null && $total < 0.1 && $rain !== null && $showers !== null && $snow !== null
+        ? 'dry' : 'unknown';
+}
+
+/** @return array<string,mixed> */
+function weather_rain_day(array $hours, DateTimeImmutable $reference, DateTimeImmutable $day): array
+{
+    $from = max($reference->getTimestamp(), $day->getTimestamp());
+    $until = $day->modify('+1 day')->getTimestamp();
+    $covered = 0;
+    $maxProbability = null;
+    $umbrellaProbability = null;
+    $rain = false;
+    $snow = false;
+    $unknownWet = false;
+    $startFrom = null;
+    $startUntil = null;
+    $firstRainTimestamp = null;
+    foreach ($hours as $hour) {
+        if (!is_array($hour)) { continue; }
+        $time = weather_local_time($hour['time'] ?? null, $reference->getTimezone());
+        if ($time === null) { continue; }
+        $end = $time->getTimestamp();
+        $start = $end - 3600; // precipitation is for the preceding hour, including midnight
+        $overlap = min($until, $end) - max($from, $start);
+        if ($overlap <= 0) { continue; }
+        $kind = weather_hourly_precipitation_kind($hour);
+        $probability = weather_current_number($hour['precipitation_probability'] ?? null, 0, 100);
+        if ($probability !== null) {
+            $maxProbability = max($maxProbability ?? 0, (int) round($probability));
+            $snowCode = in_array($hour['weather_code'] ?? null, [71, 73, 75, 77, 85, 86], true);
+            if ($kind !== 'snow' && !($snowCode && in_array($kind, ['dry', 'unknown', 'unknown_wet'], true))) {
+                $umbrellaProbability = max($umbrellaProbability ?? 0, (int) round($probability));
+            }
+        }
+        if ($kind !== 'unknown' && $probability !== null) { $covered += $overlap; }
+        $rain = $rain || in_array($kind, ['rain', 'mixed'], true);
+        $snow = $snow || in_array($kind, ['snow', 'mixed'], true);
+        $unknownWet = $unknownWet || $kind === 'unknown_wet';
+        if (in_array($kind, ['rain', 'mixed'], true) && ($firstRainTimestamp === null || $start < $firstRainTimestamp)) {
+            $firstRainTimestamp = $start;
+            // A partially elapsed hour cannot identify a future minute of onset.
+            $startFrom = $time->setTimestamp(max($day->getTimestamp(), $start))->format('Y-m-d\TH:i');
+            $startUntil = $time->setTimestamp(min($until, $end))->format('Y-m-d\TH:i');
+        }
+    }
+    $complete = $until > $from && $covered >= $until - $from;
+    $status = match (true) {
+        $rain && $snow => 'mixed_expected',
+        $rain => 'rain_expected',
+        $snow => 'snow_expected',
+        $unknownWet => 'precipitation_expected',
+        $maxProbability !== null && $maxProbability >= 30 => 'possible',
+        $complete && $maxProbability !== null => 'low',
+        default => 'unknown',
+    };
+    $advice = match (true) {
+        $umbrellaProbability !== null && $umbrellaProbability >= 70 => 'strongly_recommended',
+        $rain || $unknownWet || ($umbrellaProbability !== null && $umbrellaProbability >= 50) => 'recommended',
+        $umbrellaProbability !== null && $umbrellaProbability >= 30 => 'consider',
+        $snow || ($maxProbability !== null && $maxProbability >= 30) => 'unknown',
+        $complete && $maxProbability !== null => 'not_needed',
+        default => 'unknown',
+    };
+    return [
+        'date' => $day->format('Y-m-d'),
+        'status' => $status,
+        'start_from' => $startFrom,
+        'start_until' => $startUntil,
+        'start_interval_in_progress' => $firstRainTimestamp !== null && $firstRainTimestamp < $reference->getTimestamp(),
+        'max_precipitation_probability' => $maxProbability,
+        'coverage_complete' => $complete,
+        'umbrella_advice' => $advice,
+        'umbrella_recommended' => match ($advice) {
+            'strongly_recommended', 'recommended' => true,
+            'not_needed' => false,
+            default => null,
+        },
+    ];
+}
+
+/** @return array<string,mixed>|null */
+function weather_rain_outlook(array $hours, ?DateTimeImmutable $reference): ?array
+{
+    if ($reference === null) { return null; }
+    $today = $reference->setTime(0, 0);
+    return [
+        'as_of' => $reference->format('Y-m-d\TH:i'),
+        'today' => weather_rain_day($hours, $reference, $today),
+        'tomorrow' => weather_rain_day($hours, $reference, $today->modify('+1 day')),
+    ];
+}
+
 /** @return array<string,mixed>|null */
 function weather_parse_forecast(string $body, array $config): ?array
 {
@@ -420,6 +534,7 @@ function weather_parse_forecast(string $body, array $config): ?array
             'min' => round($temperatures[$localDate]['min'] - $temperatures[$yesterday]['min'], 1),
         ];
     }
+    $hourly = weather_parse_hourly($json['hourly'] ?? null, $reference);
     return [
         'location_name' => $config['location_name'],
         'timezone' => $config['timezone'],
@@ -432,7 +547,8 @@ function weather_parse_forecast(string $body, array $config): ?array
         ] + weather_current_details($json['current']),
         'temperature_change' => $temperatureChange,
         'days' => $days,
-        'hourly' => weather_parse_hourly($json['hourly'] ?? null, $reference),
+        'hourly' => $hourly,
+        'rain_outlook' => weather_rain_outlook($hourly, $reference),
         'updated_at' => gmdate('c'),
         'stale' => false,
     ];
