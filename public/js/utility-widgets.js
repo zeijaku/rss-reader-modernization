@@ -428,6 +428,101 @@
         $body.append($details);
     }
 
+    function weatherHourlyTemperature(value) {
+        return Number.isFinite(value) && value >= -150 && value <= 100 ? value : null;
+    }
+
+    function weatherHourlyGraph(hours) {
+        var ns = 'http://www.w3.org/2000/svg';
+        var svg = document.createElementNS(ns, 'svg');
+        var width = hours.length * 72;
+        svg.setAttribute('viewBox', '0 0 ' + width + ' 44');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        svg.setAttribute('class', 'weather-hourly-temperature-graph');
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', '気温推移（各時刻の数値を下に表示）');
+        var values = hours.map(function (hour) { return weatherHourlyTemperature(hour.temperature); });
+        var valid = values.filter(function (value) { return value !== null; });
+        if (valid.length === 0) { return null; }
+        var min = Math.min.apply(null, valid);
+        var max = Math.max.apply(null, valid);
+        var path = document.createElementNS(ns, 'path');
+        var segments = [];
+        var connected = false;
+        values.forEach(function (value, i) {
+            if (value === null) { connected = false; return; }
+            var x = i * 72 + 36;
+            var y = max === min ? 22 : 6 + (max - value) / (max - min) * 32;
+            segments.push((connected ? 'L' : 'M') + x + ' ' + y);
+            connected = true;
+            var dot = document.createElementNS(ns, 'circle');
+            dot.setAttribute('cx', String(x));
+            dot.setAttribute('cy', String(y));
+            dot.setAttribute('r', '2.5');
+            svg.appendChild(dot);
+        });
+        path.setAttribute('d', segments.join(' '));
+        svg.insertBefore(path, svg.firstChild);
+        return svg;
+    }
+
+    function renderWeatherHourly($body, forecast) {
+        var hours = ($.isArray(forecast.hourly) ? forecast.hourly : []).filter(function (hour) {
+            return hour && typeof hour.time === 'string'
+                && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):00$/.test(hour.time);
+        }).slice(0, 12);
+        var $section = $('<section>').addClass('weather-hourly');
+        $section.append($('<div>').addClass('weather-hourly-heading').text('時間別予報（最大12時間）'));
+        if (hours.length === 0) {
+            $section.append($('<div>').addClass('weather-hourly-empty text-muted').text('時間別予報は取得できていません。'));
+            $body.append($section);
+            return;
+        }
+        $section.append($('<div>').addClass('weather-hourly-note text-muted').text('取得時点の予報・降水は各時刻までの1時間'));
+        var $scroll = $('<div>').addClass('weather-hourly-scroll').attr({
+            tabindex: '0', role: 'region', 'aria-label': '時間別予報（横スクロール）'
+        });
+        var $grid = $('<div>').addClass('weather-hourly-grid').css({
+            width: String(hours.length * 4.5) + 'rem',
+            gridTemplateColumns: 'repeat(' + hours.length + ', minmax(0, 1fr))'
+        });
+        var graph = weatherHourlyGraph(hours);
+        if (graph) { $grid.append(graph); }
+        var previousDate = '';
+        hours.forEach(function (hour) {
+            var date = hour.time.slice(0, 10);
+            var time = hour.time.slice(11);
+            var $item = $('<div>').addClass('weather-hourly-item');
+            var dateLabel = previousDate === date ? '' : Number(date.slice(5, 7)) + '/' + Number(date.slice(8, 10));
+            previousDate = date;
+            $item.append($('<div>').addClass('weather-hourly-date').text(dateLabel));
+            $item.append($('<div>').addClass('weather-hourly-time').text(time));
+            var $icon = $('<div>').addClass('weather-hourly-icon');
+            if (typeof hour.icon === 'string' && /^(?:fas|far) fa-[a-z0-9-]+$/.test(hour.icon)) {
+                $icon.attr('title', typeof hour.label === 'string' ? hour.label : '').append(
+                    $('<i aria-hidden="true">').addClass(weatherCurrentIcon(hour))
+                );
+            } else { $icon.text('—'); }
+            $item.append($icon);
+            $item.append($('<div>').addClass('weather-hourly-temp').text(weatherNumber(weatherHourlyTemperature(hour.temperature), '℃')));
+            var probability = Number.isFinite(hour.precipitation_probability)
+                && hour.precipitation_probability >= 0 && hour.precipitation_probability <= 100
+                ? hour.precipitation_probability : null;
+            var $track = $('<div>').addClass('weather-hourly-probability-track').attr('aria-hidden', 'true');
+            if (probability !== null) {
+                $track.append($('<span>').addClass('weather-hourly-probability-bar').css('height', probability + '%'));
+            } else { $track.addClass('weather-hourly-probability-unknown'); }
+            $item.append($track);
+            $item.append($('<div>').addClass('weather-hourly-probability').text(weatherNumber(probability, '%')));
+            var precipitation = Number.isFinite(hour.precipitation) && hour.precipitation >= 0 ? hour.precipitation : null;
+            $item.append($('<div>').addClass('weather-hourly-precipitation').text(weatherNumber(precipitation, ' mm')));
+            $grid.append($item);
+        });
+        $section.append($('<div>').addClass('weather-hourly-note text-muted').text('気温 / 降水確率 / 降水量'));
+        $section.append($scroll.append($grid));
+        $body.append($section);
+    }
+
     function renderForecast($card, forecast) {
         var current = forecast && forecast.current ? forecast.current : null;
         var days = forecast && $.isArray(forecast.days) ? forecast.days : [];
@@ -470,6 +565,7 @@
             common.appendStale($body);
         }
         renderWeatherCurrentDetails($body, current);
+        renderWeatherHourly($body, forecast);
         common.appendFooter($body, {
             updatedAt: forecast.updated_at,
             updatedLabel: '更新',
