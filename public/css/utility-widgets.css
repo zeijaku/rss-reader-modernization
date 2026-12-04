@@ -136,16 +136,35 @@
     gap: .25rem;
 }
 
+.dashboard-grid > .weather-card,
+.weather-card-inner {
+    min-width: 0;
+}
+
 .weather-card-body {
     flex: 1 1 auto;
+    min-width: 0;
     min-height: 0;
     padding: .6rem .65rem .45rem;
     overflow-y: auto;
+    overflow-x: hidden;
+    overflow-wrap: anywhere;
+}
+
+/* Weather details must not increase the intrinsic desktop grid row size.
+ * The existing dashboard grid provides the 1/2-row height; scroll within it. */
+@media (min-width: 768px) {
+    .dashboard-grid > .weather-card { contain: size; }
+}
+
+@media (max-width: 767.98px) {
+    .dashboard-grid .weather-card-inner { height: auto; min-height: 11rem; }
+    .dashboard-grid .weather-card-body { overflow: visible; }
 }
 
 .weather-current {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: .6rem;
     margin-bottom: .55rem;
@@ -288,7 +307,7 @@
 
 .weather-day-date,
 .weather-day-temp,
-.weather-day-rain { white-space: nowrap; }
+.weather-day-rain { overflow-wrap: anywhere; }
 .weather-day-icon { margin: .2rem 0; font-size: 1.05rem; }
 .weather-day-rain { color: var(--bs-secondary-color, #6c757d); }
 .weather-day-details {
@@ -316,18 +335,74 @@
 #main-content[data-dashboard-theme="bootstrap-solar"] .weather-stale,
 #main-content[data-dashboard-theme="bootstrap-slate"] .weather-stale { color: var(--bs-warning, #856404); }
 
-@media (min-width: 768px) {
-    .dashboard-widget[data-widget-width="2"] .weather-days,
-    .dashboard-widget[data-widget-width="3"] .weather-days,
-    .dashboard-widget[data-widget-width="4"] .weather-days {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+/* Use actual card width, not viewport width or the requested grid span.
+ * Older browsers retain the conservative three-column layout. */
+@supports (container-type: inline-size) {
+    .weather-card-body { container-type: inline-size; }
+    @container (min-width: 26rem) {
+        .weather-days { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    }
+    @container (max-width: 14rem) {
+        .weather-days { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .weather-current { gap: .3rem; }
+        .weather-current-icon { width: 1.6rem; font-size: 1.35rem; }
+        .weather-current-temp { font-size: 1.35rem; }
     }
 }
 
 @media (max-width: 575.98px) {
     .links-create-row { grid-template-columns: minmax(0, 1fr) auto; }
     .links-create-title { grid-column: 1 / -1; }
-    .weather-days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.weather-hourly-scroll:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+/* Scroll only the Weather modal body on short screens, keeping its actions
+ * reachable. The form wrapper is part of the existing modal structure. */
+#registerWeatherWidget .modal-dialog,
+#changeWeatherWidget .modal-dialog {
+    height: calc(100% - 2 * var(--bs-modal-margin, .5rem));
+}
+#registerWeatherWidget .modal-content,
+#changeWeatherWidget .modal-content {
+    max-height: 100%;
+    overflow: hidden;
+}
+#registerWeatherWidgetForm,
+#changeWeatherWidgetForm {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+#registerWeatherWidgetForm .modal-body,
+#changeWeatherWidgetForm .modal-body { min-height: 0; overflow-y: auto; }
+#registerWeatherWidgetForm .modal-header,
+#changeWeatherWidgetForm .modal-header,
+#registerWeatherWidgetForm .modal-footer,
+#changeWeatherWidgetForm .modal-footer { flex-shrink: 0; }
+#registerWeatherWidgetForm .modal-footer .btn,
+#changeWeatherWidgetForm .modal-footer .btn { min-height: 44px; }
+#registerWeatherWidgetForm fieldset .form-check,
+#changeWeatherWidgetForm fieldset .form-check {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding-left: 0;
+    min-height: 44px;
+}
+#registerWeatherWidgetForm fieldset .form-check-input,
+#changeWeatherWidgetForm fieldset .form-check-input { flex: 0 0 auto; margin: 0; }
+#registerWeatherWidgetForm fieldset .form-check-label,
+#changeWeatherWidgetForm fieldset .form-check-label {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    overflow-wrap: anywhere;
 }
 
 /* V1.20-E: All RSS Recent Widget uses the existing Feed table and adds only source/time metadata. */

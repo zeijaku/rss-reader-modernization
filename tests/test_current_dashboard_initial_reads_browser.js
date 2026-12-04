@@ -430,6 +430,88 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             assert.equal(errors.length,0,errors.join('\n'));
             console.log('PASS: Weather pending reads coalesce saved location/day changes, ignore obsolete response, apply latest display and retain failure at '+width+'px');
             console.log('PASS: Weather real modal defaults, create/update payload, strict off flags, failed save, compact/full rendering, isolated redraw, legacy reset and no forecast request/reload at '+width+'px');
+            if(width===1280){
+                // Exercise the production grid CSS separately from the narrow scheduler fixture.
+                weatherFailure=false;weatherRefreshed=false;
+                await card.locator('.weather-refresh-trigger').click();
+                await card.locator('.weather-hourly-item').first().waitFor();
+                await page.addStyleTag({url:'/css/dashboard.css'});
+                await page.addStyleTag({url:'/css/dashboard-card-wheel.css'});
+                await page.locator('.weather-card').evaluateAll(nodes=>nodes.forEach(el=>{
+                    el.removeAttribute('style');
+                    el.querySelector('.weather-widget-title').classList.add('widget-title-text');
+                }));
+                const readsBeforeLayout=seen.filter(d=>d.action==='weather.forecast').length;
+                for(const [viewport,height] of [[1280,800],[768,800],[360,640],[320,480]]){
+                    await page.setViewportSize({width:viewport,height});
+                    for(const columns of [1,2,3,4]){
+                        for(const rows of [1,2]){
+                            const dimensions=await card.evaluate((el,{columns,rows})=>{
+                                el.setAttribute('data-widget-width',String(columns));
+                                el.setAttribute('data-widget-height',String(rows));
+                                const body=el.querySelector('.weather-card-body');
+                                const inner=el.querySelector('.weather-card-inner');
+                                const header=el.querySelector('.weather-card-header');
+                                const hourly=el.querySelector('.weather-hourly-scroll');
+                                const daily=el.querySelector('.weather-days');
+                                const cells=Array.from(daily.children);
+                                const footer=el.querySelector('.information-widget-source');
+                                body.scrollTop=body.scrollHeight;
+                                const bottomReachable=footer.getBoundingClientRect().bottom<=body.getBoundingClientRect().bottom+2;
+                                body.scrollTop=0;
+                                hourly.scrollLeft=hourly.scrollWidth;
+                                const horizontalReachable=hourly.scrollWidth<=hourly.clientWidth+1||hourly.scrollLeft>0;
+                                hourly.scrollLeft=0;
+                                return {
+                                    bodyFits:body.scrollWidth<=body.clientWidth+1,
+                                    dailyFits:cells.every(n=>n.scrollWidth<=n.clientWidth+1),
+                                    cardFits:el.getBoundingClientRect().right<=innerWidth+1&&el.getBoundingClientRect().left>=-1,
+                                    footerReachable:bottomReachable,
+                                    horizontalReachable,
+                                    hourlyFits:hourly.getBoundingClientRect().right<=body.getBoundingClientRect().right+1,
+                                    verticalOverflow:body.scrollHeight>body.clientHeight+1,
+                                    cardHeight:inner.getBoundingClientRect().height,
+                                    headerHeight:header.getBoundingClientRect().height,
+                                    dailyColumns:getComputedStyle(daily).gridTemplateColumns.split(' ').length,
+                                    bodyWidth:body.clientWidth-parseFloat(getComputedStyle(body).paddingLeft)-parseFloat(getComputedStyle(body).paddingRight)
+                                };
+                            },{columns,rows});
+                            const label=viewport+'px '+columns+'x'+rows;
+                            for(const key of ['bodyFits','dailyFits','cardFits','footerReachable','horizontalReachable','hourlyFits'])assert.ok(dimensions[key],key+' '+label+' '+JSON.stringify(dimensions));
+                            assert.ok(dimensions.headerHeight>=44,label);
+                            assert.equal(dimensions.dailyColumns,dimensions.bodyWidth>=416?5:dimensions.bodyWidth<=224?2:3,'actual-width daily grid '+label);
+                            if(viewport>=768){
+                                assert.ok(dimensions.cardHeight>=319,label);
+                                if(rows===1)assert.ok(dimensions.cardHeight<640,'one-row card does not expand to full forecast height '+label);
+                                if(columns===1&&rows===1)assert.ok(dimensions.verticalOverflow,'desktop details scroll internally '+label);
+                            }else assert.equal(dimensions.verticalOverflow,false,'mobile uses page scroll '+label);
+                        }
+                    }
+                    if(viewport<=360){
+                        for(const modalId of ['registerWeatherWidget','changeWeatherWidget']){
+                            const modal=page.locator('#'+modalId);
+                            await modal.evaluate(el=>bootstrap.Modal.getOrCreateInstance(el).show());
+                            await modal.locator('.modal-body').waitFor();
+                            const last=modal.locator('input[name="weather_show_daily_wind"]');
+                            await last.setChecked(true);
+                            const geometry=await modal.evaluate(el=>{
+                                const body=el.querySelector('.modal-body'),footer=el.querySelector('.modal-footer');
+                                const btn=footer.querySelector('button[type=submit]').getBoundingClientRect();
+                                return {fits:body.scrollWidth<=body.clientWidth+1,scrolls:body.scrollHeight>body.clientHeight,
+                                    footerVisible:btn.top>=0&&btn.bottom<=innerHeight+1&&btn.left>=0&&btn.right<=innerWidth+1,
+                                    target:el.querySelector('label[for$="WeatherShow_daily_wind"]').getBoundingClientRect().height};
+                            });
+                            assert.ok(geometry.fits&&geometry.scrolls&&geometry.footerVisible&&geometry.target>=44,modalId+' '+viewport+' '+JSON.stringify(geometry));
+                            await modal.evaluate(el=>bootstrap.Modal.getInstance(el).hide());
+                            await modal.waitFor({state:'hidden'});
+                        }
+                    }
+                }
+                assert.equal(seen.filter(d=>d.action==='weather.forecast').length,readsBeforeLayout,'layout changes cause no forecast requests');
+                assert.equal(weatherLoads,1);
+                assert.equal(errors.length,0,errors.join('\n'));
+                console.log('PASS: Weather production grid 4 widths / 2 heights at 1280, 768, 360, 320px; scroll and short-screen modals');
+            }
             await context.close();
         }
     }finally{await browser.close();}
