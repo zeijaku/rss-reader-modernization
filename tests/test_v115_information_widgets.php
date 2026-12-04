@@ -534,6 +534,45 @@ v115_check($calls === 2 && !$newDay['stale'] && $newDay['forecast_context']['dat
     'Weather successful date rollover retrieves new dated forecast');
 v115_check(!array_key_exists('forecast_context', weather_cache_read($weatherConfig) ?? []),
     'Weather response context does not enter shared cache');
+// D13-B: voice is a derived, versioned, text-only response, not stored in cache.
+$voice = $dailyCache['voice'];
+v115_check($voice['schema'] === 1 && $voice['type'] === 'weather' && $voice['language'] === 'ja-JP'
+    && $voice['current']['temperature_c'] === 4.2 && $voice['current']['as_of'] === '2026-01-01T23:30'
+    && $voice['today']['date'] === '2026-01-01' && $voice['tomorrow']['date'] === '2026-01-02'
+    && $voice['today']['rain']['umbrella_advice'] === 'not_needed'
+    && $voice['tomorrow']['rain']['status'] === 'mixed_expected'
+    && $voice['tomorrow']['rain']['start_from'] === '2026-01-02T00:00'
+    && $voice['tomorrow']['rain']['umbrella_advice'] === 'strongly_recommended'
+    && str_contains($voice['speech_text'], '2026年1月2日')
+    && str_contains($voice['speech_text'], '傘の携帯を強くおすすめします'),
+    'Weather voice structured current, absolute day, rain onset and umbrella advice');
+v115_check($voice['tomorrow']['precipitation_probability_percent'] === 0.0
+    && str_contains($voice['speech_text'], '降水確率は0パーセント'),
+    'Weather voice preserves valid zero');
+v115_check($rolled['voice']['stale'] && $rolled['voice']['today']['date'] === '2026-01-02'
+    && $rolled['voice']['today']['rain']['umbrella_advice'] === 'unknown'
+    && $rolled['voice']['today']['rain']['start_from'] === null
+    && str_contains($rolled['voice']['speech_text'], '最新情報ではありません')
+    && !str_contains($rolled['voice']['speech_text'], '傘は原則不要'),
+    'Weather voice stale rollover never relabels yesterday or asserts old umbrella advice');
+v115_check($hourStale['voice']['stale'] && $hourStale['voice']['today']['rain']['umbrella_advice'] === 'unknown',
+    'Weather voice suppresses stale same-day umbrella advice');
+$missingVoice = $dailyExtended;
+$missingVoice['current'] = ['time'=>'2026-01-01T23:30','temperature'=>'1e999','weather_code'=>null,'label'=>'<speak>unsafe</speak>'];
+$missingVoice['days'] = [['date'=>'2026-01-01','weather_code'=>0,'temperature_max'=>0,'temperature_min'=>null,'precipitation_probability'=>null]];
+$missingVoice['rain_outlook']['today']['coverage_complete'] = false;
+$missing = weather_forecast_response($missingVoice, $weatherConfig, $weatherTestNow)['voice'];
+v115_check($missing['current']['temperature_c'] === null && $missing['current']['condition'] === null
+    && $missing['today']['temperature_max_c'] === 0.0 && $missing['today']['temperature_min_c'] === null
+    && $missing['today']['rain']['status'] === 'unknown' && $missing['today']['rain']['umbrella_advice'] === 'unknown'
+    && $missing['tomorrow']['condition'] === null
+    && str_contains($missing['speech_text'], '気温は不明') && !str_contains($missing['speech_text'], '<speak>'),
+    'Weather voice missing/invalid values, incomplete rain coverage and untrusted labels');
+$disabled = array_replace($weatherConfig, ['display'=>array_fill_keys(array_keys(weather_widget_display_defaults()), false)]);
+v115_check(weather_forecast_response($dailyExtended, $disabled, $weatherTestNow)['voice'] === $dailyExtended['voice'],
+    'Weather voice is independent of display switches');
+v115_check(!array_key_exists('voice', weather_cache_read($weatherConfig) ?? []),
+    'Weather voice response never persists in shared cache');
 $future = weather_forecast_context($dailyExtended, $weatherConfig, new DateTimeImmutable('2025-12-31T12:00:00Z'));
 v115_check($future['stale'] && $future['forecast_context']['date_status'] === 'future_date',
     'Weather future reference cannot be labeled fresh');
@@ -599,6 +638,11 @@ v115_check($legacyCached['current']['temperature'] === 30.1 && !isset($legacyCac
     && $legacyCached['forecast_context']['reference_source'] === 'first_forecast_day'
     && $legacyCached['forecast_context']['date_status'] === 'same_day',
     'Weather reads a legacy fresh cache without fabricating new values');
+$legacyVoice = $legacyCached['voice'];
+v115_check($legacyVoice['current']['as_of'] === null && $legacyVoice['current']['temperature_c'] === 30.1
+    && $legacyVoice['tomorrow']['condition'] === null && $legacyVoice['today']['rain']['umbrella_advice'] === 'unknown'
+    && str_contains($legacyVoice['speech_text'], '取得時点の天気は'),
+    'Weather voice legacy cache does not invent observation time or missing forecast');
 $legacyStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok' => false]);
 v115_check($legacyStale['stale'] === true && $legacyStale['current']['temperature'] === 30.1
     && !isset($legacyStale['current']['precipitation']), 'Weather preserves legacy cache fallback on fetch failure');

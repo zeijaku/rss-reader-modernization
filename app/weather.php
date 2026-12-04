@@ -674,6 +674,125 @@ function weather_forecast_context(array $forecast, array $config, ?DateTimeImmut
     return $forecast;
 }
 
+/** Use only the existing fixed weather vocabulary, never a remote label. */
+function weather_voice_condition(mixed $code): ?string
+{
+    if (!is_int($code) || $code < 0 || $code > 99) { return null; }
+    $label = weather_code_meta($code)['label'];
+    return $label === '天気不明' ? null : $label;
+}
+
+/**
+ * Versioned, plain-text voice adapter for the owner-scoped forecast response.
+ * Dates are absolute location-local dates. No cache writes, network, SSML or
+ * speech synthesis; consumers must treat speech_text as text, never markup.
+ */
+function weather_voice_summary(array $forecast, array $config): array
+{
+    $context = $forecast['forecast_context'];
+    $timezone = new DateTimeZone($config['timezone']);
+    $today = weather_local_time($context['local_date'] . 'T00:00', $timezone);
+    $stale = ($forecast['stale'] ?? false) === true || $context['date_status'] !== 'same_day';
+    $current = is_array($forecast['current'] ?? null) ? $forecast['current'] : [];
+    $observed = weather_local_time($current['time'] ?? null, $timezone);
+    $location = trim(strip_tags($config['location_name']));
+    $location = trim(preg_replace('/[\p{C}<>]+/u', ' ', $location) ?? '');
+    $location = $location !== '' ? $location : '設定地域';
+    $condition = weather_voice_condition($current['weather_code'] ?? null);
+    $temperature = weather_current_number($current['temperature'] ?? null, -150, 100);
+    $outlook = is_array($forecast['rain_outlook'] ?? null) ? $forecast['rain_outlook'] : [];
+    $asOf = weather_local_time($outlook['as_of'] ?? null, $timezone);
+    $dateText = static fn(DateTimeImmutable $date): string => $date->format('Y年n月j日');
+    $timeText = static fn(DateTimeImmutable $date): string => $date->format('n月j日G時i分');
+    $parts = [$location . 'の天気情報です。'];
+    if ($stale) {
+        $parts[] = '最新情報ではありません。取得時点の予報です。傘の判断には最新情報を確認してください。';
+    }
+    $parts[] = ($observed !== null ? $timeText($observed) . '時点の天気は' : '取得時点の天気は')
+        . ($condition ?? '不明') . '、気温は' . ($temperature !== null ? $temperature . '度' : '不明') . 'です。';
+    $days = [];
+    $statusLabels = [
+        'rain_expected'=>'雨の予測があります', 'mixed_expected'=>'雨と雪の予測があります',
+        'snow_expected'=>'雪の予測があります', 'precipitation_expected'=>'種類不明の降水予測があります',
+        'possible'=>'降水の可能性があります', 'low'=>'降水の可能性は低いです', 'unknown'=>'降雨予測は不明です',
+    ];
+    $adviceLabels = [
+        'strongly_recommended'=>'傘の携帯を強くおすすめします', 'recommended'=>'傘の携帯をおすすめします',
+        'consider'=>'傘の携帯を検討してください', 'not_needed'=>'予報上、傘は原則不要です', 'unknown'=>'傘の必要性は不明です',
+    ];
+    foreach (['today'=>0, 'tomorrow'=>1] as $key => $offset) {
+        $date = $today->modify('+' . $offset . ' days');
+        $dateString = $date->format('Y-m-d');
+        $day = null;
+        foreach (is_array($forecast['days'] ?? null) ? $forecast['days'] : [] as $candidate) {
+            if (is_array($candidate) && ($candidate['date'] ?? null) === $dateString) {
+                $day = $candidate;
+                break;
+            }
+        }
+        $conditionDay = weather_voice_condition($day['weather_code'] ?? null);
+        $high = weather_current_number($day['temperature_max'] ?? null, -150, 100);
+        $low = weather_current_number($day['temperature_min'] ?? null, -150, 100);
+        $probability = weather_current_number($day['precipitation_probability'] ?? null, 0, 100);
+        $rain = is_array($outlook[$key] ?? null) ? $outlook[$key] : [];
+        // Only dated, fresh, matching rain outlooks can supply actionable advice.
+        $usableRain = !$stale && $observed !== null && $asOf !== null
+            && $asOf == $observed && $asOf->format('Y-m-d') === $context['local_date']
+            && ($rain['date'] ?? null) === $dateString;
+        $complete = $usableRain && ($rain['coverage_complete'] ?? null) === true;
+        $status = $usableRain && is_string($rain['status'] ?? null) && isset($statusLabels[$rain['status']])
+            ? $rain['status'] : 'unknown';
+        $advice = $usableRain && is_string($rain['umbrella_advice'] ?? null) && isset($adviceLabels[$rain['umbrella_advice']])
+            ? $rain['umbrella_advice'] : 'unknown';
+        if (!$complete && $status === 'low') { $status = 'unknown'; }
+        if ($advice === 'not_needed' && (!$complete || $status !== 'low')) { $advice = 'unknown'; }
+        $from = weather_local_time($rain['start_from'] ?? null, $timezone);
+        $until = weather_local_time($rain['start_until'] ?? null, $timezone);
+        if (!in_array($status, ['rain_expected','mixed_expected'], true) || $from === null || $until === null
+            || $from < $date || $until > $date->modify('+1 day') || $from >= $until) {
+            $from = $until = null;
+        }
+        $days[$key] = [
+            'date'=>$dateString, 'condition'=>$conditionDay, 'temperature_max_c'=>$high,
+            'temperature_min_c'=>$low, 'precipitation_probability_percent'=>$probability,
+            'rain'=>[
+                'as_of'=>$usableRain ? $asOf->format('Y-m-d\TH:i') : null,
+                'status'=>$status, 'coverage_complete'=>$complete,
+                'start_from'=>$from?->format('Y-m-d\TH:i'), 'start_until'=>$until?->format('Y-m-d\TH:i'),
+                'start_interval_in_progress'=>$from !== null && ($rain['start_interval_in_progress'] ?? null) === true,
+                'umbrella_advice'=>$advice,
+            ],
+        ];
+        $parts[] = $dateText($date) . 'の予報は' . ($conditionDay ?? '不明')
+            . '、最高気温は' . ($high !== null ? $high . '度' : '不明')
+            . '、最低気温は' . ($low !== null ? $low . '度' : '不明')
+            . '、降水確率は' . ($probability !== null ? $probability . 'パーセント' : '不明') . 'です。';
+        $parts[] = $statusLabels[$status] . '。';
+        if ($from !== null && $until !== null) {
+            $parts[] = '取得時点で確認できた雨の時間帯は、' . $timeText($from) . 'から' . $timeText($until) . '頃です。';
+        }
+        if (!$complete) { $parts[] = '降雨予報の一部または全部が不足しています。'; }
+        $parts[] = $adviceLabels[$advice] . '。';
+    }
+    return [
+        'schema'=>1, 'type'=>'weather', 'language'=>'ja-JP',
+        'location_name'=>$location, 'timezone'=>$config['timezone'],
+        'stale'=>$stale, 'date_status'=>$context['date_status'],
+        'reference_date'=>$context['reference_date'],
+        'current'=>['as_of'=>$observed?->format('Y-m-d\TH:i'), 'condition'=>$condition, 'temperature_c'=>$temperature],
+        'today'=>$days['today'], 'tomorrow'=>$days['tomorrow'],
+        'speech_text'=>implode('', $parts),
+    ];
+}
+
+/** Add derived response fields after reading/writing the unchanged shared cache. */
+function weather_forecast_response(array $forecast, array $config, ?DateTimeImmutable $now = null): array
+{
+    $forecast = weather_forecast_context($forecast, $config, $now);
+    $forecast['voice'] = weather_voice_summary($forecast, $config);
+    return $forecast;
+}
+
 /** @return array<string,mixed> */
 function weather_forecast(array $config, bool $force = false, ?callable $fetcher = null, ?DateTimeImmutable $now = null): array
 {
@@ -686,6 +805,7 @@ function weather_forecast(array $config, bool $force = false, ?callable $fetcher
         if ($cached !== null) {
             $cached = weather_forecast_context($cached, $config, $now);
             if ($cached['forecast_context']['date_status'] === 'same_day' && ($cached['stale'] ?? false) !== true) {
+                $cached['voice'] = weather_voice_summary($cached, $config);
                 return $cached;
             }
         }
@@ -708,13 +828,13 @@ function weather_forecast(array $config, bool $force = false, ?callable $fetcher
         $forecast = weather_parse_forecast($response['body'], $config);
         if ($forecast !== null) {
             weather_cache_write($config, $forecast);
-            return weather_forecast_context($forecast, $config, $now);
+            return weather_forecast_response($forecast, $config, $now);
         }
     }
     $stale = weather_cache_read($config, true);
     if ($stale !== null) {
         $stale['stale'] = true;
-        return weather_forecast_context($stale, $config, $now);
+        return weather_forecast_response($stale, $config, $now);
     }
     throw new RuntimeException('Weather forecast could not be retrieved.');
 }
