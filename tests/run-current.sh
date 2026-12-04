@@ -186,6 +186,7 @@ php "$SCRIPT_DIR/test_current_traffic_widget.php"
 php "$SCRIPT_DIR/test_current_traffic_gtfs.php"
 php "$SCRIPT_DIR/test_current_traffic_fetch.php"
 php "$SCRIPT_DIR/test_current_traffic_rt.php"
+php "$SCRIPT_DIR/test_current_traffic_trip_update.php"
 python3 "$SCRIPT_DIR/test_current_information_widget_contract.py"
 
 echo 'PASS: current regression suite completed'
