@@ -744,6 +744,10 @@
     max-height: min(15rem, 35vh);
     overflow-x: hidden;
 }
+#trafficSettingsForm #trafficRouteOptions > .list-group-item {
+    flex: 0 0 auto;
+    white-space: normal;
+}
 #trafficSettingsForm .form-check {
     display: flex;
     align-items: center;

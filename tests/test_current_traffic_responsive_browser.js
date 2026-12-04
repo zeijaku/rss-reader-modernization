@@ -126,9 +126,11 @@ function card(id,kind='traffic') {
                     const buttons=[...f.querySelectorAll('button')].filter(e=>!e.hidden);
                     const ok=dr.left>=-1&&dr.right<=innerWidth+1&&fr.bottom<=innerHeight+1&&fr.top>=0&&buttons.every(e=>{const r=e.getBoundingClientRect();return r.height>=43&&r.left>=dr.left-1&&r.right<=dr.right+1;});
                     b.scrollTop=b.scrollHeight; const reached=b.scrollTop>0&&Math.abs(b.scrollHeight-b.clientHeight-b.scrollTop)<=2;
-                    return {ok,reached,noOverflow:b.scrollWidth<=b.clientWidth+2,options:document.querySelectorAll('#trafficRouteOptions button').length,selected:document.querySelectorAll('#trafficSelectedRoutes button').length};
+                    const list=document.querySelector('#trafficRouteOptions'), items=[...list.querySelectorAll('button')];
+                    const candidateWrap=items.every((e,i)=>e.clientHeight>=42&&e.scrollHeight<=e.clientHeight+2&&e.scrollWidth<=e.clientWidth+2&&(i===0||items[i-1].getBoundingClientRect().bottom<=e.getBoundingClientRect().top+1));
+                    return {ok,reached,noOverflow:b.scrollWidth<=b.clientWidth+2,options:items.length,selected:document.querySelectorAll('#trafficSelectedRoutes button').length,candidateWrap,candidateScroll:list.scrollHeight>list.clientHeight};
                 });
-                assert.ok(geometry.ok&&geometry.reached&&geometry.noOverflow&&geometry.options===10&&geometry.selected===10,theme+'/'+viewport.width+' modal '+JSON.stringify(geometry));
+                assert.ok(geometry.ok&&geometry.reached&&geometry.noOverflow&&geometry.options===10&&geometry.selected===10&&geometry.candidateWrap&&geometry.candidateScroll,theme+'/'+viewport.width+' modal '+JSON.stringify(geometry));
                 await page.locator('#trafficSelectedRoutes button').last().click();
                 assert.equal(await page.locator('#trafficSelectedRoutes button').count(),9);
                 await page.locator('#trafficRouteOptions button[aria-pressed="false"]').first().click();
