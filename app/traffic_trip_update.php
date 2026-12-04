@@ -116,7 +116,7 @@ function traffic_trip_stop(TrafficProtoReader $reader): array
 }
 
 /** Summarize one trip without retaining stop arrays. No propagation or time guessing. */
-function traffic_trip_payload(TrafficProtoReader $reader, ?int $cutoff): array
+function traffic_trip_payload(TrafficProtoReader $reader, ?int $cutoff, ?int $horizon): array
 {
     $seen = [];
     $out = ['descriptor'=>null,'timestamp'=>null,'trip_delay'=>null,'stops'=>0,'past_events'=>0,
@@ -150,12 +150,12 @@ function traffic_trip_payload(TrafficProtoReader $reader, ?int $cutoff): array
             }
             foreach ($stop['events'] as $event) {
                 $time = $event['time'];
-                if ($time === null || $cutoff === null) {
+                if ($time === null || $cutoff === null || $horizon === null) {
                     $out['unknown_time_events']++;
+                } elseif ($time > $horizon) {
+                    $out['outside_horizon_events']++;
                 } elseif ($time < $cutoff) {
                     $out['past_events']++;
-                } elseif ($time > $cutoff + 86400) {
-                    $out['outside_horizon_events']++;
                 } else {
                     $out['future_events']++;
                     if ($event['delay'] !== null) {
@@ -191,7 +191,9 @@ function traffic_trip_aggregate(string $bytes, TrafficGtfsCatalog $catalog, ?int
     $header = traffic_rt_visit($bytes,'trip_updates',static function ($entityId,$payload,$header) use ($catalog,$asOf,&$routes,&$trips,&$stats): void {
         $stamp = $header['timestamp'] === null ? null : traffic_trip_time($header['timestamp']);
         $cutoff = $stamp === null ? null : max($stamp,$asOf ?? $stamp);
-        $u = traffic_trip_payload($payload,$cutoff);
+        // Never extend a feed's prediction window as the evaluation clock advances.
+        $horizon = $stamp === null ? null : $stamp + 86400;
+        $u = traffic_trip_payload($payload,$cutoff,$horizon);
         $d = $u['descriptor'];
         foreach (['past_events','future_events','unknown_time_events','outside_horizon_events'] as $key) {
             $stats[$key] += $u[$key];

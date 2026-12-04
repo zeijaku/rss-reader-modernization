@@ -28,7 +28,22 @@ rt_check($route['max_delay_seconds'] === 120 && $route['delayed_trips'] === 1
     'future time only; no past/untimed/far future delay');
 rt_check($route['ambiguous_service_date_trips'] === 1 && $route['skipped_stop_reports'] === 1
     && $route['no_data_stops'] === 1, 'ambiguous service and stop reports separate');
-rt_check(traffic_trip_aggregate($feed,$catalog,$ts+31)['routes'][0]['max_delay_seconds'] === null,'explicit evaluation cutoff');
+$later = traffic_trip_aggregate($feed,$catalog,$ts+31);
+rt_check($later['routes'][0]['max_delay_seconds'] === null && $later['stats']['future_events'] === 0
+    && $later['stats']['past_events'] === 2 && $later['stats']['outside_horizon_events'] === 1,
+    'explicit evaluation cutoff; fixed feed horizon');
+$boundary = $hdr.trip_entity_fixture('boundary',$desc,trip_stop_fixture(1,60,$ts)
+    .trip_stop_fixture(2,90,$ts+86400).trip_stop_fixture(3,9999,$ts+86401));
+$atStart = traffic_trip_aggregate($boundary,$catalog,$ts-1);
+rt_check($atStart['stats']['future_events'] === 2 && $atStart['routes'][0]['max_delay_seconds'] === 90
+    && $atStart['stats']['outside_horizon_events'] === 1,'inclusive feed bounds; earlier evaluation clamped');
+$atEnd = traffic_trip_aggregate($boundary,$catalog,$ts+86400);
+rt_check($atEnd['stats']['future_events'] === 1 && $atEnd['routes'][0]['max_delay_seconds'] === 90
+    && $atEnd['stats']['outside_horizon_events'] === 1,'inclusive fixed horizon');
+$afterEnd = traffic_trip_aggregate($boundary,$catalog,$ts+86402);
+rt_check($afterEnd['stats']['future_events'] === 0 && $afterEnd['routes'][0]['max_delay_seconds'] === null
+    && $afterEnd['stats']['past_events'] === 2 && $afterEnd['stats']['outside_horizon_events'] === 1,
+    'expired window; out-of-horizon remains excluded');
 $cancel = $desc.rt_int(4,3).rt_bytes(3,'20261203');
 $res = traffic_trip_aggregate($hdr.trip_entity_fixture('e2',$cancel,$stops),$catalog);
 rt_check($res['routes'][0]['cancellation_reports'] === 1 && $res['routes'][0]['dated_cancellation_reports'] === 1
