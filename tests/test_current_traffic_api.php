@@ -6,6 +6,11 @@ require __DIR__ . '/test_current_traffic_cache.php';
 require_once dirname(__DIR__) . '/app/dashboard_widget.php';
 require_once dirname(__DIR__) . '/app/information_widget.php';
 require_once dirname(__DIR__) . '/app/api/traffic.php';
+// Match the isolated rate-limit test; do not bootstrap database/services.
+define('APP_API_RATE_LIMIT_ENABLED', true);
+define('APP_API_RATE_WINDOW', 60);
+define('APP_API_RATE_TOTAL_MAX', 600);
+define('APP_API_RATE_NETWORK_MAX', 120);
 require_once dirname(__DIR__) . '/app/api_rate_limit.php';
 
 function api_success(array $data=[],int $status=200): array { return ['status'=>$status,'body'=>['ok'=>true,'data'=>$data]]; }
