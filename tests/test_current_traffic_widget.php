@@ -35,7 +35,7 @@ $config = [
     'routes' => [
         ['provider_id' => 'hiroden', 'agency_id' => 'A1', 'route_id' => '001'],
         ['provider_id' => 'hiroden', 'agency_id' => 'A2', 'route_id' => '001'],
-        ['provider_id' => 'other', 'agency_id' => 'A1', 'route_id' => '001'],
+        ['provider_id' => 'hirobus', 'agency_id' => 'A1', 'route_id' => '001'],
     ],
     'display' => ['compact' => '1'],
 ];
@@ -98,4 +98,51 @@ try {
 } catch (InvalidArgumentException) {
     echo "PASS: invalid create rejected\n";
 }
-echo "PASS: Traffic Widget foundation\n";
+
+$providers = traffic_providers();
+traffic_check(count($providers) === 6, 'initial registered provider catalog');
+foreach (['hiroden'=>8, 'hirobus'=>9, 'hirokotsu'=>10] as $providerId=>$feedId) {
+    $p = traffic_provider($providerId);
+    traffic_check($p['kind'] === 'gtfs' && $p['license'] === 'CC0-1.0'
+        && $p['fixed_agency_id'] === null && $p['fixed_routes'] === [], 'GTFS provider metadata: ' . $providerId);
+    traffic_check(traffic_provider_feed_url($providerId, 'static') === "https://ajt-mobusta-gtfs.mcapps.jp/static/$feedId/current_data.zip"
+        && traffic_provider_feed_url($providerId, 'trip_updates') === "https://ajt-mobusta-gtfs.mcapps.jp/realtime/$feedId/trip_updates.bin"
+        && traffic_provider_feed_url($providerId, 'alerts') === "https://ajt-mobusta-gtfs.mcapps.jp/realtime/$feedId/alerts.bin", 'fixed feed URLs: ' . $providerId);
+}
+foreach (['jr_west', 'hiroden_tram', 'astram'] as $providerId) {
+    $p = traffic_provider($providerId);
+    traffic_check($p['kind'] === 'link_only' && $p['feeds'] === [] && str_starts_with($p['official_url'], 'https://'), 'link-only metadata: ' . $providerId);
+    foreach (['static', 'trip_updates', 'alerts'] as $kind) {
+        traffic_check(traffic_provider_feed_url($providerId, $kind) === null, 'no machine feed for link-only: ' . $providerId . '/' . $kind);
+    }
+    foreach (array_keys($p['fixed_routes']) as $routeId) {
+        traffic_check(traffic_provider_accepts_route(['provider_id'=>$providerId, 'agency_id'=>$p['fixed_agency_id'], 'route_id'=>$routeId]), 'registered fixed route: ' . $routeId);
+    }
+}
+traffic_check(traffic_provider_feed_url('https://localhost/', 'static') === null
+    && traffic_provider_feed_url('hiroden', '../static') === null
+    && traffic_provider_feed_url([], 'static') === null
+    && traffic_provider_feed_url('hiroden', []) === null, 'invalid provider or feed cannot resolve URL');
+traffic_check(!traffic_provider_accepts_route(['provider_id'=>'jr_west','agency_id'=>'wrong','route_id'=>'kure'])
+    && !traffic_provider_accepts_route(['provider_id'=>'jr_west','agency_id'=>'jr_west','route_id'=>'unknown']), 'invalid fixed route or agency rejected');
+$unknown = $config;
+$unknown['routes'][0]['provider_id'] = 'unknown';
+traffic_check(traffic_widget_config_from_storage(dashboard_widget_encode_config($unknown))['routes'][0]['provider_id'] === 'unknown', 'retired provider selection preserved on storage read');
+try {
+    traffic_widget_create(7, 0, 'info', 1, $unknown);
+    throw new RuntimeException('Unknown provider accepted');
+} catch (InvalidArgumentException) {
+    echo "PASS: unknown provider create denied\n";
+}
+try {
+    traffic_widget_update(7, $id2, 'info', 1, $unknown);
+    throw new RuntimeException('Unknown provider update accepted');
+} catch (InvalidArgumentException) {
+    echo "PASS: unknown provider update denied\n";
+}
+$rail = $config;
+$rail['routes'] = [['provider_id'=>'jr_west','agency_id'=>'jr_west','route_id'=>'kure']];
+$railId = traffic_widget_create(7, 0, 'info', 1, $rail);
+traffic_check(traffic_widget_owned_config(7, $railId)['routes'] === $rail['routes'], 'fixed railway selection persists');
+
+echo "PASS: Traffic Widget foundation and providers\n";

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/traffic_provider.php';
+
 const TRAFFIC_WIDGET_MAX_ROUTES = 10;
 
 function traffic_widget_defaults(): array
@@ -91,10 +93,21 @@ function traffic_widget_config_from_storage(mixed $value): array
     return traffic_widget_normalize_config(dashboard_widget_decode_config($value)) ?? traffic_widget_defaults();
 }
 
+/** Storage normalization stays independent of the current provider registry. */
+function traffic_widget_providers_valid(array $routes): bool
+{
+    foreach ($routes as $route) {
+        if (!traffic_provider_accepts_route($route)) {
+            return false;
+        }
+    }
+    return $routes !== [];
+}
+
 function traffic_widget_create(int $ownerId, int $location, string $style, int $width, array $config, int $height = 1): int
 {
     $normalized = traffic_widget_normalize_config($config);
-    if ($normalized === null) {
+    if ($normalized === null || !traffic_widget_providers_valid($normalized['routes'])) {
         throw new InvalidArgumentException('Traffic Widget settings are invalid.');
     }
     return information_widget_create_record($ownerId, $location, 'traffic', $style, $width, $height, $normalized);
@@ -103,7 +116,7 @@ function traffic_widget_create(int $ownerId, int $location, string $style, int $
 function traffic_widget_update(int $ownerId, int $widgetId, string $style, int $width, array $config, int $height = 1): bool
 {
     $normalized = traffic_widget_normalize_config($config);
-    if ($normalized === null) {
+    if ($normalized === null || !traffic_widget_providers_valid($normalized['routes'])) {
         throw new InvalidArgumentException('Traffic Widget settings are invalid.');
     }
     return information_widget_update_record($ownerId, $widgetId, 'traffic', $style, $width, $height, $normalized);
