@@ -60,6 +60,9 @@ function card(id,kind='traffic') {
             await page.addScriptTag({path:asset('js/jquery-3.7.1.min.js')});
             await page.addScriptTag({path:asset('js/bootstrap.bundle-5.3.8.min.js')});
             await page.addScriptTag({content:common});
+            // The common installer is idempotent. Complete it before the
+            // visual finalizer so their cascade order matches the dashboard.
+            await page.evaluate(()=>window.iGuguruInformationWidgetCommon.installStyles());
             await page.evaluate(({routes,snapshot})=>{
                 const display = compact=>({compact,show_updated_at:true,show_official_links:true});
                 const config = compact=>({routes,display:display(compact)});
@@ -74,15 +77,40 @@ function card(id,kind='traffic') {
                 };
             },{routes,snapshot});
             await page.addScriptTag({content:feature});
-            await page.waitForFunction(()=>document.querySelectorAll('.traffic-route').length===20 && document.getElementById('v115e-information-widget-visual-styles'));
-            // Compare an existing sibling's style before and after the scoped patch.
+            await page.waitForFunction(()=>document.querySelectorAll('.traffic-route').length===20 &&
+                ['v115d-information-widget-styles','v115e-information-widget-visual-styles'].every(id=>{
+                    const style=document.getElementById(id);
+                    return style && style.sheet && style.sheet.cssRules.length>0;
+                }));
+            const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+            // Compare stable styles, not the intermediate state of ready handlers.
             const sibling=()=>page.evaluate(()=>{
                 const el=document.querySelector('.weather-card .information-widget-body'), s=getComputedStyle(el);
                 return [s.color,s.padding,s.overflowY,s.maxHeight,s.fontSize];
             });
+            await settle();
             const before=await sibling();
-            await page.addStyleTag({content:patchCss});
+            await settle();
+            assert.deepEqual(await sibling(),before,theme+' sibling baseline stable');
+            const patch=await page.addStyleTag({content:patchCss});
+            // Test each selector in the actual CSSOM, including media rules,
+            // against the existing sibling and all its descendants.
+            const matched=await patch.evaluate(style=>{
+                const weather=document.querySelector('.weather-card');
+                const nodes=[weather,...weather.querySelectorAll('*')];
+                const hits=[];
+                function walk(rules){
+                    for(const rule of rules){
+                        if(rule.selectorText && nodes.some(el=>el.matches(rule.selectorText))){hits.push(rule.selectorText);}
+                        if(rule.cssRules){walk(rule.cssRules);}
+                    }
+                }
+                walk(style.sheet.cssRules);return hits;
+            });
+            assert.deepEqual(matched,[],theme+' Traffic CSS selectors must not match sibling');
+            await settle();
             assert.deepEqual(await sibling(),before,theme+' sibling styles unchanged');
+            console.log('PASS: Traffic responsive '+theme+' stable shared CSS and sibling isolation');
             for(const viewport of viewports) {
                 await page.setViewportSize(viewport);
                 for(const width of [1,2,3,4]) for(const height of [1,2]) {
