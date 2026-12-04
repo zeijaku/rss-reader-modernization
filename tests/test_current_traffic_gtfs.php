@@ -83,3 +83,51 @@ foreach ([
     gtfs_reject(fn() => traffic_gtfs_csv_rows($z, 'routes.txt', [], fn($r) => null), 'invalid CSV fixture ' . $i);
 }
 echo "PASS: bounded GTFS ZIP and CSV reader\n";
+
+
+require dirname(__DIR__) . '/app/validation.php';
+require dirname(__DIR__) . '/app/traffic_gtfs_catalog.php';
+
+$catalogFiles = [
+    ['agency.txt', "agency_id,agency_name,agency_timezone\n001,広電,Asia/Tokyo\n002,府中町,Asia/Tokyo\n"],
+    ['routes.txt', "route_id,agency_id,route_short_name,route_long_name\n001,001,54,市内線\n1,002,,別路線\n"],
+    ['trips.txt', "route_id,service_id,trip_id\n001,weekday,001\n1,exception,1\n"],
+    ['feed_info.txt', "feed_start_date,feed_end_date,feed_version\n20261201,20261231,20261201\n"],
+    ['calendar.txt', "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nweekday,1,1,1,1,1,0,0,20261201,20261231\n"],
+    ['calendar_dates.txt', "service_id,date,exception_type\nweekday,20261204,2\nweekday,20261205,1\nexception,20261204,1\n"],
+    ['stop_times.txt', 'deliberately not a valid stop time CSV'],
+];
+$catalog = TrafficGtfsCatalog::fromZip('hiroden', new TrafficGtfsZip(gtfs_zip_fixture($catalogFiles)));
+gtfs_check($catalog->feedInfo()['version'] === '20261201', 'feed version');
+gtfs_check(count(iterator_to_array($catalog->routes())) === 2 && count(iterator_to_array($catalog->trips())) === 2, 'route/trip catalog counts without stop times');
+gtfs_check($catalog->route('001')['label'] === '54 市内線' && $catalog->route('1')['label'] === '別路線', 'distinct numeric ID and empty short name fallback');
+gtfs_check($catalog->trip('001')['route_id'] === '001' && $catalog->trip('1')['route_id'] === '1' && $catalog->trip(1) === null, 'opaque trip ID matching');
+gtfs_check($catalog->acceptsRoute(['provider_id'=>'hiroden','agency_id'=>'001','route_id'=>'001'])
+    && !$catalog->acceptsRoute(['provider_id'=>'hiroden','agency_id'=>'002','route_id'=>'001'])
+    && !$catalog->acceptsRoute(['provider_id'=>'hirobus','agency_id'=>'001','route_id'=>'001']), 'provider/agency/route scope');
+gtfs_check($catalog->tripRuns('001','20261203') === true && $catalog->tripRuns('001','20261206') === false, 'weekday schedule');
+gtfs_check($catalog->tripRuns('001','20261204') === false && $catalog->tripRuns('001','20261205') === true, 'remove/add date overrides');
+gtfs_check($catalog->tripRuns('1','20261204') === true && $catalog->tripRuns('1','20261205') === false, 'exception-only service');
+gtfs_check($catalog->tripRuns('001','20270101') === null && $catalog->tripRuns('unknown','20261204') === null, 'outside validity and unknown trip');
+gtfs_reject(fn() => $catalog->tripRuns('001','20260230'), 'invalid service date');
+gtfs_reject(fn() => TrafficGtfsCatalog::fromZip('jr_west', new TrafficGtfsZip(gtfs_zip_fixture($catalogFiles))), 'link-only cannot parse GTFS');
+foreach ([
+    [0, "001,広電,Asia/Tokyo\n"],
+    [1, "002,999,54,unknown\n"],
+    [1, "001,001,54,duplicate\n"],
+    [2, "999,weekday,unknown\n"],
+    [2, "001,unknown,unknown\n"],
+    [2, "001,weekday,001\n"],
+    [4, "weekday,1,1,1,1,1,0,0,20261201,20261231\n"],
+    [5, "weekday,20261204,1\n"],
+    [5, "weekday,20261206,3\n"],
+] as $i => [$file, $line]) {
+    $invalid = $catalogFiles;
+    $invalid[$file][1] .= $line;
+    gtfs_reject(fn() => TrafficGtfsCatalog::fromZip('hiroden', new TrafficGtfsZip(gtfs_zip_fixture($invalid))), 'invalid catalog fixture ' . $i);
+}
+$exceptionOnly = array_values(array_filter($catalogFiles, static fn($f) => $f[0] !== 'calendar.txt'));
+$exceptionOnly[2][1] = "route_id,service_id,trip_id\n1,exception,1\n";
+$only = TrafficGtfsCatalog::fromZip('hiroden', new TrafficGtfsZip(gtfs_zip_fixture($exceptionOnly)));
+gtfs_check($only->tripRuns('1','20261204') === true, 'calendar_dates-only feed');
+echo "PASS: GTFS static catalog and service dates\n";
