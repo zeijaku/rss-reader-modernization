@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES ? process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES + '/playwright' : 'playwright');
 const root = path.resolve(__dirname,'..');
-const js = fs.readFileSync(path.join(root,'public/js/utility-widgets.js'),'utf8').split('/* V1.58.0-D14: Traffic card. No periodic network refresh. */')[1];
+const js = fs.readFileSync(path.join(root,'public/js/utility-widgets.js'),'utf8').split('/* V1.58.0-D14: Traffic card. Rendering and refresh lifecycle. */')[1];
 const routes = [
     {provider_id:'hiroden',agency_id:'001',route_id:'001',provider_name:'広電',official_url:'https://www.hiroden.co.jp/traffic/info/'},
     {provider_id:'hiroden',agency_id:'001',route_id:'002',provider_name:'広電',official_url:'https://www.hiroden.co.jp/traffic/info/'},
@@ -26,18 +26,21 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
     try {
         for(const width of [390,1280]){
             const page=await browser.newPage({viewport:{width,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+            await page.clock.install();
             await page.setContent('<section class="traffic-card" data-dashboard-widget-id="1"><button class="traffic-refresh-trigger">更新</button><div class="traffic-card-body"></div></section>');
             await page.addScriptTag({path:path.join(root,'public/js/jquery-3.7.1.min.js')});
             await page.evaluate(cfg=>{
                 $('.traffic-card').attr('data-traffic-config',JSON.stringify(cfg));
-                window.calls=[];window.reqs=[];
+                window.calls=[];window.reqs=[];window.aborts=0;window.hiddenFlag=false;
+                Object.defineProperty(document,'hidden',{configurable:true,get:()=>hiddenFlag});
+                window.visibility=v=>{hiddenFlag=v;document.dispatchEvent(new Event('visibilitychange'));};
                 window.iGuguruInformationWidgetCommon={
                     responseData:r=>r&&r.ok?r.data:null,errorMessage:()=> '通信失敗',
                     setState:($c,s,m,b)=>{$c.attr('aria-busy',b?'true':'false').find(s).empty().append($('<div>').text(m));},
                     apiRequest:()=>{throw Error('scheduler not used');}
                 };
                 window.IGuguruDashboardCore={scheduleDashboardRead:(action,payload,timeout,card,manual)=>{
-                    const d=$.Deferred();calls.push({action,payload,manual});reqs.push(d);return d.promise();
+                    const d=$.Deferred();calls.push({action,payload,manual});reqs.push(d);return d.promise({abort(){aborts++;}});
                 }};
                 window.reply=data=>{reqs.shift().resolve({ok:true,data});};
                 window.fail=()=>{reqs.shift().reject({},'error');};
@@ -50,16 +53,62 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
             await page.evaluate(d=>{window.original=d;reply(d);},snapshot);
             assert.ok(await page.evaluate(()=>$('.traffic-route').length===3&&$('.traffic-route').eq(0).text().includes('最大遅延：42分')&&$('.traffic-route').eq(1).text().includes('影響期間不明')&&$('.traffic-route').eq(2).text().includes('情報提供対象外')));
             assert.ok(await page.evaluate(()=>$('.traffic-card-body img,.traffic-card-body svg').length===0&&$('.traffic-card-body').text().includes('<svg')&&$('.traffic-card-body').text().includes('一部を省略')&&$('.traffic-card-body').text().includes('更新失敗')&&$('.traffic-route').eq(0).find('a').attr('href')==='https://www.hiroden.co.jp/traffic/info/'));
+            await page.evaluate(()=>{refresh();});
+            assert.ok(await page.evaluate(()=>calls.length===1&&$('.traffic-refresh-trigger').prop('disabled')));
+            await page.clock.runFor(30100);
             await page.evaluate(()=>{refresh();fail();});
-            assert.ok(await page.evaluate(()=>$('.traffic-card-body').text().includes('運行情報取得失敗')&&!$('.traffic-card-body').text().includes('最大遅延')&&$('.traffic-card-body a').length===3&&!$('.traffic-refresh-trigger').prop('disabled')));
+            assert.ok(await page.evaluate(()=>$('.traffic-card-body').text().includes('運行情報取得失敗')&&!$('.traffic-card-body').text().includes('最大遅延')&&$('.traffic-card-body a').length===3&&$('.traffic-refresh-trigger').prop('disabled')));
+            await page.clock.runFor(30100);
             await page.evaluate(()=>{const c=JSON.parse($('.traffic-card').attr('data-traffic-config'));c.display={compact:true,show_updated_at:false,show_official_links:false};$('.traffic-card').attr('data-traffic-config',JSON.stringify(c));refresh();reply(original);});
             assert.ok(await page.evaluate(()=>$('.traffic-card').hasClass('traffic-compact')&&!$('.traffic-card-body details').prop('open')&&$('.traffic-card-body a').length===0&&!$('.traffic-card-body').text().includes('JST')));
             await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=91001;$(document).trigger('visibilitychange');});
             assert.ok(await page.evaluate(()=>$('.traffic-route').eq(0).text().includes('情報期限切れ')&&!$('.traffic-card-body').text().includes('最大遅延')&&$('.traffic-card-body details').length===0&&calls.length===3));
+            await page.clock.runFor(30100);
             await page.evaluate(()=>{refresh();const d=structuredClone(original);d.routes.reverse();reply(d);});
             assert.ok(await page.evaluate(()=>$('.traffic-card-body').text().includes('運行情報を取得出来ませんでした')));
+            await page.clock.runFor(30100);
             await page.evaluate(()=>{refresh();const d=structuredClone(original);d.routes[0].status='no_abnormal_reports';d.routes[0].data_status='fresh';d.routes[0].max_delay_seconds=0;reply(d);});
             assert.ok(await page.evaluate(()=>$('.traffic-route').eq(0).text().includes('異常報告なし')&&$('.traffic-route').eq(0).text().includes('平常運行の保証ではありません')));
+            // Completion-based cadence, no early fetch just to mask 90s expiry.
+            const baseline=await page.evaluate(()=>calls.length);
+            await page.clock.runFor(91100);
+            assert.ok(await page.evaluate(n=>calls.length===n&&$('.traffic-route').eq(0).text().includes('情報期限切れ')&&!$('.traffic-card-body').text().includes('異常報告なし'),baseline));
+            await page.clock.runFor(28000);
+            assert.equal(await page.evaluate(()=>calls.length),baseline);
+            await page.clock.runFor(1100);
+            assert.ok(await page.evaluate(n=>calls.length===n+1&&!calls[n].manual&&calls[n].payload.force==='0',baseline));
+            await page.clock.runFor(240000);
+            assert.equal(await page.evaluate(()=>calls.length),baseline+1);
+            await page.evaluate(()=>{visibility(true);reply(original);});
+            assert.ok(await page.evaluate(()=>aborts===1&&!$('.traffic-card-body').text().includes('42分')));
+            await page.clock.runFor(360000);
+            assert.equal(await page.evaluate(()=>calls.length),baseline+1);
+            await page.evaluate(()=>visibility(false));
+            assert.equal(await page.evaluate(()=>calls.length),baseline+2);
+            await page.evaluate(()=>{reply(original);visibility(true);});
+            await page.clock.runFor(92100);
+            assert.equal(await page.evaluate(()=>calls.length),baseline+2);
+            await page.evaluate(()=>{visibility(false);visibility(false);refresh();});
+            assert.equal(await page.evaluate(()=>calls.length),baseline+3);
+            await page.evaluate(()=>{window.removedCard=$('.traffic-card')[0];removedCard.remove();});
+            await page.clock.runFor(10);
+            assert.equal(await page.evaluate(()=>aborts),2);
+            await page.evaluate(()=>reply(original));
+            await page.clock.runFor(180000);
+            assert.equal(await page.evaluate(()=>calls.length),baseline+3);
+            await page.evaluate(()=>document.body.append(removedCard));
+            await page.clock.runFor(10);
+            assert.equal(await page.evaluate(()=>calls.length),baseline+4);
+            await page.evaluate(()=>{const c=JSON.parse($('.traffic-card').attr('data-traffic-config'));c.routes.reverse();$('.traffic-card').attr('data-traffic-config',JSON.stringify(c));reply(original);});
+            assert.ok(await page.evaluate(()=>$('.traffic-card-body').text().includes('設定が変更されました')&&!$('.traffic-card-body').text().includes('最大遅延')));
+            await page.clock.runFor(30100);
+            await page.evaluate(()=>{refresh();window.dispatchEvent(new Event('pagehide'));reply(original);});
+            assert.equal(await page.evaluate(()=>aborts),3);
+            await page.clock.runFor(180000);
+            assert.equal(await page.evaluate(()=>calls.length),baseline+5);
+            await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+            assert.equal(await page.evaluate(()=>calls.length),baseline+6);
+            console.log('PASS: Traffic refresh '+width+'px 120s cadence, 30s manual gate, expiry, hidden pause, resume and cancellation races');
             assert.deepEqual(errors,[]);
             console.log('PASS: Traffic card '+width+'px status, links, safe text, refresh, expiry, compact and failure behavior');
             await page.close();
