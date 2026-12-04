@@ -461,6 +461,36 @@ function weather_rain_outlook(array $hours, ?DateTimeImmutable $reference): ?arr
     ];
 }
 
+/** Keep the UV categories consistent with the Air Quality Widget. */
+function weather_daily_uv_label(?float $uvIndex): ?string
+{
+    return match (true) {
+        $uvIndex === null => null,
+        $uvIndex < 3.0 => '弱い',
+        $uvIndex < 6.0 => '中程度',
+        $uvIndex < 8.0 => '強い',
+        $uvIndex < 11.0 => '非常に強い',
+        default => '極端に強い',
+    };
+}
+
+/** @return array<string,mixed> */
+function weather_daily_details(array $daily, int|string $index): array
+{
+    $field = static function (string $name) use ($daily, $index): mixed {
+        $values = $daily[$name] ?? null;
+        return is_array($values) ? ($values[$index] ?? null) : null;
+    };
+    $uv = weather_current_number($field('uv_index_max'), 0, 100);
+    return [
+        'precipitation_sum' => weather_current_number($field('precipitation_sum'), 0, 10000),
+        'uv_index_max' => $uv,
+        'uv_label' => weather_daily_uv_label($uv),
+        'wind_speed_max' => weather_current_number($field('wind_speed_10m_max'), 0, 200),
+        'wind_gusts_max' => weather_current_number($field('wind_gusts_10m_max'), 0, 200),
+    ];
+}
+
 /** @return array<string,mixed>|null */
 function weather_parse_forecast(string $body, array $config): ?array
 {
@@ -521,7 +551,7 @@ function weather_parse_forecast(string $body, array $config): ?array
             'temperature_max' => round((float) $maxes[$i], 1),
             'temperature_min' => round((float) $mins[$i], 1),
             'precipitation_probability' => is_numeric($rain[$i] ?? null) ? max(0, min(100, (int) round((float) $rain[$i]))) : null,
-        ];
+        ] + weather_daily_details($json['daily'], $i);
     }
     if ($days === []) {
         return null;
@@ -575,7 +605,7 @@ function weather_forecast(array $config, bool $force = false, ?callable $fetcher
         'wind_speed_unit' => 'ms',
         'precipitation_unit' => 'mm',
         'hourly' => 'temperature_2m,weather_code,precipitation_probability,precipitation,rain,showers,snowfall,wind_speed_10m,uv_index,is_day',
-        'daily' => 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+        'daily' => 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max',
         'timezone' => $config['timezone'],
         'forecast_days' => $config['forecast_days'],
         'past_days' => 1,

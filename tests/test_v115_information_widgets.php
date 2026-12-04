@@ -169,6 +169,10 @@ $forecast = weather_forecast($weatherConfig, true, static function (string $url)
         'temperature_2m', 'weather_code', 'precipitation_probability', 'precipitation', 'rain',
         'showers', 'snowfall', 'wind_speed_10m', 'uv_index', 'is_day',
     ], 'Weather requests all D4 hourly variables');
+    v115_check(explode(',', $query['daily'] ?? '') === [
+        'weather_code', 'temperature_2m_max', 'temperature_2m_min', 'precipitation_probability_max',
+        'precipitation_sum', 'uv_index_max', 'wind_speed_10m_max', 'wind_gusts_10m_max',
+    ], 'Weather requests all D8 daily variables');
     return ['ok' => true, 'body' => json_encode($weatherResponse, JSON_THROW_ON_ERROR)];
 });
 v115_check($forecast['temperature_change'] === ['max' => -2.1, 'min' => 1.8],
@@ -369,6 +373,72 @@ $slots[2] = array_replace($slots[2], ['rain'=>null,'showers'=>null,'precipitatio
 $result = weather_rain_outlook($slots, $rainReference)['tomorrow'];
 v115_check($result['status'] === 'rain_expected' && $result['start_from'] === '2027-01-01T00:00',
     'Weather explicit rain code with measurable total can resolve missing components');
+// D8-A daily fields: optional, aligned to the original date index.
+$dailyKeys = array_fill_keys(['precipitation_sum','uv_index_max','uv_label','wind_speed_max','wind_gusts_max'], null);
+v115_check(array_intersect_key($forecast['days'][0], $dailyKeys) === $dailyKeys,
+    'Weather legacy API response keeps optional daily fields null');
+$dailyResponse = $hourlyResponse;
+$dailyResponse['daily'] += [
+    'precipitation_sum'=>[99, 12.34, 0, -1],
+    'uv_index_max'=>[99, 5.9, 0, '1e999'],
+    'wind_speed_10m_max'=>[99, 4.26, 0, 201],
+    'wind_gusts_10m_max'=>[99, 8.56, 0],
+];
+$dailyExtended = weather_forecast($weatherConfig, true, static fn(string $url): array =>
+    ['ok'=>true, 'body'=>json_encode($dailyResponse, JSON_THROW_ON_ERROR)]);
+v115_check(array_intersect_key($dailyExtended['days'][0], $dailyKeys) === [
+    'precipitation_sum'=>12.3,'uv_index_max'=>5.9,'uv_label'=>'中程度','wind_speed_max'=>4.3,'wind_gusts_max'=>8.6,
+], 'Weather daily values keep date index after yesterday exclusion and normalize units');
+v115_check(array_intersect_key($dailyExtended['days'][1], $dailyKeys) === [
+    'precipitation_sum'=>0.0,'uv_index_max'=>0.0,'uv_label'=>'弱い','wind_speed_max'=>0.0,'wind_gusts_max'=>0.0,
+], 'Weather daily zero is valid, including UV zero');
+v115_check(array_intersect_key($dailyExtended['days'][2], $dailyKeys) === $dailyKeys,
+    'Weather daily invalid and missing optional values remain null');
+v115_check($dailyExtended['hourly'] === $hourlyForecast['hourly']
+    && $dailyExtended['rain_outlook'] === $hourlyForecast['rain_outlook']
+    && $dailyExtended['temperature_change'] === $hourlyForecast['temperature_change']
+    && array_map(static fn(array $day): array => array_diff_key($day, $dailyKeys), $dailyExtended['days'])
+        === array_map(static fn(array $day): array => array_diff_key($day, $dailyKeys), $hourlyForecast['days']),
+    'Weather daily expansion preserves prior current, hourly, rain outlook and daily contracts');
+foreach ([0.0,2.9,3.0,5.9,6.0,7.9,8.0,10.9,11.0,20.0] as $uv) {
+    v115_check(weather_daily_uv_label($uv) === air_quality_uv_label($uv),
+        'Weather daily UV category matches Air Quality at '.$uv);
+}
+v115_check(weather_daily_uv_label(null) === null, 'Weather missing daily UV has no label');
+$malformedDaily = $dailyResponse;
+$malformedDaily['daily']['precipitation_sum'] = 'invalid column';
+$malformedDaily['daily']['uv_index_max'] = [null, [], -1, null];
+$malformedDaily['daily']['wind_speed_10m_max'] = null;
+$malformedDaily['daily']['wind_gusts_10m_max'] = true;
+$malformedForecast = weather_parse_forecast(json_encode($malformedDaily, JSON_THROW_ON_ERROR), $weatherConfig);
+v115_check(is_array($malformedForecast) && count($malformedForecast['days']) === 3
+    && array_intersect_key($malformedForecast['days'][0], $dailyKeys) === $dailyKeys,
+    'Weather malformed optional daily columns cannot invalidate existing forecast');
+foreach ([3,5,7] as $count) {
+    $daysResponse = $weatherResponse;
+    $daysResponse['daily'] = [];
+    $first = new DateTimeImmutable('2025-12-31', new DateTimeZone('Asia/Tokyo'));
+    for ($i = 0; $i <= 7; $i++) {
+        $daysResponse['daily']['time'][] = $first->modify("+$i days")->format('Y-m-d');
+        foreach (['weather_code'=>0,'temperature_2m_max'=>12,'temperature_2m_min'=>4,
+            'precipitation_probability_max'=>10,'precipitation_sum'=>$i,'uv_index_max'=>3,
+            'wind_speed_10m_max'=>5,'wind_gusts_10m_max'=>9] as $field=>$value) {
+            $daysResponse['daily'][$field][] = $value;
+        }
+    }
+    $parsed = weather_parse_forecast(json_encode($daysResponse, JSON_THROW_ON_ERROR),
+        array_replace($weatherConfig, ['forecast_days'=>$count]));
+    v115_check(count($parsed['days']) === $count && $parsed['days'][0]['precipitation_sum'] === 1.0
+        && $parsed['days'][$count-1]['precipitation_sum'] === (float) $count,
+        'Weather preserves configured daily forecast length '.$count);
+}
+$dailyCache = weather_forecast($weatherConfig, false, static function (string $url): array {
+    throw new RuntimeException('Extended daily fresh cache must avoid network');
+});
+$dailyStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok'=>false]);
+v115_check($dailyCache['days'] == $dailyExtended['days'] && $dailyStale['days'] == $dailyExtended['days']
+    && $dailyStale['stale'] === true, 'Weather extended daily cache round-trip and stale fallback');
+
 $weatherResponse['daily']['temperature_2m_min'][0] = null;
 $forecast = weather_parse_forecast(json_encode($weatherResponse, JSON_THROW_ON_ERROR), $weatherConfig);
 v115_check(is_array($forecast) && $forecast['temperature_change'] === null && count($forecast['days']) === 3,
@@ -408,7 +478,8 @@ $legacyCached = weather_forecast($weatherConfig, false, static function (string 
     throw new RuntimeException('Legacy fresh cache must remain usable');
 });
 v115_check($legacyCached['current']['temperature'] === 30.1 && !isset($legacyCached['current']['humidity'])
-    && !isset($legacyCached['hourly']) && !isset($legacyCached['rain_outlook']),
+    && !isset($legacyCached['hourly']) && !isset($legacyCached['rain_outlook'])
+    && !array_key_exists('uv_index_max', $legacyCached['days'][0]),
     'Weather reads a legacy fresh cache without fabricating new values');
 $legacyStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok' => false]);
 v115_check($legacyStale['stale'] === true && $legacyStale['current']['temperature'] === 30.1
