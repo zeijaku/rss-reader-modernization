@@ -121,7 +121,7 @@ function traffic_trip_payload(TrafficProtoReader $reader, ?int $cutoff, ?int $ho
     $seen = [];
     $out = ['descriptor'=>null,'timestamp'=>null,'trip_delay'=>null,'stops'=>0,'past_events'=>0,
         'future_events'=>0,'unknown_time_events'=>0,'outside_horizon_events'=>0,
-        'max_delay_seconds'=>null,'min_delay_seconds'=>null,'skipped_stop_reports'=>0,'no_data_stops'=>0,
+        'future_missing_delay_events'=>0, 'max_delay_seconds'=>null,'min_delay_seconds'=>null,'skipped_stop_reports'=>0,'no_data_stops'=>0,
         'unsupported_stops'=>0];
     $previous = null;
     while (($f = $reader->next()) !== null) {
@@ -162,6 +162,8 @@ function traffic_trip_payload(TrafficProtoReader $reader, ?int $cutoff, ?int $ho
                         $d = $event['delay'];
                         $out['max_delay_seconds'] = max($out['max_delay_seconds'] ?? $d,$d);
                         $out['min_delay_seconds'] = min($out['min_delay_seconds'] ?? $d,$d);
+                    } else {
+                        $out['future_missing_delay_events']++;
                     }
                 }
             }
@@ -178,17 +180,21 @@ function traffic_trip_payload(TrafficProtoReader $reader, ?int $cutoff, ?int $ho
  * default comparison point; D10 will gate freshness. Missing start_date is not
  * guessed when previous/current service days are both possible.
  */
-function traffic_trip_aggregate(string $bytes, TrafficGtfsCatalog $catalog, ?int $asOf = null): array
+function traffic_trip_aggregate(string $bytes, TrafficGtfsCatalog $catalog, ?int $asOf = null, ?int $maxTripAge = null): array
 {
     if ($asOf !== null) {
         traffic_trip_time($asOf);
+    }
+    if ($maxTripAge !== null && ($maxTripAge < 1 || $maxTripAge > 1800)) {
+        throw new InvalidArgumentException('Invalid trip freshness limit.');
     }
     $routes = [];
     $trips = [];
     $stats = ['matched_trips'=>0,'unmatched_trips'=>0,'route_mismatches'=>0,'unsupported_trips'=>0,
         'inactive_or_unknown_service'=>0,'ambiguous_service_date'=>0,'missing_feed_timestamp'=>0,
         'past_events'=>0,'future_events'=>0,'unknown_time_events'=>0,'outside_horizon_events'=>0];
-    $header = traffic_rt_visit($bytes,'trip_updates',static function ($entityId,$payload,$header) use ($catalog,$asOf,&$routes,&$trips,&$stats): void {
+    if ($maxTripAge !== null) { $stats['stale_trip_updates'] = 0; }
+    $header = traffic_rt_visit($bytes,'trip_updates',static function ($entityId,$payload,$header) use ($catalog,$asOf,$maxTripAge,&$routes,&$trips,&$stats): void {
         $stamp = $header['timestamp'] === null ? null : traffic_trip_time($header['timestamp']);
         $cutoff = $stamp === null ? null : max($stamp,$asOf ?? $stamp);
         // Never extend a feed's prediction window as the evaluation clock advances.
@@ -221,6 +227,11 @@ function traffic_trip_aggregate(string $bytes, TrafficGtfsCatalog $catalog, ?int
             $stats['missing_feed_timestamp']++;
             return;
         }
+        if ($maxTripAge !== null && $u['timestamp'] !== null
+            && ($u['timestamp'] > $cutoff || $cutoff - $u['timestamp'] > $maxTripAge)) {
+            $stats['stale_trip_updates']++;
+            return;
+        }
         $local = (new DateTimeImmutable('@' . $stamp))->setTimezone(new DateTimeZone('Asia/Tokyo'));
         $dates = [$local->format('Ymd'),$local->modify('-1 day')->format('Ymd')];
         $active = array_values(array_filter($dates,static fn($date)=>$catalog->tripRuns($trip['trip_id'],$date) === true));
@@ -243,6 +254,7 @@ function traffic_trip_aggregate(string $bytes, TrafficGtfsCatalog $catalog, ?int
                 'max_delay_seconds'=>null,'min_delay_seconds'=>null,'cancellation_reports'=>0,
                 'dated_cancellation_reports'=>0,'skipped_stop_reports'=>0,'no_data_stops'=>0,
                 'unsupported_stops'=>0,'ambiguous_service_date_trips'=>0];
+            if ($maxTripAge !== null) { $routes[$key]['uncertain_events'] = 0; }
         }
         $r = &$routes[$key];
         $r['reported_trips']++;
@@ -252,6 +264,9 @@ function traffic_trip_aggregate(string $bytes, TrafficGtfsCatalog $catalog, ?int
             // A service date is not proof of currently active cancellation.
             $r['dated_cancellation_reports'] += (int) ($d['start_date'] !== null);
             return;
+        }
+        if ($maxTripAge !== null) {
+            $r['uncertain_events'] += $u['unknown_time_events'] + $u['future_missing_delay_events'];
         }
         foreach (['skipped_stop_reports','no_data_stops','unsupported_stops'] as $name) {
             $r[$name] += $u[$name];
