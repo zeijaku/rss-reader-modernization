@@ -352,7 +352,7 @@
     }
 
     function weatherWidgetPayload(prefix) {
-        return {
+        var payload = {
             weather_title: $('.' + prefix + 'WeatherTitleValue').val(),
             weather_location: $('.' + prefix + 'WeatherLocation').val(),
             weather_forecast_days: $('.' + prefix + 'WeatherForecastDays').val(),
@@ -360,6 +360,10 @@
             widget_width: $('.' + prefix + 'WeatherWidth').val(),
             widget_height: $('.' + prefix + 'WeatherHeight').val()
         };
+        $('#' + prefix + 'WeatherWidgetForm input[type="checkbox"][name^="weather_show_"]').each(function () {
+            payload[this.name] = this.checked ? '1' : '0';
+        });
+        return payload;
     }
 
     function safeIconClass(value) {
@@ -739,6 +743,11 @@
                 $('.changeWeatherStyle').val(String($t.attr('data-widget-style') || 'info'));
                 $('.changeWeatherWidth').val(String($t.attr('data-widget-width') || '1'));
                 $('.changeWeatherHeight').val(String($t.attr('data-widget-height') || '1'));
+                $('#changeWeatherWidgetForm input[type="checkbox"][name^="weather_show_"]').each(function () {
+                    var key = this.name.slice('weather_show_'.length).replace(/_/g, '-');
+                    var value = $t.attr('data-weather-show-' + key);
+                    this.checked = value === '1' || (value !== '0' && this.defaultChecked);
+                });
             })
             .off('submit' + namespace, '#changeWeatherWidgetForm')
             .on('submit' + namespace, '#changeWeatherWidgetForm', function (event) {

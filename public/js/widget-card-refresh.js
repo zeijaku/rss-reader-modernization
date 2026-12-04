@@ -124,6 +124,13 @@
                 .attr('data-widget-style', String(payload.widget_style || 'info'))
                 .attr('data-widget-width', String(payload.widget_width || '1'))
                 .attr('data-widget-height', String(payload.widget_height || '1'));
+            // Only apply submitted flags after the existing owner-scoped update succeeds.
+            ['temperature_change', 'current_details', 'rain_outlook', 'hourly', 'daily_precipitation', 'daily_uv', 'daily_wind'].forEach(function (key) {
+                var value = payload['weather_show_' + key];
+                if (value === '0' || value === '1') {
+                    $weatherEdit.attr('data-weather-show-' + key.replace(/_/g, '-'), value);
+                }
+            });
             if (weatherDataChanged) {
                 triggerFirst($card, '.weather-refresh-trigger');
             }
