@@ -9,8 +9,10 @@
 
 ## Stable Release
 
-**Stable release:** `RSS Reader Modernization 1.56.0`
-Release tag: `v1.56.0`
+**Stable release:** `RSS Reader Modernization 1.57.0`
+Release tag: `v1.57.0`
+
+Version 1.57.0はWeather Widgetの詳細気象情報、最大12時間の時間別予報、今日・明日の降雨予測と傘判定、日別降水量・UV・風速、表示項目設定、Mobile表示を拡張します。気象庁・環境省の公式リンク、現地日付を考慮したCache、将来の音声連携用構造化データを追加します（音声再生・Assistant本体は未実装）。既存Weather設定・Air Qualityを維持し、V1.56.0からの追加Migration・必須Configはありません。PHP 8.3以上。[更新手順](docs/update.md#v1570-正式版へ更新)を参照してください。
 
 Version 1.56.0は既存機能を維持しながら、通信安定化、認証・Owner境界、Credential保護、外部通信、GPT料金管理とバックアップ検証を強化するSecurity / Infrastructure Releaseです。PHP 8.3以上。V1.55.1からは未適用の場合のみMigration 039が必要です。必須Config追加なし。2FAは任意のままです。[更新手順](docs/update.md#v1560-正式版へ更新)と[総合監査](docs/v1.56.0-d7-integrated-audit.md)を参照してください。実環境のRemote Files・Hosting 503などは継続確認事項です。
 

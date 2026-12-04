@@ -223,7 +223,7 @@
             };
         }
         if (formId === 'changeWeatherWidgetForm') {
-            return {
+            var weatherSpec = {
                 action: 'widget.weather.update', timeout: 9000, kind: 'widget', id: val('.changeWeatherWidgetId'),
                 data: {
                     widget_id: val('.changeWeatherWidgetId'),
@@ -235,6 +235,10 @@
                     widget_height: val('.changeWeatherHeight')
                 }
             };
+            $('#changeWeatherWidgetForm input[type="checkbox"][name^="weather_show_"]').each(function () {
+                weatherSpec.data[this.name] = this.checked ? '1' : '0';
+            });
+            return weatherSpec;
         }
         if (formId === 'changeEarthquakeWidgetForm') {
             return {

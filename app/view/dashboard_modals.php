@@ -654,6 +654,19 @@
                     <div class="mb-3 col-md-3"><label class="form-label" for="registerWeatherHeight"><small class="text-dark">縦幅</small></label><select class="form-select registerWeatherHeight" id="registerWeatherHeight"><option value="1" selected>標準</option><option value="2">縦2段</option></select></div>
                     <div class="mb-3 col-md-3"><label class="form-label" for="registerWeatherStyle"><small class="text-dark">見出し色</small></label><select class="form-select registerWeatherStyle" id="registerWeatherStyle"><option value="info" selected>info</option><option value="primary">primary</option><option value="success">success</option><option value="secondary">secondary</option><option value="dark">dark</option><option value="warning">warning</option><option value="danger">danger</option></select></div>
                 </div>
+                <fieldset class="mb-2">
+                    <legend class="fs-6 mb-1">表示項目</legend>
+                    <small class="form-text text-muted d-block mb-2">現在の天気・日別基本予報は常に表示します。</small>
+                    <div class="row g-1">
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_temperature_change" id="registerWeatherShow_temperature_change" value="1" checked><label class="form-check-label" for="registerWeatherShow_temperature_change">前日との気温比較</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_current_details" id="registerWeatherShow_current_details" value="1"><label class="form-check-label" for="registerWeatherShow_current_details">現在の天気詳細</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_rain_outlook" id="registerWeatherShow_rain_outlook" value="1" checked><label class="form-check-label" for="registerWeatherShow_rain_outlook">降雨予測・傘判定</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_hourly" id="registerWeatherShow_hourly" value="1"><label class="form-check-label" for="registerWeatherShow_hourly">時間別予報</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_daily_precipitation" id="registerWeatherShow_daily_precipitation" value="1"><label class="form-check-label" for="registerWeatherShow_daily_precipitation">日別総降水量</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_daily_uv" id="registerWeatherShow_daily_uv" value="1"><label class="form-check-label" for="registerWeatherShow_daily_uv">紫外線予報</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_daily_wind" id="registerWeatherShow_daily_wind" value="1"><label class="form-check-label" for="registerWeatherShow_daily_wind">日別最大風速・突風</label></div></div>
+                    </div>
+                </fieldset>
             </div>
             <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">閉じる</button><button type="submit" class="btn btn-primary">追加</button></div>
         </form>
@@ -674,6 +687,19 @@
                     <div class="mb-3 col-md-3"><label class="form-label" for="changeWeatherHeight"><small class="text-dark">縦幅</small></label><select class="form-select changeWeatherHeight" id="changeWeatherHeight"><option value="1">標準</option><option value="2">縦2段</option></select></div>
                     <div class="mb-3 col-md-3"><label class="form-label" for="changeWeatherStyle"><small class="text-dark">見出し色</small></label><select class="form-select changeWeatherStyle" id="changeWeatherStyle"><option value="info">info</option><option value="primary">primary</option><option value="success">success</option><option value="secondary">secondary</option><option value="dark">dark</option><option value="warning">warning</option><option value="danger">danger</option></select></div>
                 </div>
+                <fieldset class="mb-2">
+                    <legend class="fs-6 mb-1">表示項目</legend>
+                    <small class="form-text text-muted d-block mb-2">現在の天気・日別基本予報は常に表示します。</small>
+                    <div class="row g-1">
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_temperature_change" id="changeWeatherShow_temperature_change" value="1" checked><label class="form-check-label" for="changeWeatherShow_temperature_change">前日との気温比較</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_current_details" id="changeWeatherShow_current_details" value="1"><label class="form-check-label" for="changeWeatherShow_current_details">現在の天気詳細</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_rain_outlook" id="changeWeatherShow_rain_outlook" value="1" checked><label class="form-check-label" for="changeWeatherShow_rain_outlook">降雨予測・傘判定</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_hourly" id="changeWeatherShow_hourly" value="1"><label class="form-check-label" for="changeWeatherShow_hourly">時間別予報</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_daily_precipitation" id="changeWeatherShow_daily_precipitation" value="1"><label class="form-check-label" for="changeWeatherShow_daily_precipitation">日別総降水量</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_daily_uv" id="changeWeatherShow_daily_uv" value="1"><label class="form-check-label" for="changeWeatherShow_daily_uv">紫外線予報</label></div></div>
+                        <div class="col-12 col-sm-6"><div class="form-check"><input type="checkbox" class="form-check-input" name="weather_show_daily_wind" id="changeWeatherShow_daily_wind" value="1"><label class="form-check-label" for="changeWeatherShow_daily_wind">日別最大風速・突風</label></div></div>
+                    </div>
+                </fieldset>
             </div>
             <div class="modal-footer"><button type="button" class="btn btn-outline-danger me-auto delete-weather-widget"><i class="fas fa-trash-alt" aria-hidden="true"></i> 削除</button><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">閉じる</button><button type="submit" class="btn btn-primary">保存</button></div>
         </form>

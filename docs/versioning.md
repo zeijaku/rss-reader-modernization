@@ -1,14 +1,6 @@
-V1.40-C3開発Checkpoint: `1.40.0-dev.6`。正式Releaseは引き続き`1.39.2`です。V1.40.0の正式化は後続Phaseと本番確認後に行います。
-
 # Versioning
 
-現在の正式Release対象は `1.39.2` です。Active Release Candidateはありません。
-
-```php
-const APP_VERSION = '1.39.2';
-const APP_VERSION_LABEL = 'RSS Reader Modernization 1.39.2';
-const APP_ASSET_REVISION = '1.39.2';
-```
+現在のApplication Version・Release候補の値は `app/version.php`、正式公開済みReleaseはGitHub Releasesを基準とします。開発Branchの正式化準備だけでは公開完了を意味しません。
 
 `APP_ASSET_REVISION`はBrowserの長期Cacheを分離するCache keyです。正式ReleaseではApplication Versionと同じ値を使用します。
 

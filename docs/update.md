@@ -31,6 +31,18 @@ php tools/healthcheck.php
 
 Production serverでLocal変更がある場合は、その内容を確認するまで更新を進めません。
 
+## V1.57.0 正式版へ更新
+
+1. PHP 8.3以上、現在のVersion、DB prefix、Migration適用状況を確認。V1.56.0から追加SQL・必須Config変更なし。旧Versionからは未適用Migrationを039まで番号順に適用し、既存DBへschema.sqlを再実行しません。
+2. 書き込み・送信・定期更新を止め、Code、vendor、private config、環境変数、鍵、DB、File Library payload、永続var（GPT料金Ledger/Replay Journalを含む）を整合する復旧点として保存し、SHA-256・復元を確認します。
+3. 正式Runtime ZIPとSHA-256を照合し、Application Rootへ反映。private config、DB、鍵、利用者ファイルと永続状態を維持し、vendorは同梱composer.json/lockと一式で置換。Bundle配置後にapp/version.phpを切り替えます。
+4. ブラウザを強制再読み込みし、フッターとAsset Revision 1.57.0、php tools/healthcheck.php、php tools/db_current.php verify を確認します。
+5. 既存Weather Widgetで概要表示、詳細設定7項目、3/5/7日、地域変更、手動更新、降雨予測・傘判定、公式リンク、MobileでのScroll/Modalを確認。表示設定だけの変更で不要な予報通信を行わないことを確認します。旧Cacheの一括削除は不要です。現地日付跨ぎは次回取得時に再取得し、失敗時は基準日を保持したStale情報を表示します。
+6. Air Quality、Login/2FA、RSS、Calendar、Memo、Task、Mail、GPT、File Libraryなど利用中の既存機能を確認。外部Providerの利用条件、実環境の通信・端末・権限は運用環境で確認してください。
+7. 障害時は書き込みを止めて更新後のデータを別途保全し、整合した復旧点に戻します。V1.56.0の鍵移行・ICS・GPT Ledgerに関する復旧時の注意も維持します。
+
+[Release Notes](../RELEASE_NOTES.md)、[Backup / Restore](backup-and-restore.md)参照。
+
 ## V1.56.0 正式版へ更新
 
 1. PHP 8.3以上と必要な拡張、現在のVersion、DB prefix、Migration 038/039の適用状況を確認します。書き込み・送信・定期更新を止め、実行中の処理を完了させます。

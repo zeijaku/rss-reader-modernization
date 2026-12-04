@@ -352,7 +352,7 @@
     }
 
     function weatherWidgetPayload(prefix) {
-        return {
+        var payload = {
             weather_title: $('.' + prefix + 'WeatherTitleValue').val(),
             weather_location: $('.' + prefix + 'WeatherLocation').val(),
             weather_forecast_days: $('.' + prefix + 'WeatherForecastDays').val(),
@@ -360,6 +360,10 @@
             widget_width: $('.' + prefix + 'WeatherWidth').val(),
             widget_height: $('.' + prefix + 'WeatherHeight').val()
         };
+        $('#' + prefix + 'WeatherWidgetForm input[type="checkbox"][name^="weather_show_"]').each(function () {
+            payload[this.name] = this.checked ? '1' : '0';
+        });
+        return payload;
     }
 
     function safeIconClass(value) {
@@ -384,16 +388,310 @@
         return (change > 0 ? '+' : change < 0 ? '−' : '') + String(magnitude) + '℃';
     }
 
+    function weatherCurrentIcon(current) {
+        var icon = safeIconClass(current.icon);
+        if (current.is_day === false) {
+            if (icon === 'fas fa-sun') { return 'fas fa-moon'; }
+            if (icon === 'fas fa-cloud-sun') { return 'fas fa-cloud-moon'; }
+        }
+        return icon;
+    }
+
+    function weatherNumber(value, unit) {
+        return Number.isFinite(value) ? String(value) + unit : '—';
+    }
+
+    function weatherWindDirection(value) {
+        if (!Number.isFinite(value) || value < 0 || value > 360) { return '—'; }
+        var directions = ['北', '北北東', '北東', '東北東', '東', '東南東', '南東', '南南東',
+            '南', '南南西', '南西', '西南西', '西', '西北西', '北西', '北北西'];
+        return directions[Math.round(value / 22.5) % directions.length];
+    }
+
+    function renderWeatherCurrentDetails($body, current) {
+        var interval = current.precipitation_interval_seconds;
+        var rainLabel = '降水量';
+        if (Number.isInteger(interval) && interval > 0) {
+            rainLabel += '（直前' + (interval % 60 === 0 ? String(interval / 60) + '分' : String(interval) + '秒') + '）';
+        }
+        var items = [
+            ['体感温度', weatherNumber(current.apparent_temperature, '℃')],
+            ['湿度', weatherNumber(current.humidity, '%')],
+            ['風向', current.wind_speed === 0 ? '無風' : weatherWindDirection(current.wind_direction)],
+            ['風速', weatherNumber(current.wind_speed, ' m/s')],
+            ['突風', weatherNumber(current.wind_gusts, ' m/s')],
+            ['地上気圧', weatherNumber(current.surface_pressure, ' hPa')],
+            [rainLabel, weatherNumber(current.precipitation, ' mm')]
+        ];
+        var $details = $('<dl>').addClass('weather-current-details');
+        items.forEach(function (item) {
+            $details.append($('<div>').addClass('weather-current-detail').append(
+                $('<dt>').text(item[0]), $('<dd>').text(item[1])
+            ));
+        });
+        $body.append($details);
+    }
+
+    function weatherHourlyTemperature(value) {
+        return Number.isFinite(value) && value >= -150 && value <= 100 ? value : null;
+    }
+
+    function weatherHourlyGraph(hours) {
+        var ns = 'http://www.w3.org/2000/svg';
+        var svg = document.createElementNS(ns, 'svg');
+        var width = hours.length * 72;
+        svg.setAttribute('viewBox', '0 0 ' + width + ' 44');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        svg.setAttribute('class', 'weather-hourly-temperature-graph');
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', '気温推移（各時刻の数値を下に表示）');
+        var values = hours.map(function (hour) { return weatherHourlyTemperature(hour.temperature); });
+        var valid = values.filter(function (value) { return value !== null; });
+        if (valid.length === 0) { return null; }
+        var min = Math.min.apply(null, valid);
+        var max = Math.max.apply(null, valid);
+        var path = document.createElementNS(ns, 'path');
+        var segments = [];
+        var connected = false;
+        values.forEach(function (value, i) {
+            if (value === null) { connected = false; return; }
+            var x = i * 72 + 36;
+            var y = max === min ? 22 : 6 + (max - value) / (max - min) * 32;
+            segments.push((connected ? 'L' : 'M') + x + ' ' + y);
+            connected = true;
+            var dot = document.createElementNS(ns, 'circle');
+            dot.setAttribute('cx', String(x));
+            dot.setAttribute('cy', String(y));
+            dot.setAttribute('r', '2.5');
+            svg.appendChild(dot);
+        });
+        path.setAttribute('d', segments.join(' '));
+        svg.insertBefore(path, svg.firstChild);
+        return svg;
+    }
+
+    function renderWeatherHourly($body, forecast) {
+        var hours = ($.isArray(forecast.hourly) ? forecast.hourly : []).filter(function (hour) {
+            return hour && typeof hour.time === 'string'
+                && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):00$/.test(hour.time);
+        }).slice(0, 12);
+        var $section = $('<section>').addClass('weather-hourly');
+        $section.append($('<div>').addClass('weather-hourly-heading').text('時間別予報（最大12時間）'));
+        if (hours.length === 0) {
+            $section.append($('<div>').addClass('weather-hourly-empty text-muted').text('時間別予報は取得できていません。'));
+            $body.append($section);
+            return;
+        }
+        $section.append($('<div>').addClass('weather-hourly-note text-muted').text('取得時点の予報・降水は各時刻までの1時間'));
+        var $scroll = $('<div>').addClass('weather-hourly-scroll').attr({
+            tabindex: '0', role: 'region', 'aria-label': '時間別予報（横スクロール）'
+        });
+        var $grid = $('<div>').addClass('weather-hourly-grid').css({
+            width: String(hours.length * 4.5) + 'rem',
+            gridTemplateColumns: 'repeat(' + hours.length + ', minmax(0, 1fr))'
+        });
+        var graph = weatherHourlyGraph(hours);
+        if (graph) { $grid.append(graph); }
+        var previousDate = '';
+        hours.forEach(function (hour) {
+            var date = hour.time.slice(0, 10);
+            var time = hour.time.slice(11);
+            var $item = $('<div>').addClass('weather-hourly-item');
+            var dateLabel = previousDate === date ? '' : Number(date.slice(5, 7)) + '/' + Number(date.slice(8, 10));
+            previousDate = date;
+            $item.append($('<div>').addClass('weather-hourly-date').text(dateLabel));
+            $item.append($('<div>').addClass('weather-hourly-time').text(time));
+            var $icon = $('<div>').addClass('weather-hourly-icon');
+            if (typeof hour.icon === 'string' && /^(?:fas|far) fa-[a-z0-9-]+$/.test(hour.icon)) {
+                $icon.attr('title', typeof hour.label === 'string' ? hour.label : '').append(
+                    $('<i aria-hidden="true">').addClass(weatherCurrentIcon(hour))
+                );
+            } else { $icon.text('—'); }
+            $item.append($icon);
+            $item.append($('<div>').addClass('weather-hourly-temp').text(weatherNumber(weatherHourlyTemperature(hour.temperature), '℃')));
+            var probability = Number.isFinite(hour.precipitation_probability)
+                && hour.precipitation_probability >= 0 && hour.precipitation_probability <= 100
+                ? hour.precipitation_probability : null;
+            var $track = $('<div>').addClass('weather-hourly-probability-track').attr('aria-hidden', 'true');
+            if (probability !== null) {
+                $track.append($('<span>').addClass('weather-hourly-probability-bar').css('height', probability + '%'));
+            } else { $track.addClass('weather-hourly-probability-unknown'); }
+            $item.append($track);
+            $item.append($('<div>').addClass('weather-hourly-probability').text(weatherNumber(probability, '%')));
+            var precipitation = Number.isFinite(hour.precipitation) && hour.precipitation >= 0 ? hour.precipitation : null;
+            $item.append($('<div>').addClass('weather-hourly-precipitation').text(weatherNumber(precipitation, ' mm')));
+            $grid.append($item);
+        });
+        $section.append($('<div>').addClass('weather-hourly-note text-muted').text('気温 / 降水確率 / 降水量'));
+        $section.append($scroll.append($grid));
+        $body.append($section);
+    }
+
+    function weatherRainLocalTime(value) {
+        return typeof value === 'string' && /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
+            ? value : null;
+    }
+
+    function renderWeatherRainOutlook($body, forecast) {
+        var outlook = forecast.rain_outlook;
+        var $section = $('<section>').addClass('weather-rain-outlook');
+        $section.append($('<div>').addClass('weather-rain-heading').text('降雨予測・傘判定'));
+        var asOf = outlook && weatherRainLocalTime(outlook.as_of);
+        if (!asOf) {
+            $section.append($('<div>').addClass('weather-rain-empty text-muted').text('降雨予測は取得できていません。'));
+            $body.append($section);
+            return;
+        }
+        // Dates are location-local. Never reinterpret them in the browser timezone.
+        $section.append($('<div>').addClass('weather-rain-note text-muted')
+            .text('予報基準：' + asOf.replace('T', ' ') + '（現地時刻）'));
+        if (forecast.stale === true) {
+            $section.append($('<div>').addClass('weather-rain-warning')
+                .text('以前の予報です。外出前に最新情報を確認してください。'));
+        }
+        var statuses = {
+            rain_expected: ['雨の予測あり', 'fas fa-cloud-rain'],
+            mixed_expected: ['雨・雪の予測あり', 'fas fa-cloud-rain'],
+            snow_expected: ['雪の予測あり', 'fas fa-snowflake'],
+            precipitation_expected: ['降水の予測あり（種類不明）', 'fas fa-cloud'],
+            possible: ['降水の可能性あり', 'fas fa-cloud'],
+            low: ['降水の可能性は低い', 'fas fa-sun'],
+            unknown: ['降雨予測は不明', 'fas fa-question-circle']
+        };
+        var advice = {
+            strongly_recommended: ['傘の携帯を強く推奨', 'fas fa-umbrella'],
+            recommended: ['傘の携帯を推奨', 'fas fa-umbrella'],
+            consider: ['傘の携帯を検討', 'fas fa-umbrella'],
+            not_needed: ['傘は原則不要', 'fas fa-check-circle'],
+            unknown: ['傘の必要性は不明', 'fas fa-question-circle']
+        };
+        var $days = $('<div>').addClass('weather-rain-days');
+        ['today', 'tomorrow'].forEach(function (key) {
+            var day = outlook[key] || {};
+            var status = Object.prototype.hasOwnProperty.call(statuses, day.status) ? day.status : 'unknown';
+            var recommendation = Object.prototype.hasOwnProperty.call(advice, day.umbrella_advice) ? day.umbrella_advice : 'unknown';
+            if (day.coverage_complete !== true) {
+                if (status === 'low') { status = 'unknown'; }
+                if (recommendation === 'not_needed') { recommendation = 'unknown'; }
+            }
+            var date = weatherRainLocalTime(typeof day.date === 'string' ? day.date + 'T00:00' : null);
+            var $day = $('<div>').addClass('weather-rain-day');
+            $day.append($('<div>').addClass('weather-rain-date')
+                .text((key === 'today' ? '取得時点の今日' : '取得時点の明日') + (date ? '（' + date.slice(0, 10) + '）' : '')));
+            $day.append($('<div>').addClass('weather-rain-status').append(
+                $('<i aria-hidden="true">').addClass(statuses[status][1]),
+                $('<span>').text(statuses[status][0])
+            ));
+            var from = weatherRainLocalTime(day.start_from);
+            var until = weatherRainLocalTime(day.start_until);
+            if ((status === 'rain_expected' || status === 'mixed_expected') && from && until && from < until) {
+                var endLabel = until.slice(0, 10) === from.slice(0, 10) ? until.slice(11)
+                    : until.slice(0, 10) + ' ' + until.slice(11);
+                var interval = from.slice(11) + '～' + endLabel;
+                var label = day.start_interval_in_progress === true ? '基準時刻を含む雨の予測：'
+                    : day.coverage_complete === true ? '最初の雨予測：' : '確認できた雨の予測：';
+                $day.append($('<div>').addClass('weather-rain-onset').text(label + interval + '頃'));
+            }
+            var probability = day.max_precipitation_probability;
+            $day.append($('<div>').addClass('weather-rain-probability text-muted')
+                .text('最大降水確率：' + weatherNumber(Number.isFinite(probability) && probability >= 0 && probability <= 100 ? probability : null, '%')));
+            $day.append($('<div>').addClass('weather-rain-advice').append(
+                $('<i aria-hidden="true">').addClass(advice[recommendation][1]),
+                $('<span>').text(advice[recommendation][0])
+            ));
+            if (day.coverage_complete !== true) {
+                $day.append($('<div>').addClass('weather-rain-note text-muted').text('一部の予報が不足しています。'));
+            }
+            $days.append($day);
+        });
+        $section.append($days);
+        $section.append($('<div>').addClass('weather-rain-note text-muted').text('時間帯は目安です。傘判定は予報に基づく参考情報です。'));
+        $body.append($section);
+    }
+
+    function weatherDailyNumber(value, max, unit) {
+        return weatherNumber(Number.isFinite(value) && value >= 0 && value <= max ? value : null, unit);
+    }
+
+    function weatherDisplaySettings($card) {
+        var display = {
+            temperature_change: true, current_details: false, rain_outlook: true,
+            hourly: false, daily_precipitation: false, daily_uv: false, daily_wind: false
+        };
+        var $edit = $card.find('.weather-widget-edit-trigger').first();
+        Object.keys(display).forEach(function (key) {
+            var value = $edit.attr('data-weather-show-' + key.replace(/_/g, '-'));
+            if (value === '0' || value === '1') { display[key] = value === '1'; }
+        });
+        return display;
+    }
+
+    function renderWeatherDailyDetails($day, day, display) {
+        if (!display.daily_precipitation && !display.daily_uv && !display.daily_wind) { return; }
+        var uvLevels = {
+            '弱い': 'low',
+            '中程度': 'moderate',
+            '強い': 'high',
+            '非常に強い': 'very-high',
+            '極端に強い': 'extreme'
+        };
+        var uv = weatherDailyNumber(day.uv_index_max, 100, '');
+        var uvLevel = uv !== '—' && typeof day.uv_label === 'string'
+            && Object.prototype.hasOwnProperty.call(uvLevels, day.uv_label) ? uvLevels[day.uv_label] : null;
+        var $details = $('<div>').addClass('weather-day-details');
+        if (display.daily_precipitation) {
+            $details.append($('<div>').addClass('weather-day-precipitation').text('雨雪量 ' + weatherDailyNumber(day.precipitation_sum, 10000, ' mm')));
+        }
+        if (display.daily_uv) {
+            var $uv = $('<div>').addClass('weather-day-uv').append(
+                $('<div>').addClass('weather-day-uv-value').text('最大UV ' + uv),
+                $('<div>').addClass('weather-day-uv-label').text(uvLevel ? day.uv_label : '—')
+            );
+            if (uvLevel) { $uv.addClass('weather-uv-' + uvLevel); }
+            $details.append($uv);
+        }
+        if (display.daily_wind) {
+            $details.append($('<div>').addClass('weather-day-wind').text('最大風速 ' + weatherDailyNumber(day.wind_speed_max, 200, ' m/s')));
+            $details.append($('<div>').addClass('weather-day-gusts').text('最大突風 ' + weatherDailyNumber(day.wind_gusts_max, 200, ' m/s')));
+        }
+        $day.append($details);
+    }
+
+    // Fixed official destinations only. Do not pass widget location, IDs, or
+    // credentials to external sites, and do not fetch/embed their content.
+    function appendWeatherOfficialLinks($body) {
+        var $links = $('<div>').addClass('weather-official-links');
+        [
+            ['https://www.jma.go.jp/bosai/nowc/', '雨雲レーダー（気象庁）'],
+            ['https://www.env.go.jp/air/portal.html', '大気環境情報（環境省）']
+        ].forEach(function (entry) {
+            $links.append($('<a>').attr({href: entry[0], target: '_blank', rel: 'noopener noreferrer'})
+                .text(entry[1]));
+        });
+        $links.append($('<div>').addClass('weather-air-quality-note text-muted')
+            .text('AQI・PM2.5・PM10・現在のUVはAir Quality Widgetで確認できます（地域は個別設定）。'));
+        $body.append($links);
+    }
+
+    function setWeatherError($card, message) {
+        common.setState($card, '.weather-card-body', message, false);
+        appendWeatherOfficialLinks($card.find('.weather-card-body').first());
+    }
+
     function renderForecast($card, forecast) {
         var current = forecast && forecast.current ? forecast.current : null;
         var days = forecast && $.isArray(forecast.days) ? forecast.days : [];
         if (!current || days.length === 0) {
-            common.setState($card, '.weather-card-body', '天気情報を表示出来ませんでした。', false);
+            $card.removeData('weather-last-forecast');
+            setWeatherError($card, '天気情報を表示出来ませんでした。');
             return;
         }
+        // Only retain this card's last successful response; never use a global forecast cache.
+        $card.data('weather-last-forecast', forecast);
+        var display = weatherDisplaySettings($card);
         var $body = $('<div>');
         var $current = $('<div class="weather-current">');
-        $current.append($('<div class="weather-current-icon">').append($('<i aria-hidden="true">').addClass(safeIconClass(current.icon))));
+        $current.append($('<div class="weather-current-icon">').append($('<i aria-hidden="true">').addClass(weatherCurrentIcon(current))));
         var $text = $('<div>');
         $text.append($('<div class="weather-location information-widget-location text-muted">').text(String(forecast.location_name || '')));
         $text.append($('<div class="weather-current-label">').text(String(current.label || '')));
@@ -402,9 +700,9 @@
         $body.append($current);
 
         var change = forecast.temperature_change;
-        if (change && Number.isFinite(change.max) && Number.isFinite(change.min)) {
+        if (display.temperature_change && change && Number.isFinite(change.max) && Number.isFinite(change.min)) {
             $body.append($('<div class="weather-temperature-change">').append(
-                $('<strong>').text('前日比'),
+                $('<strong>').text(forecast.forecast_context && forecast.forecast_context.date_status !== 'same_day' ? '取得時点の前日比' : '前日比'),
                 $('<span>').text('最高 ' + formatTemperatureChange(change.max)),
                 $('<span>').text('最低 ' + formatTemperatureChange(change.min))
             ));
@@ -419,12 +717,24 @@
             if (day.precipitation_probability !== null && day.precipitation_probability !== undefined) {
                 $day.append($('<div class="weather-day-rain">').text('降水 ' + String(day.precipitation_probability) + '%'));
             }
+            renderWeatherDailyDetails($day, day, display);
             $days.append($day);
         });
         $body.append($days);
         if (forecast.stale === true) {
-            common.appendStale($body);
+            common.appendStale($body, '最新情報ではない可能性があります。取得時点の予報を表示しています。');
         }
+        var context = forecast.forecast_context;
+        if (context && context.date_status !== 'same_day') {
+            var referenceDate = weatherRainLocalTime(typeof context.reference_date === 'string' ? context.reference_date + 'T00:00' : null);
+            $body.append($('<div>').addClass('weather-stale weather-date-context')
+                .text(referenceDate ? '取得時点の予報日：' + referenceDate.slice(0, 10) + '（現地日付）。現在の予報日とは異なります。'
+                    : '予報の基準日を確認できません。'));
+        }
+        if (display.rain_outlook) { renderWeatherRainOutlook($body, forecast); }
+        if (display.current_details) { renderWeatherCurrentDetails($body, current); }
+        if (display.hourly) { renderWeatherHourly($body, forecast); }
+        appendWeatherOfficialLinks($body);
         common.appendFooter($body, {
             updatedAt: forecast.updated_at,
             updatedLabel: '更新',
@@ -443,7 +753,7 @@
         if ($card.data('weather-read-pending') === true || (force && !start($refresh))) {
             return;
         }
-        $card.data('weather-read-pending', true);
+        $card.data('weather-read-pending', true).removeData('weather-last-forecast');
         common.setState($card, '.weather-card-body', '天気を取得しています', true);
         var core = window.IGuguruDashboardCore;
         var payload = {widget_id: widgetId, force: force ? '1' : '0'};
@@ -452,19 +762,28 @@
             : apiRequest('weather.forecast', payload, 8000);
         request
             .done(function (data) {
+                if ($card.data('weather-reload-after-read') === true || !$card[0].isConnected) { return; }
                 if (responseOk(data) && data.data && data.data.forecast) {
                     renderForecast($card, data.data.forecast);
                 } else {
-                    common.setState($card, '.weather-card-body', '天気情報を取得出来ませんでした。', false);
+                    setWeatherError($card, '天気情報を取得出来ませんでした。');
                 }
             })
             .fail(function (xhr, status) {
-                common.setState($card, '.weather-card-body', '天気情報を取得出来ませんでした。', false);
+                if ($card.data('weather-reload-after-read') === true || !$card[0].isConnected) { return; }
+                setWeatherError($card, '天気情報を取得出来ませんでした。');
                 if (force) {
                     showNotice(errorMessage(xhr, status), 'danger');
                 }
             })
-            .always(function () { $card.data('weather-read-pending', false); if (force) { end($refresh); } });
+            .always(function () {
+                var reload = $card.data('weather-reload-after-read') === true;
+                $card.data('weather-read-pending', false).removeData('weather-reload-after-read');
+                if (force) { end($refresh); }
+                // The previous scheduler job has settled. Collapse all intervening
+                // saved location/day changes into one read of the latest server config.
+                if (reload && $card[0].isConnected) { loadWeather($card, true); }
+            });
     }
 
     function initWeather() {
@@ -486,6 +805,11 @@
                 $('.changeWeatherStyle').val(String($t.attr('data-widget-style') || 'info'));
                 $('.changeWeatherWidth').val(String($t.attr('data-widget-width') || '1'));
                 $('.changeWeatherHeight').val(String($t.attr('data-widget-height') || '1'));
+                $('#changeWeatherWidgetForm input[type="checkbox"][name^="weather_show_"]').each(function () {
+                    var key = this.name.slice('weather_show_'.length).replace(/_/g, '-');
+                    var value = $t.attr('data-weather-show-' + key);
+                    this.checked = value === '1' || (value !== '0' && this.defaultChecked);
+                });
             })
             .off('submit' + namespace, '#changeWeatherWidgetForm')
             .on('submit' + namespace, '#changeWeatherWidgetForm', function (event) {
@@ -505,6 +829,25 @@
                     .done(function (data) { if (responseOk(data)) { window.location.reload(); } })
                     .fail(function (xhr, status) { showNotice(errorMessage(xhr, status), 'danger'); })
                     .always(function () { end($button); });
+            })
+            .off('weather:data-changed' + namespace, '.weather-card')
+            .on('weather:data-changed' + namespace, '.weather-card', function () {
+                var $card = $(this);
+                $card.removeData('weather-last-forecast');
+                if ($card.data('weather-read-pending') === true) {
+                    $card.data('weather-reload-after-read', true);
+                    return;
+                }
+                loadWeather($card, true);
+            })
+            .off('weather:display-changed' + namespace, '.weather-card')
+            .on('weather:display-changed' + namespace, '.weather-card', function () {
+                var $card = $(this);
+                var forecast = $card.data('weather-last-forecast');
+                // Pending responses read the latest settings themselves. Errors remain errors.
+                if (forecast && $card.data('weather-read-pending') !== true) {
+                    renderForecast($card, forecast);
+                }
             })
             .off('click' + namespace, '.weather-refresh-trigger')
             .on('click' + namespace, '.weather-refresh-trigger', function () {

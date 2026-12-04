@@ -1,3 +1,15 @@
+## 1.57.0 - 2026-12-04
+
+- Expand Weather current conditions with apparent temperature, humidity, wind direction/speed/gusts, pressure, precipitation and day/night icons; retain the existing current and daily summary.
+- Add up to 12 displayed hourly forecasts with a temperature graph and precipitation information; derive dated rain outlooks and umbrella advice for today/tomorrow without treating missing values as zero or forecasts as observations.
+- Add optional daily precipitation totals, maximum UV and wind/gust forecasts, and seven per-widget display switches. Preserve legacy defaults, owner-scoped settings and presentation-only updates without extra forecast requests.
+- Coalesce saved location/day changes during pending reads; prevent stale responses from replacing the latest settings. Improve desktop grid sizing, mobile page scrolling, hourly horizontal scrolling and modal touch targets.
+- Link to official JMA radar and Ministry of the Environment air information even on fetch failure; preserve the separate Air Quality Widget, fixed HTTPS destinations and existing outbound security boundaries.
+- Keep the existing cache envelope/key and TTL; refresh on the next read after local date rollover, retain dated stale forecasts on failure, handle skipped DST midnight and reject invalid required fields or malformed cache payloads.
+- Add versioned Japanese voice summary data to the existing owner-scoped forecast response, independent of display switches, with explicit unknown and stale handling. No speech engine, microphone change or new API endpoint.
+- Extend Current tests for forecast parsing/cache, API ownership/validation with offline fixtures, settings and request races, 32 layout combinations, and safe official links. PHP 8.3 minimum for distributed Runtime; PHP 8.1 source regression is compatibility-only.
+- Set application/asset revision to 1.57.0. No additional migration, mandatory config or dependency changes from V1.56.0; preserve private data and existing security/operational requirements. Live provider and production device verification remain operator checks.
+
 ## 1.56.0 - 2026-12-02
 
 - Add bounded metadata-only communication telemetry, page-local read scheduling (three concurrent dispatches), safe retry classification and shared startup discovery; keep mutation semantics and avoid automatic paid/write retry.

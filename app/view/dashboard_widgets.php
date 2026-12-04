@@ -368,6 +368,11 @@ if (is_int($content_location)) {
             $weatherLocationName = weather_widget_validate_location_name($weatherConfig['location_name'] ?? null) ?? '';
             $weatherForecastDays = weather_widget_validate_forecast_days($weatherConfig['forecast_days'] ?? null) ?? 3;
             $weatherTitleId = 'weather-title-' . $widgetId;
+            $weatherDisplay = weather_widget_display_from_storage($weatherConfig['display'] ?? null);
+            $weatherDisplayAttributes = '';
+            foreach ($weatherDisplay as $key => $enabled) {
+                $weatherDisplayAttributes .= ' data-weather-show-' . str_replace('_', '-', $key) . '="' . ($enabled ? '1' : '0') . '"';
+            }
 
             echo '
             <!-- Weather Widget -->
@@ -376,7 +381,7 @@ if (is_int($content_location)) {
                         <div class="text-bg-' . app_html($widgetStyle) . ' weather-card-header">
                             <button type="button" class="btn btn-link widget-drag-handle" draggable="false" aria-describedby="widget-sort-help" aria-label="このWidgetを並び替え" aria-pressed="false" title="ここを掴んで並び替え"><i class="fas fa-grip-lines" aria-hidden="true"></i></button>
                             <small class="weather-widget-title widget-title-text" id="' . app_html($weatherTitleId) . '" title="' . app_html($weatherLocationName !== '' ? $weatherLocationName : $weatherTitle) . '">' . app_html($weatherTitle) . '</small>
-                            <button type="button" class="btn btn-link weather-widget-edit-trigger" data-widget-id="' . $widgetId . '" data-weather-title="' . app_html($weatherTitle) . '" data-weather-location-query="' . app_html($weatherLocationQuery) . '" data-weather-forecast-days="' . $weatherForecastDays . '" data-widget-style="' . app_html($widgetStyle) . '" data-widget-width="' . $widgetWidth . '" data-widget-height="' . $widgetHeight . '" data-bs-toggle="modal" data-bs-target="#changeWeatherWidget" aria-label="このWeather Widgetを編集"><i class="fas fa-edit" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-link weather-widget-edit-trigger" data-widget-id="' . $widgetId . '" data-weather-title="' . app_html($weatherTitle) . '" data-weather-location-query="' . app_html($weatherLocationQuery) . '" data-weather-forecast-days="' . $weatherForecastDays . '"' . $weatherDisplayAttributes . ' data-widget-style="' . app_html($widgetStyle) . '" data-widget-width="' . $widgetWidth . '" data-widget-height="' . $widgetHeight . '" data-bs-toggle="modal" data-bs-target="#changeWeatherWidget" aria-label="このWeather Widgetを編集"><i class="fas fa-edit" aria-hidden="true"></i></button>
                             <button type="button" class="btn btn-link weather-refresh-trigger" aria-label="天気を更新" title="天気を更新"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                         </div>
                         <div class="weather-card-body" aria-live="polite"><div class="weather-status text-muted"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i> 天気を取得しています</div></div>

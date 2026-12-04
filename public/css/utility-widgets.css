@@ -136,16 +136,46 @@
     gap: .25rem;
 }
 
+.dashboard-grid > .weather-card,
+.weather-card-inner {
+    min-width: 0;
+}
+
 .weather-card-body {
     flex: 1 1 auto;
+    min-width: 0;
     min-height: 0;
     padding: .6rem .65rem .45rem;
     overflow-y: auto;
+    overflow-x: hidden;
+    overflow-wrap: anywhere;
+}
+
+/* Weather details must not increase the intrinsic desktop grid row size.
+ * The existing dashboard grid provides the 1/2-row height; scroll within it. */
+@media (min-width: 768px) {
+    .dashboard-grid > .weather-card { contain: size; }
+}
+
+@media (max-width: 767.98px) {
+    /* The shared Information Widget runtime adds a more specific one-row
+     * max-height and overflow-x:hidden. Override both only for Weather. */
+    #main-content .dashboard-grid > .weather-card .weather-card-inner {
+        height: auto;
+        min-height: 11rem;
+    }
+    #main-content .dashboard-grid > .weather-card .weather-card-body {
+        flex: 0 0 auto;
+        height: auto;
+        max-height: none;
+        overflow: visible;
+        overscroll-behavior: auto;
+    }
 }
 
 .weather-current {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: .6rem;
     margin-bottom: .55rem;
@@ -173,6 +203,104 @@
 }
 .weather-temperature-change span { white-space: nowrap; }
 
+.weather-current-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+    gap: .25rem .55rem;
+    margin: .5rem 0 0;
+    padding-top: .4rem;
+    border-top: 1px solid var(--bs-border-color, rgba(var(--bs-body-color-rgb, 33, 37, 41), .15));
+    font-size: .76rem;
+    font-variant-numeric: tabular-nums;
+}
+.weather-current-detail { min-width: 0; overflow-wrap: anywhere; }
+.weather-current-detail dt { color: var(--bs-secondary-color, #6c757d); font-weight: 400; }
+.weather-current-detail dd { margin: 0; font-weight: 600; }
+
+.weather-rain-outlook {
+    min-width: 0;
+    margin-top: .5rem;
+    padding-top: .4rem;
+    border-top: 1px solid var(--bs-border-color, rgba(var(--bs-body-color-rgb, 33, 37, 41), .15));
+    font-size: .76rem;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+.weather-rain-heading { font-weight: 600; }
+.weather-rain-days {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .3rem;
+    margin: .3rem 0;
+}
+.weather-rain-day {
+    min-width: 0;
+    padding: .3rem .4rem;
+    border: 1px solid var(--bs-border-color, rgba(var(--bs-body-color-rgb, 33, 37, 41), .15));
+    border-radius: .25rem;
+}
+.weather-rain-date, .weather-rain-note, .weather-rain-empty, .weather-rain-probability { font-size: .68rem; }
+.weather-rain-status, .weather-rain-advice {
+    display: flex;
+    align-items: baseline;
+    gap: .3rem;
+    font-weight: 600;
+}
+.weather-rain-status i, .weather-rain-advice i { flex: 0 0 1.15em; text-align: center; }
+.weather-rain-onset { margin: .15rem 0; }
+.weather-rain-warning { color: var(--bs-warning-text-emphasis, #856404); font-size: .72rem; }
+#main-content[data-dashboard-theme="bootstrap-solar"] .weather-rain-warning,
+#main-content[data-dashboard-theme="bootstrap-slate"] .weather-rain-warning { color: var(--bs-warning, #ffc107); }
+
+.weather-hourly {
+    min-width: 0;
+    margin-top: .55rem;
+    padding-top: .4rem;
+    border-top: 1px solid var(--bs-border-color, rgba(var(--bs-body-color-rgb, 33, 37, 41), .15));
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+}
+.weather-hourly-heading { font-weight: 600; }
+.weather-hourly-note, .weather-hourly-empty { font-size: .68rem; }
+.weather-hourly-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-bottom: .25rem;
+}
+.weather-hourly-grid { display: grid; min-width: 100%; align-items: start; }
+.weather-hourly-temperature-graph {
+    grid-column: 1 / -1;
+    display: block;
+    width: 100%;
+    height: 44px;
+    color: var(--bs-body-color, #212529);
+}
+.weather-hourly-temperature-graph path { fill: none; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.weather-hourly-temperature-graph circle { fill: currentColor; }
+.weather-hourly-item {
+    min-width: 0;
+    text-align: center;
+    padding: .15rem .1rem;
+    border-right: 1px solid rgba(var(--bs-body-color-rgb, 33, 37, 41), .08);
+}
+.weather-hourly-item:last-child { border-right: 0; }
+.weather-hourly-date { min-height: 1em; color: var(--bs-secondary-color, #6c757d); font-size: .68rem; }
+.weather-hourly-time { font-weight: 600; }
+.weather-hourly-icon { margin: .15rem 0; min-height: 1.3em; font-size: 1rem; }
+.weather-hourly-temp { font-weight: 600; }
+.weather-hourly-probability-track {
+    position: relative;
+    height: 2rem;
+    width: 1.05rem;
+    margin: .25rem auto .1rem;
+    background: var(--bs-tertiary-bg, rgba(128, 128, 128, .12));
+    border-bottom: 1px solid var(--bs-border-color, #adb5bd);
+}
+.weather-hourly-probability-bar { position: absolute; inset: auto 0 0; background: var(--bs-info, #0d6efd); }
+.weather-hourly-probability-unknown { background: transparent; border: 1px dashed var(--bs-border-color, #adb5bd); }
+.weather-hourly-precipitation { color: var(--bs-secondary-color, #6c757d); font-size: .68rem; white-space: nowrap; }
+
 .weather-days {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -190,27 +318,124 @@
 
 .weather-day-date,
 .weather-day-temp,
-.weather-day-rain { white-space: nowrap; }
+.weather-day-rain { overflow-wrap: anywhere; }
 .weather-day-icon { margin: .2rem 0; font-size: 1.05rem; }
 .weather-day-rain { color: var(--bs-secondary-color, #6c757d); }
+.weather-day-details {
+    min-width: 0;
+    margin-top: .25rem;
+    padding-top: .25rem;
+    border-top: 1px solid var(--bs-border-color, rgba(var(--bs-body-color-rgb, 33, 37, 41), .12));
+    display: grid;
+    gap: .15rem;
+    font-size: .67rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+.weather-day-uv { border-inline-start: 2px solid currentColor; padding-inline: .1rem; }
+.weather-day-uv-label { font-weight: 600; }
+.weather-uv-low { border-color: #29965e; }
+.weather-uv-moderate { border-color: #c5ad32; }
+.weather-uv-high { border-color: #e29435; }
+.weather-uv-very-high { border-color: #d75043; }
+.weather-uv-extreme { border-color: #9456b5; }
+.weather-official-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .15rem .65rem;
+    margin-top: .5rem;
+    padding-top: .25rem;
+    border-top: 1px solid var(--bs-border-color, rgba(var(--bs-body-color-rgb, 33, 37, 41), .15));
+    font-size: .72rem;
+    overflow-wrap: anywhere;
+}
+.weather-official-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    max-width: 100%;
+    text-decoration: underline;
+}
+.weather-air-quality-note { flex: 0 0 100%; min-width: 0; }
+@media (pointer: coarse), (max-width: 575.98px) {
+    .weather-official-links a { min-height: 44px; }
+}
 .weather-source { margin-top: .4rem; font-size: .65rem; text-align: right; }
 .weather-status { padding: 1rem .25rem; text-align: center; }
 .weather-stale { margin-top: .35rem; font-size: .7rem; color: var(--bs-warning-text-emphasis, #856404); }
 #main-content[data-dashboard-theme="bootstrap-solar"] .weather-stale,
 #main-content[data-dashboard-theme="bootstrap-slate"] .weather-stale { color: var(--bs-warning, #856404); }
 
-@media (min-width: 768px) {
-    .dashboard-widget[data-widget-width="2"] .weather-days,
-    .dashboard-widget[data-widget-width="3"] .weather-days,
-    .dashboard-widget[data-widget-width="4"] .weather-days {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+/* Use actual card width, not viewport width or the requested grid span.
+ * Older browsers retain the conservative three-column layout. */
+@supports (container-type: inline-size) {
+    .weather-card-body { container-type: inline-size; }
+    @container (min-width: 26rem) {
+        .weather-days { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    }
+    @container (max-width: 14rem) {
+        .weather-days { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .weather-current { gap: .3rem; }
+        .weather-current-icon { width: 1.6rem; font-size: 1.35rem; }
+        .weather-current-temp { font-size: 1.35rem; }
     }
 }
 
 @media (max-width: 575.98px) {
     .links-create-row { grid-template-columns: minmax(0, 1fr) auto; }
     .links-create-title { grid-column: 1 / -1; }
-    .weather-days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.weather-hourly-scroll:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+/* Scroll only the Weather modal body on short screens, keeping its actions
+ * reachable. The form wrapper is part of the existing modal structure. */
+#registerWeatherWidget .modal-dialog,
+#changeWeatherWidget .modal-dialog {
+    height: calc(100% - 2 * var(--bs-modal-margin, .5rem));
+}
+#registerWeatherWidget .modal-content,
+#changeWeatherWidget .modal-content {
+    max-height: 100%;
+    overflow: hidden;
+}
+#registerWeatherWidgetForm,
+#changeWeatherWidgetForm {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+#registerWeatherWidgetForm .modal-body,
+#changeWeatherWidgetForm .modal-body { min-height: 0; overflow-y: auto; }
+#registerWeatherWidgetForm .modal-header,
+#changeWeatherWidgetForm .modal-header,
+#registerWeatherWidgetForm .modal-footer,
+#changeWeatherWidgetForm .modal-footer { flex-shrink: 0; }
+#registerWeatherWidgetForm .modal-footer .btn,
+#changeWeatherWidgetForm .modal-footer .btn { min-height: 44px; }
+#registerWeatherWidgetForm fieldset .form-check,
+#changeWeatherWidgetForm fieldset .form-check {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding-left: 0;
+    min-height: 44px;
+}
+#registerWeatherWidgetForm fieldset .form-check-input,
+#changeWeatherWidgetForm fieldset .form-check-input { flex: 0 0 auto; margin: 0; }
+#registerWeatherWidgetForm fieldset .form-check-label,
+#changeWeatherWidgetForm fieldset .form-check-label {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    overflow-wrap: anywhere;
 }
 
 /* V1.20-E: All RSS Recent Widget uses the existing Feed table and adds only source/time metadata. */
