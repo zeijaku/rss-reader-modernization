@@ -1,0 +1,93 @@
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/test_current_traffic_cache.php';
+require_once dirname(__DIR__) . '/app/dashboard_widget.php';
+require_once dirname(__DIR__) . '/app/information_widget.php';
+require_once dirname(__DIR__) . '/app/api/traffic.php';
+// Match the isolated rate-limit test; do not bootstrap database/services.
+define('APP_API_RATE_LIMIT_ENABLED', true);
+define('APP_API_RATE_WINDOW', 60);
+define('APP_API_RATE_TOTAL_MAX', 600);
+define('APP_API_RATE_NETWORK_MAX', 120);
+require_once dirname(__DIR__) . '/app/api_rate_limit.php';
+
+function api_success(array $data=[],int $status=200): array { return ['status'=>$status,'body'=>['ok'=>true,'data'=>$data]]; }
+function api_error(string $code,string $message,int $status): array { return ['status'=>$status,'body'=>['ok'=>false,'error'=>['code'=>$code,'message'=>$message]]]; }
+function api_validation_error(string $message): array { return api_error('validation_error',$message,422); }
+function api_positive_int(array $input,string $key): ?int { return app_validate_positive_int($input[$key] ?? null); }
+function db_table_identifier(string $name): string { return $name; }
+function app_now(): string { return '2026-12-03 12:00:00'; }
+function conn_db(): PDO { return $GLOBALS['traffic_api_db']; }
+
+$pdo = new PDO('sqlite::memory:',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
+$GLOBALS['traffic_api_db'] = $pdo;
+$pdo->exec('CREATE TABLE dashboard_widget (
+    widget_id INTEGER PRIMARY KEY AUTOINCREMENT, widget_owner INTEGER NOT NULL,
+    widget_location INTEGER NOT NULL, widget_type TEXT NOT NULL, widget_reference_id INTEGER,
+    widget_sort_order INTEGER NOT NULL, widget_width INTEGER NOT NULL, widget_height INTEGER NOT NULL,
+    widget_style TEXT NOT NULL, widget_config TEXT, widget_flag INTEGER NOT NULL,
+    widget_created_at TEXT NOT NULL, widget_updated_at TEXT NOT NULL
+)');
+$now = (new DateTimeImmutable('2026-12-03 12:00:00',new DateTimeZone('Asia/Tokyo')))->getTimestamp();
+$dir = sys_get_temp_dir().'/traffic-api-'.bin2hex(random_bytes(8));
+$calls = 0; $fail = false;
+$clock = static function () use (&$now): int { return $now; };
+$fetch = static function ($provider,$kind) use (&$calls,&$now,&$fail,$catalogFiles): array {
+    $calls++;
+    if ($fail) { return ['ok'=>false,'status'=>503]; }
+    return ['ok'=>true,'body'=>match($kind) {
+        'static'=>gtfs_zip_fixture($catalogFiles),
+        'trip_updates'=>status_trip($now,120),
+        'alerts'=>status_header($now),
+    }];
+};
+$cache = new TrafficFeedCache($dir,$clock,$fetch);
+$call = static fn($action,$owner,$input=[])=>api_traffic_dispatch($action,$owner,$input,$cache,$clock);
+try {
+    rt_check($call('traffic.providers',0)['status']===401 && $calls===0,'unauthenticated API denied before I/O');
+    $p = $call('traffic.providers',7)['body']['data']['providers'];
+    rt_check(count($p)===6 && !isset($p[0]['feeds']) && $calls===0,'public registry only');
+    rt_check($call('traffic.routes',7,['provider_id'=>'https://localhost'])['status']===422 && $calls===0,'arbitrary provider denied');
+    rt_check($call('traffic.routes',7,['provider_id'=>'jr_west'])['body']['data']['total']===4 && $calls===0,'link-only catalog no fetch');
+    $list = $call('traffic.routes',7,['provider_id'=>'hiroden']);
+    rt_check($list['status']===200 && $list['body']['data']['total']===2 && $calls===1,'static catalog and route list');
+    rt_check($call('traffic.routes',7,['provider_id'=>'hiroden','page'=>2])['body']['data']['routes']===[] && $calls===1,'bounded pagination');
+    $cfg = ['schema'=>1,'title'=>'通勤','routes'=>[['provider_id'=>'hiroden','agency_id'=>'001','route_id'=>'001'],['provider_id'=>'jr_west','agency_id'=>'jr_west','route_id'=>'kure']]];
+    $input = ['widget_location'=>'0','widget_style'=>'info','widget_width'=>'2','widget_height'=>'1','traffic_config'=>json_encode($cfg,JSON_THROW_ON_ERROR),'user_id'=>8];
+    $bad = $cfg; $bad['routes'][0]['agency_id'] = '002';
+    rt_check($call('widget.traffic.create',7,array_replace($input,['traffic_config'=>json_encode($bad)]))['status']===422,'reject route and agency mismatch');
+    $bad = $cfg; $bad['routes'][1]['provider_id'] = 'unknown';
+    rt_check($call('widget.traffic.create',7,array_replace($input,['traffic_config'=>json_encode($bad)]))['status']===422 && $calls===1,'all registry validated first');
+    $created = $call('widget.traffic.create',7,$input);
+    rt_check($created['status']===201,'owner create valid catalog selections');
+    $id = $created['body']['data']['widget_id']; $req = ['widget_id'=>$id];
+    rt_check($call('widget.traffic.get',7,$req)['body']['data']['config']['routes']===$cfg['routes'],'owned settings read');
+    foreach (['widget.traffic.get','widget.traffic.update','widget.traffic.delete','traffic.status'] as $action) {
+        rt_check($call($action,8,$req+$input)['status']===404 && $calls===1,'foreign owner denied before I/O: '.$action);
+    }
+    $snap = $call('traffic.status',7,$req+['provider_id'=>'hirobus','routes'=>['ignored']]);
+    $data = $snap['body']['data'];
+    rt_check($snap['status']===200 && count($data['routes'])===2 && $data['routes'][0]['status']==='delayed' && $data['routes'][1]['data_status']==='not_provided' && $calls===3,'stored selection only, GTFS and rail');
+    rt_check($data['providers'][0]['cache']['trip_updates']['state']==='refreshed' && $data['providers'][0]['sources']['trip_updates']['state']==='fresh' && !isset($data['providers'][0]['cache']['trip_updates']['body']),'cache and freshness distinct; no raw body');
+    rt_check($call('traffic.status',7,$req+['force'=>'1'])['status']===200 && $calls===3,'force respects cache interval');
+    rt_check($call('traffic.status',7,$req+['force'=>'bad'])['status']===422 && $calls===3,'invalid force');
+    $now+=91; $fail=true;
+    $data=$call('traffic.status',7,$req)['body']['data'];
+    rt_check($data['routes'][0]['status']==='unknown' && $data['providers'][0]['sources']['trip_updates']['state']==='stale' && $data['providers'][0]['cache']['trip_updates']['state']==='refresh_failed','stale fallback never live');
+    $cfg['title']='変更'; $input['traffic_config']=json_encode($cfg);
+    rt_check($call('widget.traffic.update',7,$req+$input)['status']===200,'owner update');
+    $pdo->exec("UPDATE dashboard_widget SET widget_type='weather' WHERE widget_id=".(int)$id);
+    rt_check($call('traffic.status',7,$req)['status']===404 && $call('widget.traffic.delete',7,$req)['status']===404,'cross-type denied');
+    $pdo->exec("UPDATE dashboard_widget SET widget_type='traffic' WHERE widget_id=".(int)$id);
+    rt_check($call('widget.traffic.delete',7,$req)['status']===200 && $call('traffic.status',7,$req)['status']===404,'soft-deleted widget denied');
+    foreach (['traffic.routes','traffic.status','widget.traffic.create','widget.traffic.update'] as $action) {
+        rt_check(api_rate_limit_is_network_action($action),'network bucket: '.$action);
+    }
+    rt_check(!api_rate_limit_is_network_action('widget.traffic.delete') && !api_rate_limit_is_network_action('widget.traffic.get'),'local actions use total bucket only');
+    echo "PASS: Traffic API owner boundary and cache integration\n";
+} finally {
+    foreach (glob($dir.'/*') ?: [] as $f) { unlink($f); }
+    if (is_dir($dir)) { rmdir($dir); }
+}

@@ -175,6 +175,13 @@ require_once __DIR__ . '/api/feed_category.php';
 require_once __DIR__ . '/api/feed_health.php';
 require_once __DIR__ . '/api/rss_rule.php';
 
+/** Load Traffic only for its explicit actions. */
+function api_traffic_action(string $action, int $userId, array $input): array
+{
+    require_once __DIR__ . '/api/traffic.php';
+    return api_traffic_dispatch($action, $userId, $input);
+}
+
 /** @return array{status:int,body:array<string,mixed>} */
 function api_dispatch(string $action, int $userId, array $input): array
 {
@@ -264,6 +271,13 @@ function api_dispatch(string $action, int $userId, array $input): array
         'widget.weather.update' => api_widget_weather_update($userId, $input),
         'widget.weather.delete' => api_widget_weather_delete($userId, $input),
         'weather.forecast' => api_weather_forecast($userId, $input),
+        'traffic.providers' => api_traffic_action($action, $userId, $input),
+        'traffic.routes' => api_traffic_action($action, $userId, $input),
+        'traffic.status' => api_traffic_action($action, $userId, $input),
+        'widget.traffic.create' => api_traffic_action($action, $userId, $input),
+        'widget.traffic.get' => api_traffic_action($action, $userId, $input),
+        'widget.traffic.update' => api_traffic_action($action, $userId, $input),
+        'widget.traffic.delete' => api_traffic_action($action, $userId, $input),
         'widget.sunmoon.create' => api_widget_sun_moon_create($userId, $input),
         'widget.sunmoon.update' => api_widget_sun_moon_update($userId, $input),
         'widget.sunmoon.delete' => api_widget_sun_moon_delete($userId, $input),

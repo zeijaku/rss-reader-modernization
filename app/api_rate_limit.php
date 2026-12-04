@@ -94,6 +94,7 @@ function api_rate_limit_is_network_action(string $action): bool
         'feed.reader', 'feed.reader.fulltext', 'widget.allrss.fetch', 'widget.infoboard.fetch',
         'mail.widget.fetch', 'mail.widget.folders', 'mail.widget.folder.update', 'mail.widget.message',
         'weather.forecast', 'airquality.current', 'earthquake.latest',
+        'traffic.routes', 'traffic.status', 'widget.traffic.create', 'widget.traffic.update',
         'widget.weather.create', 'widget.weather.update', 'widget.airquality.create', 'widget.airquality.update',
         'calendar.holiday.refresh', 'calendar.ics.refresh', 'calendar.ics.sync_due',
     ], true) || str_starts_with($action, 'remote.')
