@@ -639,6 +639,39 @@
     </div></div>
 </div>
 
+<!-- Traffic Widget settings (shared create/edit) -->
+<div class="modal fade" id="registerTrafficWidget" tabindex="-1" aria-labelledby="trafficSettingsTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" role="document"><div class="modal-content">
+        <form id="trafficSettingsForm" method="post" action="./" class="d-flex flex-column overflow-hidden">
+            <div class="modal-header text-bg-info"><h5 class="modal-title" id="trafficSettingsTitle">Trafficを追加</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button></div>
+            <div class="modal-body">
+                <div class="alert alert-danger py-2" id="trafficSettingsError" role="alert" hidden></div>
+                <fieldset id="trafficSettingsFields" disabled>
+                    <div class="mb-3"><label class="form-label" for="trafficTitle">見出し</label><input class="form-control" id="trafficTitle" maxlength="32" value="Traffic" required></div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-4"><label class="form-label" for="trafficWidth">横幅</label><select class="form-select" id="trafficWidth"><option value="1">1列</option><option value="2">2列</option><option value="3">3列</option><option value="4">全幅</option></select></div>
+                        <div class="col-4"><label class="form-label" for="trafficHeight">縦幅</label><select class="form-select" id="trafficHeight"><option value="1">標準</option><option value="2">縦2段</option></select></div>
+                        <div class="col-4"><label class="form-label" for="trafficStyle">見出し色</label><select class="form-select" id="trafficStyle"><option value="info">info</option><option value="primary">primary</option><option value="success">success</option><option value="secondary">secondary</option><option value="dark">dark</option><option value="warning">warning</option><option value="danger">danger</option></select></div>
+                    </div>
+                    <label class="form-label" for="trafficProvider">交通事業者</label>
+                    <select class="form-select mb-2" id="trafficProvider"><option value="">事業者を選択</option></select>
+                    <label class="form-label" for="trafficSearch">路線検索</label>
+                    <input type="search" class="form-control mb-2" id="trafficSearch" maxlength="96" placeholder="路線名・番号・事業者名">
+                    <div class="small text-muted mb-2" id="trafficCatalogState" role="status" aria-live="polite"></div>
+                    <div class="list-group mb-2 overflow-auto" id="trafficRouteOptions" style="max-height:15rem" aria-label="路線候補"></div>
+                    <button type="button" class="btn btn-outline-secondary btn-sm mb-3" id="trafficCatalogRetry" hidden>路線一覧を再取得</button>
+                    <div class="fw-semibold mb-1">登録路線 <span id="trafficSelectedCount">0 / 10</span></div>
+                    <div class="list-group mb-3" id="trafficSelectedRoutes" aria-label="登録路線"></div>
+                    <div class="form-check"><input class="form-check-input" type="checkbox" id="trafficCompact"><label class="form-check-label" for="trafficCompact">コンパクト表示</label></div>
+                    <div class="form-check"><input class="form-check-input" type="checkbox" id="trafficUpdated" checked><label class="form-check-label" for="trafficUpdated">最終更新時刻を表示</label></div>
+                    <div class="form-check"><input class="form-check-input" type="checkbox" id="trafficOfficial" checked><label class="form-check-label" for="trafficOfficial">公式運行情報リンクを表示</label></div>
+                </fieldset>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-danger me-auto" id="trafficDelete" hidden disabled>削除</button><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">閉じる</button><button type="submit" class="btn btn-primary" disabled>保存</button></div>
+        </form>
+    </div></div>
+</div>
+
 <!-- Weather Widget -->
 <div class="modal fade" id="registerWeatherWidget" tabindex="-1" role="dialog" aria-labelledby="registerWeatherWidgetTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document"><div class="modal-content">
