@@ -2,6 +2,31 @@
 
 declare(strict_types=1);
 
+// The real API facade loads validation.php and http_fetch.php transitively.
+// Keep this standalone CLI fixture offline without redefining application
+// functions. PHP 8 permits test doubles for disabled internal functions.
+if (function_exists('dns_get_record') || function_exists('gethostbynamel') || function_exists('curl_init')) {
+    $disabled = array_unique(array_merge(
+        array_filter(array_map('trim', explode(',', (string) ini_get('disable_functions')))),
+        ['dns_get_record', 'gethostbynamel', 'curl_init']
+    ));
+    $command = [PHP_BINARY, '-d', 'disable_functions=' . implode(',', $disabled), __FILE__];
+    $child = proc_open($command, [0=>STDIN, 1=>STDOUT, 2=>STDERR], $pipes);
+    if (!is_resource($child)) { throw new RuntimeException('Could not launch offline Weather fixture'); }
+    exit(proc_close($child));
+}
+$GLOBALS['v115_outbound_calls'] = 0;
+if (!function_exists('dns_get_record')) {
+    function dns_get_record(string $hostname, int $type): array
+    {
+        $GLOBALS['v115_outbound_calls']++;
+        return [];
+    }
+}
+if (!function_exists('gethostbynamel')) {
+    function gethostbynamel(string $hostname): array|false { return false; }
+}
+
 $cacheRoot = sys_get_temp_dir() . '/iguguru-v115-' . bin2hex(random_bytes(4));
 define('APP_WEATHER_CACHE_DIR', $cacheRoot . '/weather');
 define('APP_WEATHER_CACHE_TTL_SECONDS', 1800);
@@ -12,19 +37,6 @@ define('APP_HTTP_CONNECT_TIMEOUT_MS', 3000);
 define('APP_WEATHER_TIMEOUT_MS', 5000);
 define('APP_HTTP_USER_AGENT', 'test');
 
-function app_validate_text(mixed $value, int $maxLength, bool $allowEmpty): ?string
-{
-    if (!is_string($value) || strlen($value) > $maxLength) return null;
-    $value = trim($value);
-    if (!$allowEmpty && $value === '') return null;
-    return $value;
-}
-function app_validate_positive_int(mixed $value): ?int
-{
-    if (is_int($value)) return $value > 0 ? $value : null;
-    if (!is_string($value) || preg_match('/\A[1-9][0-9]*\z/D', $value) !== 1) return null;
-    return (int) $value;
-}
 function dashboard_widget_decode_config(mixed $value): array
 {
     if (!is_string($value) || $value === '') return [];
@@ -49,10 +61,6 @@ function dashboard_widget_validate_height(mixed $value): ?int
 {
     $v = (int) $value;
     return in_array($v, [1,2], true) ? $v : null;
-}
-function app_normalize_content_style(mixed $value): ?string
-{
-    return is_string($value) && in_array($value, ['success','primary','info','secondary','dark','warning','danger'], true) ? $value : null;
 }
 function db_table_identifier(string $name): string { return '`ig_' . $name . '`'; }
 function app_now(): string { return '2026-08-16 00:00:00'; }
@@ -118,20 +126,14 @@ require $root . '/app/air_quality.php';
 require $root . '/app/earthquake.php';
 require $root . '/app/api.php';
 
-// Use the real dispatcher/handlers with the existing fake PDO and an offline
-// transport boundary. Unexpected outbound attempts are counted, never sent.
+// Use the real dispatcher, validation and HTTP target checks with fake PDO.
+// DNS attempts are counted by the offline CLI fixture above.
 function dashboard_widget_validate_boolean(mixed $value): ?bool
 {
     if (is_bool($value)) return $value;
     if ($value === 1 || $value === '1' || $value === 'true') return true;
     if ($value === 0 || $value === '0' || $value === 'false') return false;
     return null;
-}
-$GLOBALS['v115_outbound_calls'] = 0;
-function app_validate_fetch_target(string $url, ?callable $resolver = null): array
-{
-    $GLOBALS['v115_outbound_calls']++;
-    return ['ok'=>false];
 }
 
 $pass = 0; $fail = 0;
