@@ -384,7 +384,7 @@ if (is_int($content_location)) {
                             <button type="button" class="btn btn-link information-widget-action traffic-widget-edit-trigger" data-traffic-edit-id="' . $widgetId . '" data-bs-toggle="modal" data-bs-target="#registerTrafficWidget" aria-label="このTraffic Widgetを編集"><i class="fas fa-edit" aria-hidden="true"></i></button>
                             <button type="button" class="btn btn-link information-widget-action traffic-refresh-trigger" aria-label="運行情報を更新" title="運行情報を更新"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                         </div>
-                        <div class="information-widget-body traffic-card-body" aria-live="polite"><div class="information-widget-state text-muted">運行情報を取得しています</div></div>
+                        <div class="information-widget-body traffic-card-body" tabindex="0" role="region" aria-label="運行情報一覧" aria-live="polite"><div class="information-widget-state text-muted">運行情報を取得しています</div></div>
                     </div>
                 </section>';
             continue;

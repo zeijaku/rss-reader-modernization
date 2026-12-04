@@ -195,6 +195,7 @@ php "$SCRIPT_DIR/test_current_traffic_voice.php"
 python3 "$SCRIPT_DIR/test_current_traffic_settings_contract.py"
 python3 "$SCRIPT_DIR/test_current_traffic_card_contract.py"
 node --check "$SCRIPT_DIR/test_current_traffic_card_browser.js"
+node --check "$SCRIPT_DIR/test_current_traffic_responsive_browser.js"
 python3 "$SCRIPT_DIR/test_current_information_widget_contract.py"
 
 echo 'PASS: current regression suite completed'
