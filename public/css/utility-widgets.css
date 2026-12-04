@@ -634,3 +634,133 @@
 .traffic-card .traffic-route .badge { white-space: normal; max-width: 100%; text-align: start; }
 .traffic-card .traffic-notice-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .traffic-card.traffic-compact .traffic-route { padding-block: .25rem !important; }
+
+/* Traffic responsive layout: scope every override to this card or its modal.
+ * Runtime Information Widget styles are installed later; use the Dashboard ID
+ * to keep these specific sizing rules authoritative without changing siblings. */
+#main-content .dashboard-grid > .traffic-card {
+    min-width: 0;
+    margin-bottom: 0;
+}
+#main-content .dashboard-grid > .traffic-card > .information-widget-inner {
+    box-sizing: border-box;
+    height: 320px;
+    min-height: 0;
+    min-width: 0;
+    flex: 0 0 auto;
+}
+/* Apply the saved double-height setting directly to the inner card, not
+ * through an inherited custom property. Keep the mobile cap independent. */
+#main-content .dashboard-grid > .traffic-card[data-widget-height="2"] > .information-widget-inner {
+    height: 648px !important;
+}
+#main-content .traffic-card .traffic-card-body {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: auto;
+    overflow-wrap: anywhere;
+}
+#main-content .traffic-card .traffic-card-body:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+#main-content .traffic-card .traffic-route .flex-grow-1 {
+    min-width: 0;
+}
+#main-content .traffic-card .traffic-route summary,
+#main-content .traffic-card .traffic-route a {
+    overflow-wrap: anywhere;
+    color: inherit;
+}
+#main-content .traffic-card .traffic-route a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    max-width: 100%;
+    text-decoration: underline;
+}
+#main-content .traffic-card .traffic-route summary {
+    cursor: pointer;
+    min-height: 32px;
+    padding-block: .35rem;
+}
+/* Fixed high-contrast pairs for the small semantic status labels only.
+ * All card surfaces, headings, forms and other text retain active Theme tokens. */
+#main-content .traffic-card .traffic-route .badge.text-bg-danger { color: #842029 !important; background-color: #f8d7da !important; }
+#main-content .traffic-card .traffic-route .badge.text-bg-warning { color: #664d03 !important; background-color: #fff3cd !important; }
+#main-content .traffic-card .traffic-route .badge.text-bg-info { color: #055160 !important; background-color: #cff4fc !important; }
+#main-content .traffic-card .traffic-route .badge.text-bg-success { color: #0f5132 !important; background-color: #d1e7dd !important; }
+#main-content .traffic-card .traffic-route .badge.text-bg-secondary { color: #41464b !important; background-color: #e2e3e5 !important; }
+@media (max-width: 767.98px) {
+    #main-content .dashboard-grid > .traffic-card > .information-widget-inner {
+        max-height: 75vh;
+    }
+}
+@media (pointer: coarse), (max-width: 575.98px) {
+    #main-content .traffic-card .traffic-route a,
+    #main-content .traffic-card .traffic-route summary { min-height: 44px; }
+}
+#registerTrafficWidget .modal-dialog {
+    height: calc(100% - 2 * var(--bs-modal-margin, .5rem));
+}
+#registerTrafficWidget .modal-content {
+    max-height: 100%;
+    overflow: hidden;
+}
+#trafficSettingsForm {
+    min-height: 0;
+    max-height: 100%;
+}
+#trafficSettingsForm .modal-body {
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+#trafficSettingsForm .modal-header,
+#trafficSettingsForm .modal-footer { flex-shrink: 0; }
+#trafficSettingsForm fieldset,
+#trafficSettingsForm .list-group,
+#trafficSettingsForm .list-group-item,
+#trafficSettingsForm .list-group-item > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+#trafficSettingsForm .list-group-item > button {
+    flex: 0 0 auto;
+    min-width: 44px;
+}
+#trafficSettingsForm .modal-footer .btn,
+#trafficSettingsForm .list-group-item-action,
+#trafficSettingsForm .list-group-item > button,
+#trafficSettingsForm .form-select,
+#trafficSettingsForm .form-control,
+#trafficCatalogRetry {
+    min-height: 44px;
+}
+#trafficSettingsForm #trafficRouteOptions {
+    max-height: min(15rem, 35vh);
+    overflow-x: hidden;
+}
+#trafficSettingsForm #trafficRouteOptions > .list-group-item {
+    flex: 0 0 auto;
+    white-space: normal;
+}
+#trafficSettingsForm .form-check {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding-left: 0;
+    min-height: 44px;
+}
+#trafficSettingsForm .form-check-input { flex: 0 0 auto; margin: 0; }
+#trafficSettingsForm .form-check-label {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-height: 44px;
+    overflow-wrap: anywhere;
+}
