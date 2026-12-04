@@ -500,13 +500,21 @@ const defaultFlags=["1","0","1","0","0","0","0"];
                             }
                         }
                     }
+                    console.log('PASS: Weather grid 4 widths / 2 heights at '+viewport+'px');
                     if(viewport<=360){
                         for(const modalId of ['registerWeatherWidget','changeWeatherWidget']){
                             const modal=page.locator('#'+modalId);
-                            await modal.evaluate(el=>bootstrap.Modal.getOrCreateInstance(el).show());
-                            await modal.locator('.modal-body').waitFor();
+                            // Bootstrap ignores hide() while a fade-in is still transitioning.
+                            // Wait for the documented completion event, not merely visibility.
+                            await modal.evaluate(el=>new Promise((resolve,reject)=>{
+                                const timer=setTimeout(()=>reject(new Error('Weather modal shown event timeout: '+el.id)),5000);
+                                el.addEventListener('shown.bs.modal',()=>{clearTimeout(timer);resolve();},{once:true});
+                                bootstrap.Modal.getOrCreateInstance(el).show();
+                            }));
                             const last=modal.locator('input[name="weather_show_daily_wind"]');
-                            await last.setChecked(true);
+                            const beforeChecked=await last.isChecked();
+                            await modal.locator('label[for$="WeatherShow_daily_wind"]').click();
+                            assert.equal(await last.isChecked(),!beforeChecked,'last setting label toggles checkbox '+modalId);
                             const geometry=await modal.evaluate(el=>{
                                 const body=el.querySelector('.modal-body'),footer=el.querySelector('.modal-footer');
                                 const btn=footer.querySelector('button[type=submit]').getBoundingClientRect();
@@ -515,8 +523,9 @@ const defaultFlags=["1","0","1","0","0","0","0"];
                                     target:el.querySelector('label[for$="WeatherShow_daily_wind"]').getBoundingClientRect().height};
                             });
                             assert.ok(geometry.fits&&geometry.scrolls&&geometry.footerVisible&&geometry.target>=44,modalId+' '+viewport+' '+JSON.stringify(geometry));
-                            await modal.evaluate(el=>bootstrap.Modal.getInstance(el).hide());
+                            await modal.locator('.modal-header button[data-bs-dismiss="modal"]').click();
                             await modal.waitFor({state:'hidden'});
+                            console.log('PASS: Weather '+modalId+' scroll, touch target and close at '+viewport+'px');
                         }
                     }
                 }
