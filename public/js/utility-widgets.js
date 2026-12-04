@@ -657,12 +657,33 @@
         $day.append($details);
     }
 
+    // Fixed official destinations only. Do not pass widget location, IDs, or
+    // credentials to external sites, and do not fetch/embed their content.
+    function appendWeatherOfficialLinks($body) {
+        var $links = $('<div>').addClass('weather-official-links');
+        [
+            ['https://www.jma.go.jp/bosai/nowc/', '雨雲レーダー（気象庁）'],
+            ['https://www.env.go.jp/air/portal.html', '大気環境情報（環境省）']
+        ].forEach(function (entry) {
+            $links.append($('<a>').attr({href: entry[0], target: '_blank', rel: 'noopener noreferrer'})
+                .text(entry[1]));
+        });
+        $links.append($('<div>').addClass('weather-air-quality-note text-muted')
+            .text('AQI・PM2.5・PM10・現在のUVはAir Quality Widgetで確認できます（地域は個別設定）。'));
+        $body.append($links);
+    }
+
+    function setWeatherError($card, message) {
+        common.setState($card, '.weather-card-body', message, false);
+        appendWeatherOfficialLinks($card.find('.weather-card-body').first());
+    }
+
     function renderForecast($card, forecast) {
         var current = forecast && forecast.current ? forecast.current : null;
         var days = forecast && $.isArray(forecast.days) ? forecast.days : [];
         if (!current || days.length === 0) {
             $card.removeData('weather-last-forecast');
-            common.setState($card, '.weather-card-body', '天気情報を表示出来ませんでした。', false);
+            setWeatherError($card, '天気情報を表示出来ませんでした。');
             return;
         }
         // Only retain this card's last successful response; never use a global forecast cache.
@@ -706,6 +727,7 @@
         if (display.rain_outlook) { renderWeatherRainOutlook($body, forecast); }
         if (display.current_details) { renderWeatherCurrentDetails($body, current); }
         if (display.hourly) { renderWeatherHourly($body, forecast); }
+        appendWeatherOfficialLinks($body);
         common.appendFooter($body, {
             updatedAt: forecast.updated_at,
             updatedLabel: '更新',
@@ -737,12 +759,12 @@
                 if (responseOk(data) && data.data && data.data.forecast) {
                     renderForecast($card, data.data.forecast);
                 } else {
-                    common.setState($card, '.weather-card-body', '天気情報を取得出来ませんでした。', false);
+                    setWeatherError($card, '天気情報を取得出来ませんでした。');
                 }
             })
             .fail(function (xhr, status) {
                 if ($card.data('weather-reload-after-read') === true || !$card[0].isConnected) { return; }
-                common.setState($card, '.weather-card-body', '天気情報を取得出来ませんでした。', false);
+                setWeatherError($card, '天気情報を取得出来ませんでした。');
                 if (force) {
                     showNotice(errorMessage(xhr, status), 'danger');
                 }

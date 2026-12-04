@@ -340,6 +340,28 @@
 .weather-uv-high { border-color: #e29435; }
 .weather-uv-very-high { border-color: #d75043; }
 .weather-uv-extreme { border-color: #9456b5; }
+.weather-official-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .15rem .65rem;
+    margin-top: .5rem;
+    padding-top: .25rem;
+    border-top: 1px solid var(--bs-border-color, rgba(var(--bs-body-color-rgb, 33, 37, 41), .15));
+    font-size: .72rem;
+    overflow-wrap: anywhere;
+}
+.weather-official-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    max-width: 100%;
+    text-decoration: underline;
+}
+.weather-air-quality-note { flex: 0 0 100%; min-width: 0; }
+@media (pointer: coarse), (max-width: 575.98px) {
+    .weather-official-links a { min-height: 44px; }
+}
 .weather-source { margin-top: .4rem; font-size: .65rem; text-align: right; }
 .weather-status { padding: 1rem .25rem; text-align: center; }
 .weather-stale { margin-top: .35rem; font-size: .7rem; color: var(--bs-warning-text-emphasis, #856404); }

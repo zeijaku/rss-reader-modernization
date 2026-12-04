@@ -200,6 +200,26 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             assert.equal(await compact.locator('.weather-current-details,.weather-hourly,.weather-day-details').count(),0);
             assert.equal(await compact.locator('.information-widget-stale').count(),1);
             assert.equal(await compact.locator('.information-widget-source a').getAttribute('href'),'https://open-meteo.com/');
+            const officialLinks=async target=>{
+                const links=target.locator('.weather-official-links');
+                assert.equal(await links.count(),1,'one official links block');
+                assert.deepEqual(await links.locator('a').evaluateAll(nodes=>nodes.map(a=>({
+                    href:a.getAttribute('href'),target:a.target,rel:a.rel,text:a.textContent
+                }))),[
+                    {href:'https://www.jma.go.jp/bosai/nowc/',target:'_blank',rel:'noopener noreferrer',text:'雨雲レーダー（気象庁）'},
+                    {href:'https://www.env.go.jp/air/portal.html',target:'_blank',rel:'noopener noreferrer',text:'大気環境情報（環境省）'}
+                ]);
+                assert.ok((await links.locator('.weather-air-quality-note').textContent()).includes('Air Quality Widget'));
+                assert.equal(await target.locator('.air-quality-main,.air-quality-pm').count(),0,'no duplicated Air Quality data in Weather');
+                assert.ok(await links.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'official links fit card');
+                if(width<=360)assert.ok(await links.locator('a').evaluateAll(nodes=>nodes.every(a=>a.getBoundingClientRect().height>=44)));
+            };
+            await officialLinks(card);
+            await officialLinks(legacy);
+            await officialLinks(compact);
+            const externalRequests=[];
+            page.on('request',request=>{if(/^https:\/\//.test(request.url()))externalRequests.push(request.url());});
+            const aqReadsBefore=seen.filter(d=>d.action==='airquality.current').length;
             const details=async locator=>locator.locator('.weather-current-detail').evaluateAll(nodes=>
                 Object.fromEntries(nodes.map(n=>[n.querySelector('dt').textContent,n.querySelector('dd').textContent])));
             assert.deepEqual(await details(card),{'体感温度':'10.8℃','湿度':'62%','風向':'北西','風速':'3.2 m/s',
@@ -368,6 +388,7 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             await edit.locator('button[type=submit]').click();
             await page.locator('#changeWeatherWidget').waitFor({state:'hidden'});
             assert.equal(await card.locator('.weather-day-details').count(),0,'all daily extras disabled, no empty wrapper');
+            await officialLinks(card);
             assert.equal(await dailyCards.count(),5);
             await trigger.click();
             await page.locator('#changeWeatherWidget.show').waitFor();
@@ -428,6 +449,11 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             await page.waitForFunction(()=>document.querySelector('.weather-card[data-dashboard-widget-id="81"] .weather-card-body').textContent.includes('天気情報を取得出来ませんでした'));
             await saveWeather('呉市','7',true);
             assert.equal(await card.locator('.weather-location').count(),0,'failed read cannot resurrect old forecast');
+            await officialLinks(card);
+            assert.equal(await card.locator('.information-widget-source').count(),0,'failed read does not imply data attribution');
+            assert.equal(seen.filter(d=>d.action==='airquality.current').length,aqReadsBefore,'Weather does not fetch Air Quality');
+            assert.deepEqual(externalRequests,[],'no background external navigation or resources');
+            console.log('PASS: Weather official fixed HTTPS links, safe new tab, no duplicate AQ data, compact/stale/error states at '+width+'px');
             assert.equal(raceReads.length,3);
             assert.equal(weatherLoads,1);
             assert.equal(errors.length,0,errors.join('\n'));
