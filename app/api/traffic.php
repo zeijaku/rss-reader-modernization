@@ -172,7 +172,14 @@ function api_traffic_dispatch(string $action, int $owner, array $input, ?Traffic
             }
             if (dashboard_widget_validate_boolean($input['force'] ?? false) === null) { return api_validation_error('Invalid refresh request.'); }
             // Force never bypasses the shared cache or retry gate. Stored selection only.
-            return api_success(['widget_id'=>$id]+api_traffic_status_data($config['routes'],$cache,$clock));
+            $includeVoice = dashboard_widget_validate_boolean($input['include_voice'] ?? false);
+            if ($includeVoice === null) { return api_validation_error('Invalid voice request.'); }
+            $data = api_traffic_status_data($config['routes'],$cache,$clock);
+            if ($includeVoice) {
+                require_once dirname(__DIR__).'/traffic_voice.php';
+                $data['voice'] = traffic_voice_snapshot($data);
+            }
+            return api_success(['widget_id'=>$id]+$data);
         }
         $style = app_normalize_content_style($input['widget_style'] ?? null);
         $width = dashboard_widget_validate_width($input['widget_width'] ?? null);
