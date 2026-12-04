@@ -71,6 +71,11 @@ try {
     $data = $snap['body']['data'];
     rt_check($snap['status']===200 && count($data['routes'])===2 && $data['routes'][0]['status']==='delayed' && $data['routes'][1]['data_status']==='not_provided' && $calls===3,'stored selection only, GTFS and rail');
     rt_check($data['providers'][0]['cache']['trip_updates']['state']==='refreshed' && $data['providers'][0]['sources']['trip_updates']['state']==='fresh' && !isset($data['providers'][0]['cache']['trip_updates']['body']),'cache and freshness distinct; no raw body');
+    rt_check(!isset($data['voice']),'default status response unchanged');
+    rt_check($call('traffic.status',8,$req+['include_voice'=>'1'])['status']===404 && $calls===3,'voice remains owner scoped');
+    rt_check($call('traffic.status',7,$req+['include_voice'=>'bad'])['status']===422 && $calls===3,'invalid voice flag rejected before I/O');
+    $spoken = $call('traffic.status',7,$req+['include_voice'=>'1','routes'=>['ignored']])['body']['data']['voice'];
+    rt_check(count($spoken['routes'])===2 && $spoken['routes'][0]['route_id']==='001' && $spoken['routes'][0]['max_delay_minutes']===2 && $spoken['routes'][1]['data_status']==='not_provided' && $calls===3,'voice uses stored selection and existing snapshot without extra fetch');
     rt_check($call('traffic.status',7,$req+['force'=>'1'])['status']===200 && $calls===3,'force respects cache interval');
     rt_check($call('traffic.status',7,$req+['force'=>'bad'])['status']===422 && $calls===3,'invalid force');
     $now+=91; $fail=true;
