@@ -86,10 +86,18 @@ function card(id,kind='traffic') {
             for(const viewport of viewports) {
                 await page.setViewportSize(viewport);
                 for(const width of [1,2,3,4]) for(const height of [1,2]) {
+                    // Commit the settings as actual HTML attributes before measuring
+                    // the next rendered frame; never change the expected dimensions.
+                    await page.evaluate(async ({width,height})=>{
+                        document.querySelectorAll('.traffic-card').forEach(c=>{
+                            c.setAttribute('data-widget-width',String(width));
+                            c.setAttribute('data-widget-height',String(height));
+                        });
+                        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                    },{width,height});
                     const result=await page.evaluate(({width,height})=>{
                         const grid=document.querySelector('.dashboard-grid');
                         const cards=[...grid.querySelectorAll('.traffic-card')];
-                        cards.forEach(c=>{c.dataset.widgetWidth=width;c.dataset.widgetHeight=height;});
                         const columns=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
                         const gap=parseFloat(getComputedStyle(grid).columnGap);
                         const expected=(grid.clientWidth-(columns-1)*gap)/columns*Math.min(width,columns)+gap*(Math.min(width,columns)-1);
@@ -108,6 +116,8 @@ function card(id,kind='traffic') {
                                 height:Math.abs(ir.height-target)<3,measuredHeight:ir.height,targetHeight:target,
                                 computedHeight:getComputedStyle(inner).height,computedMaxHeight:getComputedStyle(inner).maxHeight,
                                 heightSetting:card.dataset.widgetHeight,viewportHeight:innerHeight,
+                                doubleHeightSelector:inner.matches('#main-content .dashboard-grid > .traffic-card[data-widget-height="2"] > .information-widget-inner'),
+                                cardHeight:card.getBoundingClientRect().height,inlineHeight:inner.style.height,
                                 header:hr.height>=43 && buttons.every(r=>r.height>=43 && r.width>=(innerWidth<576?43:35) && r.left>=hr.left-1 && r.right<=hr.right+1),
                                 bounded:br.height>0 && body.scrollWidth<=body.clientWidth+2 && reached && wrap,
                                 contrast,details:[...body.querySelectorAll('details')].every(d=>d.open===(i===0)),
@@ -116,7 +126,7 @@ function card(id,kind='traffic') {
                     },{width,height});
                     for(const v of result){
                         const label=theme+'/'+viewport.width+'x'+viewport.height+'/'+width+'x'+height+'/'+v.mode;
-                        assert.ok(v.count===10&&v.grid&&v.height&&v.header&&v.bounded&&v.contrast>=4.5&&v.details&&v.focus,label+' '+JSON.stringify(v));
+                        assert.ok(v.count===10&&v.grid&&v.height&&v.doubleHeightSelector===(height===2)&&v.header&&v.bounded&&v.contrast>=4.5&&v.details&&v.focus,label+' '+JSON.stringify(v));
                         layouts++;
                     }
                 }

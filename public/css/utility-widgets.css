@@ -639,20 +639,20 @@
  * Runtime Information Widget styles are installed later; use the Dashboard ID
  * to keep these specific sizing rules authoritative without changing siblings. */
 #main-content .dashboard-grid > .traffic-card {
-    --traffic-card-height: 320px;
     min-width: 0;
     margin-bottom: 0;
 }
-#main-content .dashboard-grid > .traffic-card[data-widget-height="2"] {
-    --traffic-card-height: 648px;
-}
 #main-content .dashboard-grid > .traffic-card > .information-widget-inner {
     box-sizing: border-box;
-    height: var(--traffic-card-height);
-    max-height: var(--traffic-card-height);
+    height: 320px;
     min-height: 0;
     min-width: 0;
     flex: 0 0 auto;
+}
+/* Apply the saved double-height setting directly to the inner card, not
+ * through an inherited custom property. Keep the mobile cap independent. */
+#main-content .dashboard-grid > .traffic-card[data-widget-height="2"] > .information-widget-inner {
+    height: 648px !important;
 }
 #main-content .traffic-card .traffic-card-body {
     flex: 1 1 0;
