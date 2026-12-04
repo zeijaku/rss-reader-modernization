@@ -204,6 +204,7 @@ v115_check($updated && $update->params[':owner'] === 7 && $update->params[':widg
     && json_decode($update->params[':config'], true)['display'] === $partial['display'],
     'Weather update writes display config through existing owner-scoped record update');
 
+$weatherTestNow = new DateTimeImmutable('2026-01-01 23:45', new DateTimeZone('Asia/Tokyo'));
 $weatherResponse = [
     'current' => ['time' => '2026-01-01T00:00', 'temperature_2m' => 4.2, 'weather_code' => 1],
     'daily' => [
@@ -234,7 +235,7 @@ $forecast = weather_forecast($weatherConfig, true, static function (string $url)
         'precipitation_sum', 'uv_index_max', 'wind_speed_10m_max', 'wind_gusts_10m_max',
     ], 'Weather requests all D8 daily variables');
     return ['ok' => true, 'body' => json_encode($weatherResponse, JSON_THROW_ON_ERROR)];
-});
+}, $weatherTestNow);
 v115_check($forecast['temperature_change'] === ['max' => -2.1, 'min' => 1.8],
     'Weather computes location-local high and low changes across the year boundary');
 v115_check(array_column($forecast['days'], 'date') === ['2026-01-01', '2026-01-02', '2026-01-03'],
@@ -251,7 +252,7 @@ $extendedResponse['current'] += [
     'precipitation' => 0.4, 'interval' => 900, 'is_day' => 1,
 ];
 $extended = weather_forecast($weatherConfig, true, static fn(string $url): array =>
-    ['ok' => true, 'body' => json_encode($extendedResponse, JSON_THROW_ON_ERROR)]);
+    ['ok' => true, 'body' => json_encode($extendedResponse, JSON_THROW_ON_ERROR)], $weatherTestNow);
 v115_check(array_intersect_key($extended['current'], array_fill_keys($optionalCurrent, null)) === [
     'apparent_temperature' => -2.3, 'humidity' => 62.0, 'wind_speed' => 3.2, 'wind_direction' => 315.0,
     'wind_gusts' => 6.8, 'surface_pressure' => 1018.2, 'precipitation' => 0.4,
@@ -290,7 +291,7 @@ v115_check($invalid['current']['is_day'] === null, 'Weather rejects nonnumeric d
 v115_check(weather_parse_forecast('{bad', $weatherConfig) === null, 'Weather rejects invalid JSON');
 $cached = weather_forecast($weatherConfig, false, static function (string $url): array {
     throw new RuntimeException('Fresh cache must avoid a network request');
-});
+}, $weatherTestNow);
 v115_check(($cached['current']['is_day'] ?? null) === true
     && ($cached['current']['wind_speed'] ?? null) === 3.2
     && ($cached['current']['precipitation_interval_seconds'] ?? null) === 900,
@@ -325,7 +326,7 @@ $hourlyResponse['hourly']['precipitation'][27] = -1;
 $hourlyResponse['hourly']['is_day'][27] = true;
 unset($hourlyResponse['hourly']['rain'][27]);
 $hourlyForecast = weather_forecast($weatherConfig, true, static fn(string $url): array =>
-    ['ok' => true, 'body' => json_encode($hourlyResponse, JSON_THROW_ON_ERROR)]);
+    ['ok' => true, 'body' => json_encode($hourlyResponse, JSON_THROW_ON_ERROR)], $weatherTestNow);
 $hours = $hourlyForecast['hourly'];
 v115_check(count($hours) === 48 && $hours[0]['time'] === '2026-01-02T00:00'
     && $hours[47]['time'] === '2026-01-03T23:00'
@@ -349,10 +350,10 @@ v115_check($hourlyForecast['days'] === $extended['days'] && $hourlyForecast['tem
     'Weather hourly expansion preserves daily forecast and previous-day comparison');
 $hourCache = weather_forecast($weatherConfig, false, static function (string $url): array {
     throw new RuntimeException('Hourly cache must avoid a network request');
-});
+}, $weatherTestNow);
 v115_check($hourCache['hourly'] == $hours && $hourCache['current']['time'] === '2026-01-01T23:30',
     'Weather hourly cache round-trip');
-$hourStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok' => false]);
+$hourStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok' => false], $weatherTestNow);
 v115_check($hourStale['stale'] === true && $hourStale['hourly'] == $hours,
     'Weather hourly data retains stale flag on fetch failure');
 $invalidTime = $hourlyResponse;
@@ -445,7 +446,7 @@ $dailyResponse['daily'] += [
     'wind_gusts_10m_max'=>[99, 8.56, 0],
 ];
 $dailyExtended = weather_forecast($weatherConfig, true, static fn(string $url): array =>
-    ['ok'=>true, 'body'=>json_encode($dailyResponse, JSON_THROW_ON_ERROR)]);
+    ['ok'=>true, 'body'=>json_encode($dailyResponse, JSON_THROW_ON_ERROR)], $weatherTestNow);
 v115_check(array_intersect_key($dailyExtended['days'][0], $dailyKeys) === [
     'precipitation_sum'=>12.3,'uv_index_max'=>5.9,'uv_label'=>'中程度','wind_speed_max'=>4.3,'wind_gusts_max'=>8.6,
 ], 'Weather daily values keep date index after yesterday exclusion and normalize units');
@@ -494,11 +495,66 @@ foreach ([3,5,7] as $count) {
 }
 $dailyCache = weather_forecast($weatherConfig, false, static function (string $url): array {
     throw new RuntimeException('Extended daily fresh cache must avoid network');
-});
-$dailyStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok'=>false]);
+}, $weatherTestNow);
+$dailyStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok'=>false], $weatherTestNow);
 v115_check($dailyCache['days'] == $dailyExtended['days'] && $dailyStale['days'] == $dailyExtended['days']
     && $dailyStale['stale'] === true, 'Weather extended daily cache round-trip and stale fallback');
 
+// D13-A: date context is computed on read; a date change triggers one normal
+// fetch even within TTL. The raw cache and original time-series remain intact.
+v115_check($dailyCache['forecast_context'] === [
+    'local_date'=>'2026-01-01','reference_date'=>'2026-01-01',
+    'reference_source'=>'current_time','date_status'=>'same_day',
+] && $dailyCache['stale'] === false, 'Weather fresh same-day context');
+$midnight = new DateTimeImmutable('2026-01-01T15:00:00Z'); // Jan 2 in Tokyo
+$path = weather_cache_path($weatherConfig);
+$beforeMidnight = file_get_contents($path);
+$calls = 0;
+$rolled = weather_forecast($weatherConfig, false, static function (string $url) use (&$calls): array {
+    $calls++;
+    return ['ok'=>false];
+}, $midnight);
+v115_check($calls === 1 && $rolled['stale'] === true
+    && $rolled['forecast_context']['local_date'] === '2026-01-02'
+    && $rolled['forecast_context']['reference_date'] === '2026-01-01'
+    && $rolled['forecast_context']['date_status'] === 'past_date'
+    && $rolled['rain_outlook'] === $dailyExtended['rain_outlook']
+    && $rolled['days'] == $dailyExtended['days']
+    && $rolled['hourly'] == $dailyExtended['hourly']
+    && file_get_contents($path) === $beforeMidnight,
+    'Weather local midnight bypasses fresh TTL, retains dated stale snapshot without rewriting cache');
+$nextResponse = $dailyResponse;
+$nextResponse['current']['time'] = '2026-01-02T00:00';
+$newDay = weather_forecast($weatherConfig, false, static function (string $url) use (&$calls, $nextResponse): array {
+    $calls++;
+    return ['ok'=>true,'body'=>json_encode($nextResponse, JSON_THROW_ON_ERROR)];
+}, $midnight);
+v115_check($calls === 2 && !$newDay['stale'] && $newDay['forecast_context']['date_status'] === 'same_day'
+    && $newDay['days'][0]['date'] === '2026-01-02' && $newDay['rain_outlook']['today']['date'] === '2026-01-02',
+    'Weather successful date rollover retrieves new dated forecast');
+v115_check(!array_key_exists('forecast_context', weather_cache_read($weatherConfig) ?? []),
+    'Weather response context does not enter shared cache');
+$future = weather_forecast_context($dailyExtended, $weatherConfig, new DateTimeImmutable('2025-12-31T12:00:00Z'));
+v115_check($future['stale'] && $future['forecast_context']['date_status'] === 'future_date',
+    'Weather future reference cannot be labeled fresh');
+$unknown = weather_forecast_context(['current'=>['time'=>'invalid'],'days'=>[['date'=>'2026-02-30']]], $weatherConfig, $midnight);
+v115_check($unknown['stale'] && $unknown['forecast_context']['reference_date'] === null
+    && $unknown['forecast_context']['date_status'] === 'unknown', 'Weather unknown date is not invented');
+$cacheEnvelope = json_decode((string) file_get_contents($path), true, 32, JSON_THROW_ON_ERROR);
+$cacheEnvelope['cached_at'] = time() - APP_WEATHER_CACHE_TTL_SECONDS - 1;
+file_put_contents($path, json_encode($cacheEnvelope, JSON_THROW_ON_ERROR));
+v115_check(weather_cache_read($weatherConfig) === null && weather_cache_read($weatherConfig, true) !== null,
+    'Weather fresh TTL and stale fallback remain unchanged');
+$cacheEnvelope['cached_at'] = time() - 86401;
+file_put_contents($path, json_encode($cacheEnvelope, JSON_THROW_ON_ERROR));
+v115_check(weather_cache_read($weatherConfig, true) === null, 'Weather rejects cache older than 24 hours');
+$cacheEnvelope['cached_at'] = time() + 3600;
+file_put_contents($path, json_encode($cacheEnvelope, JSON_THROW_ON_ERROR));
+v115_check(weather_cache_read($weatherConfig, true) === null, 'Weather rejects future cache creation time');
+file_put_contents($path, '{bad');
+v115_check(weather_cache_read($weatherConfig, true) === null, 'Weather rejects corrupt cache JSON');
+file_put_contents($path, str_repeat('x', 131073));
+v115_check(weather_cache_read($weatherConfig, true) === null, 'Weather rejects oversized cache');
 $weatherResponse['daily']['temperature_2m_min'][0] = null;
 $forecast = weather_parse_forecast(json_encode($weatherResponse, JSON_THROW_ON_ERROR), $weatherConfig);
 v115_check(is_array($forecast) && $forecast['temperature_change'] === null && count($forecast['days']) === 3,
@@ -536,10 +592,12 @@ weather_cache_write($weatherConfig, $weatherPayload);
 v115_check((weather_cache_read($weatherConfig, false)['current']['temperature'] ?? null) === 30.1, 'Weather shared cache remains readable');
 $legacyCached = weather_forecast($weatherConfig, false, static function (string $url): array {
     throw new RuntimeException('Legacy fresh cache must remain usable');
-});
+}, new DateTimeImmutable('2026-08-15T14:45:00Z'));
 v115_check($legacyCached['current']['temperature'] === 30.1 && !isset($legacyCached['current']['humidity'])
     && !isset($legacyCached['hourly']) && !isset($legacyCached['rain_outlook'])
-    && !array_key_exists('uv_index_max', $legacyCached['days'][0]),
+    && !array_key_exists('uv_index_max', $legacyCached['days'][0])
+    && $legacyCached['forecast_context']['reference_source'] === 'first_forecast_day'
+    && $legacyCached['forecast_context']['date_status'] === 'same_day',
     'Weather reads a legacy fresh cache without fabricating new values');
 $legacyStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok' => false]);
 v115_check($legacyStale['stale'] === true && $legacyStale['current']['temperature'] === 30.1

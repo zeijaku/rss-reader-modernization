@@ -702,7 +702,7 @@
         var change = forecast.temperature_change;
         if (display.temperature_change && change && Number.isFinite(change.max) && Number.isFinite(change.min)) {
             $body.append($('<div class="weather-temperature-change">').append(
-                $('<strong>').text('前日比'),
+                $('<strong>').text(forecast.forecast_context && forecast.forecast_context.date_status !== 'same_day' ? '取得時点の前日比' : '前日比'),
                 $('<span>').text('最高 ' + formatTemperatureChange(change.max)),
                 $('<span>').text('最低 ' + formatTemperatureChange(change.min))
             ));
@@ -722,7 +722,14 @@
         });
         $body.append($days);
         if (forecast.stale === true) {
-            common.appendStale($body);
+            common.appendStale($body, '最新情報ではない可能性があります。取得時点の予報を表示しています。');
+        }
+        var context = forecast.forecast_context;
+        if (context && context.date_status !== 'same_day') {
+            var referenceDate = weatherRainLocalTime(typeof context.reference_date === 'string' ? context.reference_date + 'T00:00' : null);
+            $body.append($('<div>').addClass('weather-stale weather-date-context')
+                .text(referenceDate ? '取得時点の予報日：' + referenceDate.slice(0, 10) + '（現地日付）。現在の予報日とは異なります。'
+                    : '予報の基準日を確認できません。'));
         }
         if (display.rain_outlook) { renderWeatherRainOutlook($body, forecast); }
         if (display.current_details) { renderWeatherCurrentDetails($body, current); }

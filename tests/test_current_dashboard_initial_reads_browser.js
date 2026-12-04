@@ -88,7 +88,9 @@ const defaultFlags=["1","0","1","0","0","0","0"];
                             body={ok:true,data:{forecast:{...weatherBase,current,stale:d.widget_id!=='81'||weatherRefreshed,
                                 ...(d.widget_id==='81'?{days:weatherRefreshed?[invalidDaily,...weatherDays.slice(1,5)]:weatherDays.slice(0,width===1280?7:3),
                                     hourly:weatherRefreshed?[]:weatherHours,
-                                    rain_outlook:weatherRefreshed?refreshedOutlook:rainOutlook}:{})}}};
+                                    rain_outlook:weatherRefreshed?refreshedOutlook:rainOutlook,
+                                    forecast_context:{local_date:weatherRefreshed?'2026-12-05':'2026-12-04',reference_date:'2026-12-04',
+                                        reference_source:'current_time',date_status:weatherRefreshed?'past_date':'same_day'}}:{})}}};
                             if(weatherRace&&d.widget_id==='81'){
                                 const read={location:locationAtRead,days:daysAtRead,force:d.force};
                                 const index=raceReads.push(read);
@@ -228,6 +230,7 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             assert.equal(await card.locator('.weather-current-temp').textContent(),'12.4℃');
             assert.equal(await card.locator('.weather-day-rain').first().textContent(),'降水 0%');
             assert.equal(await card.locator('.weather-temperature-change').count(),1);
+            assert.equal(await card.locator('.weather-date-context').count(),0);
             assert.equal(await legacy.locator('.information-widget-stale').count(),1);
             assert.ok(Object.values(await details(legacy)).every(value=>value==='—'));
             assert.equal(await legacy.locator('.weather-current-icon i').getAttribute('class'),'fas fa-sun');
@@ -318,6 +321,9 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             assert.equal(await card.locator('.weather-hourly-empty').textContent(),'時間別予報は取得できていません。');
             assert.equal(await card.locator('.weather-hourly-item').count(),0);
             assert.equal(await outlook.locator('.weather-rain-warning').count(),1);
+            assert.ok((await card.locator('.weather-date-context').textContent()).includes('2026-12-04'));
+            assert.equal(await card.locator('.weather-temperature-change strong').textContent(),'取得時点の前日比');
+            assert.equal(await rainDays.nth(0).locator('.weather-rain-date').textContent(),'取得時点の今日（2026-12-04）');
             assert.equal(await card.locator('.information-widget-stale').count(),1);
             assert.equal(await rainDays.nth(0).locator('.weather-rain-status').textContent(),'雪の予測あり');
             assert.equal(await rainDays.nth(0).locator('.weather-rain-status i').getAttribute('class'),'fas fa-snowflake');

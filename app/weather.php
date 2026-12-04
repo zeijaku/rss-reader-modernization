@@ -636,8 +636,46 @@ function weather_parse_forecast(string $body, array $config): ?array
     ];
 }
 
+/**
+ * Describe the snapshot's calendar date without rewriting any forecast values.
+ * Legacy caches lack current.time; the first valid forecast date is a fallback,
+ * not an observation timestamp. Context is calculated per response, not cached.
+ */
+function weather_forecast_context(array $forecast, array $config, ?DateTimeImmutable $now = null): array
+{
+    $timezone = new DateTimeZone($config['timezone']);
+    $localDate = ($now ?? new DateTimeImmutable('now'))->setTimezone($timezone)->format('Y-m-d');
+    $reference = weather_local_time($forecast['current']['time'] ?? null, $timezone);
+    $referenceDate = $reference?->format('Y-m-d');
+    $referenceSource = $reference !== null ? 'current_time' : null;
+    if ($referenceDate === null) {
+        $date = $forecast['days'][0]['date'] ?? null;
+        $day = is_string($date) ? weather_local_time($date . 'T00:00', $timezone) : null;
+        if ($day !== null) {
+            $referenceDate = $day->format('Y-m-d');
+            $referenceSource = 'first_forecast_day';
+        }
+    }
+    $status = match (true) {
+        $referenceDate === null => 'unknown',
+        $referenceDate < $localDate => 'past_date',
+        $referenceDate > $localDate => 'future_date',
+        default => 'same_day',
+    };
+    $forecast['forecast_context'] = [
+        'local_date' => $localDate,
+        'reference_date' => $referenceDate,
+        'reference_source' => $referenceSource,
+        'date_status' => $status,
+    ];
+    if ($status !== 'same_day') {
+        $forecast['stale'] = true;
+    }
+    return $forecast;
+}
+
 /** @return array<string,mixed> */
-function weather_forecast(array $config, bool $force = false, ?callable $fetcher = null): array
+function weather_forecast(array $config, bool $force = false, ?callable $fetcher = null, ?DateTimeImmutable $now = null): array
 {
     $config = weather_widget_config_from_storage(dashboard_widget_encode_config($config));
     if ($config['location_name'] === '') {
@@ -646,7 +684,10 @@ function weather_forecast(array $config, bool $force = false, ?callable $fetcher
     if (!$force) {
         $cached = weather_cache_read($config);
         if ($cached !== null) {
-            return $cached;
+            $cached = weather_forecast_context($cached, $config, $now);
+            if ($cached['forecast_context']['date_status'] === 'same_day' && ($cached['stale'] ?? false) !== true) {
+                return $cached;
+            }
         }
     }
     $url = APP_WEATHER_FORECAST_URL . '?' . http_build_query([
@@ -667,13 +708,13 @@ function weather_forecast(array $config, bool $force = false, ?callable $fetcher
         $forecast = weather_parse_forecast($response['body'], $config);
         if ($forecast !== null) {
             weather_cache_write($config, $forecast);
-            return $forecast;
+            return weather_forecast_context($forecast, $config, $now);
         }
     }
     $stale = weather_cache_read($config, true);
     if ($stale !== null) {
         $stale['stale'] = true;
-        return $stale;
+        return weather_forecast_context($stale, $config, $now);
     }
     throw new RuntimeException('Weather forecast could not be retrieved.');
 }
