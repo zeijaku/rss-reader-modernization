@@ -187,6 +187,41 @@
 .weather-current-detail dt { color: var(--bs-secondary-color, #6c757d); font-weight: 400; }
 .weather-current-detail dd { margin: 0; font-weight: 600; }
 
+.weather-rain-outlook {
+    min-width: 0;
+    margin-top: .5rem;
+    padding-top: .4rem;
+    border-top: 1px solid var(--bs-border-color, rgba(var(--bs-body-color-rgb, 33, 37, 41), .15));
+    font-size: .76rem;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+.weather-rain-heading { font-weight: 600; }
+.weather-rain-days {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .3rem;
+    margin: .3rem 0;
+}
+.weather-rain-day {
+    min-width: 0;
+    padding: .3rem .4rem;
+    border: 1px solid var(--bs-border-color, rgba(var(--bs-body-color-rgb, 33, 37, 41), .15));
+    border-radius: .25rem;
+}
+.weather-rain-date, .weather-rain-note, .weather-rain-empty, .weather-rain-probability { font-size: .68rem; }
+.weather-rain-status, .weather-rain-advice {
+    display: flex;
+    align-items: baseline;
+    gap: .3rem;
+    font-weight: 600;
+}
+.weather-rain-status i, .weather-rain-advice i { flex: 0 0 1.15em; text-align: center; }
+.weather-rain-onset { margin: .15rem 0; }
+.weather-rain-warning { color: var(--bs-warning-text-emphasis, #856404); font-size: .72rem; }
+#main-content[data-dashboard-theme="bootstrap-solar"] .weather-rain-warning,
+#main-content[data-dashboard-theme="bootstrap-slate"] .weather-rain-warning { color: var(--bs-warning, #ffc107); }
+
 .weather-hourly {
     min-width: 0;
     margin-top: .55rem;

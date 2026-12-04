@@ -523,6 +523,88 @@
         $body.append($section);
     }
 
+    function weatherRainLocalTime(value) {
+        return typeof value === 'string' && /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
+            ? value : null;
+    }
+
+    function renderWeatherRainOutlook($body, forecast) {
+        var outlook = forecast.rain_outlook;
+        var $section = $('<section>').addClass('weather-rain-outlook');
+        $section.append($('<div>').addClass('weather-rain-heading').text('降雨予測・傘判定'));
+        var asOf = outlook && weatherRainLocalTime(outlook.as_of);
+        if (!asOf) {
+            $section.append($('<div>').addClass('weather-rain-empty text-muted').text('降雨予測は取得できていません。'));
+            $body.append($section);
+            return;
+        }
+        // Dates are location-local. Never reinterpret them in the browser timezone.
+        $section.append($('<div>').addClass('weather-rain-note text-muted')
+            .text('予報基準：' + asOf.replace('T', ' ') + '（現地時刻）'));
+        if (forecast.stale === true) {
+            $section.append($('<div>').addClass('weather-rain-warning')
+                .text('以前の予報です。外出前に最新情報を確認してください。'));
+        }
+        var statuses = {
+            rain_expected: ['雨の予測あり', 'fas fa-cloud-rain'],
+            mixed_expected: ['雨・雪の予測あり', 'fas fa-cloud-rain'],
+            snow_expected: ['雪の予測あり', 'fas fa-snowflake'],
+            precipitation_expected: ['降水の予測あり（種類不明）', 'fas fa-cloud'],
+            possible: ['降水の可能性あり', 'fas fa-cloud'],
+            low: ['降水の可能性は低い', 'fas fa-sun'],
+            unknown: ['降雨予測は不明', 'fas fa-question-circle']
+        };
+        var advice = {
+            strongly_recommended: ['傘の携帯を強く推奨', 'fas fa-umbrella'],
+            recommended: ['傘の携帯を推奨', 'fas fa-umbrella'],
+            consider: ['傘の携帯を検討', 'fas fa-umbrella'],
+            not_needed: ['傘は原則不要', 'fas fa-check-circle'],
+            unknown: ['傘の必要性は不明', 'fas fa-question-circle']
+        };
+        var $days = $('<div>').addClass('weather-rain-days');
+        ['today', 'tomorrow'].forEach(function (key) {
+            var day = outlook[key] || {};
+            var status = Object.prototype.hasOwnProperty.call(statuses, day.status) ? day.status : 'unknown';
+            var recommendation = Object.prototype.hasOwnProperty.call(advice, day.umbrella_advice) ? day.umbrella_advice : 'unknown';
+            if (day.coverage_complete !== true) {
+                if (status === 'low') { status = 'unknown'; }
+                if (recommendation === 'not_needed') { recommendation = 'unknown'; }
+            }
+            var date = weatherRainLocalTime(typeof day.date === 'string' ? day.date + 'T00:00' : null);
+            var $day = $('<div>').addClass('weather-rain-day');
+            $day.append($('<div>').addClass('weather-rain-date')
+                .text((key === 'today' ? '取得時点の今日' : '取得時点の明日') + (date ? '（' + date.slice(0, 10) + '）' : '')));
+            $day.append($('<div>').addClass('weather-rain-status').append(
+                $('<i aria-hidden="true">').addClass(statuses[status][1]),
+                $('<span>').text(statuses[status][0])
+            ));
+            var from = weatherRainLocalTime(day.start_from);
+            var until = weatherRainLocalTime(day.start_until);
+            if ((status === 'rain_expected' || status === 'mixed_expected') && from && until && from < until) {
+                var endLabel = until.slice(0, 10) === from.slice(0, 10) ? until.slice(11)
+                    : until.slice(0, 10) + ' ' + until.slice(11);
+                var interval = from.slice(11) + '～' + endLabel;
+                var label = day.start_interval_in_progress === true ? '基準時刻を含む雨の予測：'
+                    : day.coverage_complete === true ? '最初の雨予測：' : '確認できた雨の予測：';
+                $day.append($('<div>').addClass('weather-rain-onset').text(label + interval + '頃'));
+            }
+            var probability = day.max_precipitation_probability;
+            $day.append($('<div>').addClass('weather-rain-probability text-muted')
+                .text('最大降水確率：' + weatherNumber(Number.isFinite(probability) && probability >= 0 && probability <= 100 ? probability : null, '%')));
+            $day.append($('<div>').addClass('weather-rain-advice').append(
+                $('<i aria-hidden="true">').addClass(advice[recommendation][1]),
+                $('<span>').text(advice[recommendation][0])
+            ));
+            if (day.coverage_complete !== true) {
+                $day.append($('<div>').addClass('weather-rain-note text-muted').text('一部の予報が不足しています。'));
+            }
+            $days.append($day);
+        });
+        $section.append($days);
+        $section.append($('<div>').addClass('weather-rain-note text-muted').text('時間帯は目安です。傘判定は予報に基づく参考情報です。'));
+        $body.append($section);
+    }
+
     function renderForecast($card, forecast) {
         var current = forecast && forecast.current ? forecast.current : null;
         var days = forecast && $.isArray(forecast.days) ? forecast.days : [];
@@ -564,6 +646,7 @@
         if (forecast.stale === true) {
             common.appendStale($body);
         }
+        renderWeatherRainOutlook($body, forecast);
         renderWeatherCurrentDetails($body, current);
         renderWeatherHourly($body, forecast);
         common.appendFooter($body, {

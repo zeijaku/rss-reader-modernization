@@ -20,6 +20,16 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
                 icon:i===1?null:'fas fa-sun',precipitation_probability:i===1?null:i===2?80:0,
                 precipitation:i===1?null:i===2?1.2:0,is_day:i>=10
             }));
+            const rainOutlook={as_of:'2026-12-04T21:30',
+                today:{date:'2026-12-04',status:'rain_expected',start_from:'2026-12-04T23:00',
+                    start_until:'2026-12-05T00:00',start_interval_in_progress:false,max_precipitation_probability:80,
+                    coverage_complete:true,umbrella_advice:'strongly_recommended',umbrella_recommended:true},
+                tomorrow:{date:'2026-12-05',status:'low',start_from:null,start_until:null,
+                    max_precipitation_probability:0,coverage_complete:true,umbrella_advice:'not_needed',umbrella_recommended:false}};
+            const refreshedOutlook={...rainOutlook,today:{...rainOutlook.today,status:'snow_expected',
+                    start_from:null,start_until:null,umbrella_advice:'unknown',umbrella_recommended:null},
+                tomorrow:{...rainOutlook.tomorrow,status:'low',coverage_complete:false,
+                    umbrella_advice:'not_needed',max_precipitation_probability:null}};
             const tag=n=>'<script src="/js/'+n+'"></script>';
             const scripts=['jquery-3.7.1.min.js','bootstrap.bundle-5.3.8.min.js','clock-timer.js',
                 'dashboard-core.js','notification-center.js','utility-widgets.js','connection-monitor.js','x-widget.js','mail-widget.js'];
@@ -46,8 +56,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
                                 humidity:weatherRefreshed?'0':62,wind_speed:weatherRefreshed?0:3.2,wind_direction:315,
                                 wind_gusts:6.8,surface_pressure:1018.2,precipitation:0,precipitation_interval_seconds:900,
                                 is_day:weatherRefreshed?true:false}:weatherBase.current;
-                            body={ok:true,data:{forecast:{...weatherBase,current,stale:d.widget_id==='82',
-                                ...(d.widget_id==='81'?{hourly:weatherRefreshed?[]:weatherHours}:{})}}};
+                            body={ok:true,data:{forecast:{...weatherBase,current,stale:d.widget_id==='82'||weatherRefreshed,
+                                ...(d.widget_id==='81'?{hourly:weatherRefreshed?[]:weatherHours,
+                                    rain_outlook:weatherRefreshed?refreshedOutlook:rainOutlook}:{})}}};
                         }
                         if(d.action==='widget.list'&&d.widget_location===failedLocation){
                             status=503;body={ok:false,error:{code:'dashboard_widget_unavailable',message:'fixture'}};
@@ -168,12 +179,39 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             assert.ok(await hourly.locator('.weather-hourly-scroll').evaluate(el=>el.scrollWidth>el.clientWidth));
             assert.ok(await card.locator('.weather-card-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
             assert.equal(await legacy.locator('.weather-hourly-empty').textContent(),'時間別予報は取得できていません。');
+            const outlook=card.locator('.weather-rain-outlook');
+            const rainDays=outlook.locator('.weather-rain-day');
+            assert.equal(await rainDays.count(),2);
+            assert.equal(await rainDays.nth(0).locator('.weather-rain-date').textContent(),'取得時点の今日（2026-12-04）');
+            assert.equal(await rainDays.nth(1).locator('.weather-rain-date').textContent(),'取得時点の明日（2026-12-05）');
+            assert.equal(await rainDays.nth(0).locator('.weather-rain-status').textContent(),'雨の予測あり');
+            assert.equal(await rainDays.nth(0).locator('.weather-rain-onset').textContent(),'最初の雨予測：23:00～2026-12-05 00:00頃');
+            assert.equal(await rainDays.nth(0).locator('.weather-rain-advice').textContent(),'傘の携帯を強く推奨');
+            assert.equal(await rainDays.nth(0).locator('.weather-rain-advice i').getAttribute('class'),'fas fa-umbrella');
+            assert.equal(await rainDays.nth(1).locator('.weather-rain-probability').textContent(),'最大降水確率：0%');
+            assert.equal(await rainDays.nth(1).locator('.weather-rain-advice').textContent(),'傘は原則不要');
+            assert.equal(await rainDays.nth(1).locator('.weather-rain-onset').count(),0);
+            assert.equal(await outlook.locator('.weather-rain-warning').count(),0);
+            assert.ok((await outlook.textContent()).includes('予報基準：2026-12-04 21:30（現地時刻）'));
+            assert.equal(await legacy.locator('.weather-rain-empty').textContent(),'降雨予測は取得できていません。');
+            assert.equal(await legacy.locator('.weather-rain-day').count(),0);
+            assert.ok(await outlook.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
             weatherRefreshed=true;
             await card.locator('.weather-refresh-trigger').click();
             await card.locator('.weather-current-icon i.fa-sun').waitFor();
             const refreshed=await details(card);
             assert.equal(await card.locator('.weather-hourly-empty').textContent(),'時間別予報は取得できていません。');
             assert.equal(await card.locator('.weather-hourly-item').count(),0);
+            assert.equal(await outlook.locator('.weather-rain-warning').count(),1);
+            assert.equal(await card.locator('.information-widget-stale').count(),1);
+            assert.equal(await rainDays.nth(0).locator('.weather-rain-status').textContent(),'雪の予測あり');
+            assert.equal(await rainDays.nth(0).locator('.weather-rain-status i').getAttribute('class'),'fas fa-snowflake');
+            assert.equal(await rainDays.nth(0).locator('.weather-rain-onset').count(),0);
+            assert.equal(await rainDays.nth(0).locator('.weather-rain-advice').textContent(),'傘の必要性は不明');
+            assert.equal(await rainDays.nth(1).locator('.weather-rain-status').textContent(),'降雨予測は不明');
+            assert.equal(await rainDays.nth(1).locator('.weather-rain-advice').textContent(),'傘の必要性は不明');
+            assert.equal(await rainDays.nth(1).locator('.weather-rain-probability').textContent(),'最大降水確率：—');
+            assert.equal(await rainDays.nth(1).locator('.weather-rain-note').textContent(),'一部の予報が不足しています。');
             assert.equal(refreshed['体感温度'],'—');
             assert.equal(refreshed['湿度'],'—','nonnumeric payload is not displayed as zero');
             assert.equal(refreshed['風向'],'無風');
@@ -181,7 +219,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             assert.equal(refreshed['降水量（直前15分）'],'0 mm');
             assert.ok(seen.some(d=>d.action==='weather.forecast'&&d.widget_id==='81'&&d.force==='1'));
             assert.equal(errors.length,0,errors.join('\n'));
-            console.log('PASS: Weather current and hourly, 12 slots, charts, midnight, night icon, zero/missing, legacy/stale, scroll and refresh at '+width+'px');
+            console.log('PASS: Weather current, hourly, rain outlook, midnight, umbrella, snow, unknown, legacy/stale, scroll and refresh at '+width+'px');
             await context.close();
         }
     }finally{await browser.close();}
