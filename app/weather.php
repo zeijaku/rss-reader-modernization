@@ -5,7 +5,7 @@ declare(strict_types=1);
 const WEATHER_GEOCODING_HOST = 'geocoding-api.open-meteo.com';
 const WEATHER_FORECAST_HOST = 'api.open-meteo.com';
 
-/** @return array{schema:int,title:string,location_query:string,location_name:string,latitude:float,longitude:float,timezone:string,forecast_days:int} */
+/** @return array{schema:int,title:string,location_query:string,location_name:string,latitude:float,longitude:float,timezone:string,forecast_days:int,display:array<string,bool>} */
 function weather_widget_defaults(): array
 {
     return [
@@ -17,7 +17,58 @@ function weather_widget_defaults(): array
         'longitude' => 0.0,
         'timezone' => 'Asia/Tokyo',
         'forecast_days' => 3,
+        'display' => weather_widget_display_defaults(),
     ];
+}
+
+/** @return array<string,bool> */
+function weather_widget_display_defaults(): array
+{
+    return [
+        'temperature_change' => true,
+        'current_details' => false,
+        'rain_outlook' => true,
+        'hourly' => false,
+        'daily_precipitation' => false,
+        'daily_uv' => false,
+        'daily_wind' => false,
+    ];
+}
+
+/** Only known boolean settings are retained; legacy/malformed storage uses safe defaults. */
+function weather_widget_display_from_storage(mixed $value): array
+{
+    $display = weather_widget_display_defaults();
+    if (is_array($value)) {
+        foreach ($display as $key => $default) {
+            if (is_bool($value[$key] ?? null)) {
+                $display[$key] = $value[$key];
+            }
+        }
+    }
+    return $display;
+}
+
+/** @return array<string,bool>|null */
+function weather_widget_display_from_input(array $input, mixed $previous = null): ?array
+{
+    $display = weather_widget_display_from_storage($previous);
+    foreach ($display as $key => $default) {
+        $field = 'weather_show_' . $key;
+        if (!array_key_exists($field, $input)) {
+            continue;
+        }
+        $value = match ($input[$field]) {
+            true, 1, '1' => true,
+            false, 0, '0' => false,
+            default => null,
+        };
+        if ($value === null) {
+            return null;
+        }
+        $display[$key] = $value;
+    }
+    return $display;
 }
 
 function weather_widget_validate_title(mixed $value): ?string
@@ -56,7 +107,7 @@ function weather_validate_timezone(mixed $value): ?string
     return information_widget_validate_timezone($value);
 }
 
-/** @return array{schema:int,title:string,location_query:string,location_name:string,latitude:float,longitude:float,timezone:string,forecast_days:int} */
+/** @return array{schema:int,title:string,location_query:string,location_name:string,latitude:float,longitude:float,timezone:string,forecast_days:int,display:array<string,bool>} */
 function weather_widget_config_from_storage(mixed $value): array
 {
     $defaults = weather_widget_defaults();
@@ -80,6 +131,7 @@ function weather_widget_config_from_storage(mixed $value): array
         'longitude' => $longitude,
         'timezone' => $timezone,
         'forecast_days' => $days ?? $defaults['forecast_days'],
+        'display' => weather_widget_display_from_storage($config['display'] ?? null),
     ];
 }
 
@@ -626,14 +678,22 @@ function weather_forecast(array $config, bool $force = false, ?callable $fetcher
     throw new RuntimeException('Weather forecast could not be retrieved.');
 }
 
-/** @return array{schema:int,title:string,location_query:string,location_name:string,latitude:float,longitude:float,timezone:string,forecast_days:int}|null */
-function weather_widget_config_from_input(array $input, ?callable $geocoder = null): ?array
+/** @return array{schema:int,title:string,location_query:string,location_name:string,latitude:float,longitude:float,timezone:string,forecast_days:int,display:array<string,bool>}|null */
+function weather_widget_config_from_input(array $input, ?callable $geocoder = null, ?array $currentConfig = null): ?array
 {
     $title = weather_widget_validate_title($input['weather_title'] ?? null);
     $locationQuery = information_widget_validate_location_query($input['weather_location'] ?? null);
     $days = weather_widget_validate_forecast_days($input['weather_forecast_days'] ?? null);
-    if ($title === null || $locationQuery === null || $days === null) {
+    $display = weather_widget_display_from_input($input, $currentConfig['display'] ?? null);
+    if ($title === null || $locationQuery === null || $days === null || $display === null) {
         return null;
+    }
+    // Reuse the already validated, owner-scoped config for an unchanged location.
+    if ($currentConfig !== null && hash_equals((string) $currentConfig['location_query'], $locationQuery)) {
+        $currentConfig['title'] = $title;
+        $currentConfig['forecast_days'] = $days;
+        $currentConfig['display'] = $display;
+        return $currentConfig;
     }
     $location = information_widget_resolve_location($locationQuery, $geocoder);
     if ($location === null) {
@@ -648,6 +708,7 @@ function weather_widget_config_from_input(array $input, ?callable $geocoder = nu
         'longitude' => $location['longitude'],
         'timezone' => $location['timezone'],
         'forecast_days' => $days,
+        'display' => $display,
     ];
 }
 

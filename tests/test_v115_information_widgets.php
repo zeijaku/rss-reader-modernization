@@ -144,6 +144,66 @@ v115_check(is_array($weatherConfig) && $weatherConfig['location_name']==='広島
 v115_check(is_array($sunConfig) && $sunConfig['latitude']===34.3853, 'Sun Moon uses shared location');
 v115_check(is_array($airConfig) && $airConfig['timezone']==='Asia/Tokyo', 'Air Quality uses shared location');
 
+// D9: display preferences are owner-specific widget configuration, never forecast cache data.
+$defaultDisplay = [
+    'temperature_change'=>true,'current_details'=>false,'rain_outlook'=>true,'hourly'=>false,
+    'daily_precipitation'=>false,'daily_uv'=>false,'daily_wind'=>false,
+];
+$settingsInput = ['weather_title'=>'Weather','weather_location'=>'広島市','weather_forecast_days'=>'3'];
+v115_check($weatherConfig['display'] === $defaultDisplay, 'Weather legacy create uses compact display defaults');
+$oldConfig = $weatherConfig;
+unset($oldConfig['display']);
+v115_check(weather_widget_config_from_storage(dashboard_widget_encode_config($oldConfig))['display'] === $defaultDisplay,
+    'Weather existing stored config receives display defaults without migration');
+$chosen = weather_widget_config_from_input($settingsInput + [
+    'weather_show_temperature_change'=>'0','weather_show_current_details'=>'1','weather_show_rain_outlook'=>false,
+    'weather_show_hourly'=>1,'weather_show_daily_precipitation'=>true,'weather_show_daily_uv'=>0,
+    'weather_show_daily_wind'=>'1','weather_show_current'=>'0','weather_show_daily'=>'0',
+], $geo);
+$chosenDisplay = [
+    'temperature_change'=>false,'current_details'=>true,'rain_outlook'=>false,'hourly'=>true,
+    'daily_precipitation'=>true,'daily_uv'=>false,'daily_wind'=>true,
+];
+v115_check(is_array($chosen) && $chosen['display'] === $chosenDisplay,
+    'Weather accepts strict boolean flags and ignores unsupported fixed-section flags');
+v115_check(weather_widget_config_from_storage(dashboard_widget_encode_config($chosen))['display'] === $chosenDisplay,
+    'Weather display config JSON round-trip');
+$corrupt = $oldConfig + ['display'=>['hourly'=>true,'current_details'=>'1','rain_outlook'=>null,'unknown'=>true]];
+v115_check(weather_widget_config_from_storage(dashboard_widget_encode_config($corrupt))['display']
+    === array_replace($defaultDisplay, ['hourly'=>true]), 'Weather corrupt stored flags fall back individually and unknown keys are discarded');
+foreach ([null,[],['1'],'false','on','2',2,1.0,'', '<script>'] as $invalidFlag) {
+    $calls = 0;
+    $invalid = weather_widget_config_from_input($settingsInput + ['weather_show_hourly'=>$invalidFlag],
+        static function (string $q) use (&$calls, $geo): array { $calls++; return $geo($q); });
+    v115_check($invalid === null && $calls === 0, 'Weather rejects invalid display flag before geocoding: '.json_encode($invalidFlag));
+}
+$noGeocode = static function (string $q): array { throw new RuntimeException('Unchanged location must not geocode'); };
+$unchanged = weather_widget_config_from_input(array_replace($settingsInput, ['weather_title'=>'New title','weather_forecast_days'=>'5']),
+    $noGeocode, $chosen);
+v115_check($unchanged['display'] === $chosenDisplay && $unchanged['title'] === 'New title'
+    && $unchanged['forecast_days'] === 5 && $unchanged['latitude'] === $chosen['latitude'],
+    'Weather legacy update preserves saved display and location');
+$partial = weather_widget_config_from_input($settingsInput + ['weather_show_daily_uv'=>'1'], $noGeocode, $chosen);
+v115_check($partial['display'] === array_replace($chosenDisplay, ['daily_uv'=>true]),
+    'Weather partial settings update preserves unspecified flags');
+$moved = weather_widget_config_from_input(array_replace($settingsInput, ['weather_location'=>'福山市','weather_show_hourly'=>'0']), $geo, $chosen);
+v115_check($moved['location_query'] === '福山市' && $moved['display'] === array_replace($chosenDisplay, ['hourly'=>false]),
+    'Weather location change preserves unspecified display flags');
+v115_check(weather_cache_path($chosen) === weather_cache_path($weatherConfig),
+    'Weather display preferences do not change shared forecast cache key');
+$pdo = $GLOBALS['v115_pdo'];
+$widgetId = weather_widget_create(7, 0, 'info', 1, $chosen, 1);
+$insert = end($pdo->statements);
+v115_check($widgetId === 99 && $insert->params[':owner'] === 7 && $insert->params[':type'] === 'weather'
+    && json_decode($insert->params[':config'], true)['display'] === $chosenDisplay,
+    'Weather persists display flags in existing owner-scoped widget config on create');
+$updated = weather_widget_update(7, 8, 'info', 1, $partial, 1);
+$update = end($pdo->statements);
+v115_check($updated && $update->params[':owner'] === 7 && $update->params[':widget_id'] === 8
+    && $update->params[':type'] === 'weather' && str_contains($update->sql, 'widget_owner = :owner')
+    && json_decode($update->params[':config'], true)['display'] === $partial['display'],
+    'Weather update writes display config through existing owner-scoped record update');
+
 $weatherResponse = [
     'current' => ['time' => '2026-01-01T00:00', 'temperature_2m' => 4.2, 'weather_code' => 1],
     'daily' => [

@@ -301,6 +301,9 @@ function api_widget_weather_create(int $userId, array $input): array
     if ($location === null || $style === null || $width === null || $height === null) {
         return api_validation_error('Weather Widget settings are invalid.');
     }
+    if (weather_widget_display_from_input($input) === null) {
+        return api_validation_error('Weather display settings are invalid.');
+    }
     $config = weather_widget_config_from_input($input);
     if ($config === null) {
         return api_validation_error('地域を確認出来ませんでした。市区町村名などで入力してください。');
@@ -337,15 +340,12 @@ function api_widget_weather_update(int $userId, array $input): array
             return api_error('not_found', 'Weather Widget was not found.', 404);
         }
 
-        if (hash_equals((string) $currentConfig['location_query'], $locationQuery)) {
-            $config = $currentConfig;
-            $config['title'] = $title;
-            $config['forecast_days'] = $days;
-        } else {
-            $config = weather_widget_config_from_input($input);
-            if ($config === null) {
-                return api_validation_error('地域を確認出来ませんでした。市区町村名などで入力してください。');
-            }
+        if (weather_widget_display_from_input($input, $currentConfig['display']) === null) {
+            return api_validation_error('Weather display settings are invalid.');
+        }
+        $config = weather_widget_config_from_input($input, null, $currentConfig);
+        if ($config === null) {
+            return api_validation_error('地域を確認出来ませんでした。市区町村名などで入力してください。');
         }
 
         if (!weather_widget_update($userId, $widgetId, $style, $width, $config, $height)) {
