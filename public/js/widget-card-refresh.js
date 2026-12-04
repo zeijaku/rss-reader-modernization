@@ -139,7 +139,7 @@
                 }
             });
             if (weatherDataChanged) {
-                triggerFirst($card, '.weather-refresh-trigger');
+                $card.trigger('weather:data-changed');
             } else if (weatherDisplayChanged) {
                 $card.trigger('weather:display-changed');
             }

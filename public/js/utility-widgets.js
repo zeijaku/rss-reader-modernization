@@ -733,6 +733,7 @@
             : apiRequest('weather.forecast', payload, 8000);
         request
             .done(function (data) {
+                if ($card.data('weather-reload-after-read') === true || !$card[0].isConnected) { return; }
                 if (responseOk(data) && data.data && data.data.forecast) {
                     renderForecast($card, data.data.forecast);
                 } else {
@@ -740,12 +741,20 @@
                 }
             })
             .fail(function (xhr, status) {
+                if ($card.data('weather-reload-after-read') === true || !$card[0].isConnected) { return; }
                 common.setState($card, '.weather-card-body', '天気情報を取得出来ませんでした。', false);
                 if (force) {
                     showNotice(errorMessage(xhr, status), 'danger');
                 }
             })
-            .always(function () { $card.data('weather-read-pending', false); if (force) { end($refresh); } });
+            .always(function () {
+                var reload = $card.data('weather-reload-after-read') === true;
+                $card.data('weather-read-pending', false).removeData('weather-reload-after-read');
+                if (force) { end($refresh); }
+                // The previous scheduler job has settled. Collapse all intervening
+                // saved location/day changes into one read of the latest server config.
+                if (reload && $card[0].isConnected) { loadWeather($card, true); }
+            });
     }
 
     function initWeather() {
@@ -791,6 +800,16 @@
                     .done(function (data) { if (responseOk(data)) { window.location.reload(); } })
                     .fail(function (xhr, status) { showNotice(errorMessage(xhr, status), 'danger'); })
                     .always(function () { end($button); });
+            })
+            .off('weather:data-changed' + namespace, '.weather-card')
+            .on('weather:data-changed' + namespace, '.weather-card', function () {
+                var $card = $(this);
+                $card.removeData('weather-last-forecast');
+                if ($card.data('weather-read-pending') === true) {
+                    $card.data('weather-reload-after-read', true);
+                    return;
+                }
+                loadWeather($card, true);
             })
             .off('weather:display-changed' + namespace, '.weather-card')
             .on('weather:display-changed' + namespace, '.weather-card', function () {

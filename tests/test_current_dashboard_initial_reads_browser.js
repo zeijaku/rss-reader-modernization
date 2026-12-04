@@ -18,6 +18,11 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             const page=await context.newPage(), seen=[], errors=[];
             let active=0,peak=0,hold=false,gate,failedLocation=null,notificationFailure=false;
             let weatherFixture=false, weatherRefreshed=false, weatherSaveOk=false, weatherLoads=0;
+            let savedWeatherLocation='広島市', savedWeatherDays='3', weatherRace=false, weatherFailure=false;
+            const raceReads=[];
+            let releaseOld,releaseLatest;
+            const oldGate=new Promise(resolve=>releaseOld=resolve);
+            const latestGate=new Promise(resolve=>releaseLatest=resolve);
             const weatherCard=id=>'<section class="dashboard-widget weather-card" style="width:280px;max-width:100%" data-dashboard-widget-id="'+id+'" data-widget-width="1"><div class="weather-card-inner"><div class="weather-card-header"><small class="weather-widget-title">Weather</small><button type="button" class="weather-widget-edit-trigger" data-widget-id="'+id+'" data-weather-title="Weather" data-weather-location-query="広島市" data-weather-forecast-days="3" data-widget-width="1" data-widget-height="1" data-widget-style="info"'+(id!==83?displayKeys.map(key=>' data-weather-show-'+key.replace(/_/g,'-')+'="1"').join(''):'')+' data-bs-toggle="modal" data-bs-target="#changeWeatherWidget">編集</button><button type="button" class="weather-refresh-trigger">更新</button></div><div class="weather-card-body"></div></div></section>';
             const weatherBase={location_name:'広島市',current:{temperature:12.4,weather_code:0,label:'快晴',icon:'fas fa-sun'},temperature_change:{max:2,min:-1},days:[{date:'2026-12-04',label:'快晴',icon:'fas fa-sun',temperature_max:14,temperature_min:5,precipitation_probability:0}],updated_at:'2026-12-04T00:00:00Z',stale:false};
             const dailyUV=[0,5.9,6,8,11,2.9,null];
@@ -71,6 +76,8 @@ const defaultFlags=["1","0","1","0","0","0","0"];
                         else await sleep(350);
                         let status=200,headers={},body={ok:true,data:{widgets:[],notifications:[],unread_count:0}};
                         if(d.action==='weather.forecast'){
+                            // Capture the server configuration at request time, not response time.
+                            const locationAtRead=savedWeatherLocation,daysAtRead=savedWeatherDays;
                             const current=d.widget_id==='81'?{...weatherBase.current,apparent_temperature:weatherRefreshed?null:10.8,
                                 humidity:weatherRefreshed?'0':62,wind_speed:weatherRefreshed?0:3.2,wind_direction:315,
                                 wind_gusts:6.8,surface_pressure:1018.2,precipitation:0,precipitation_interval_seconds:900,
@@ -79,10 +86,25 @@ const defaultFlags=["1","0","1","0","0","0","0"];
                                 ...(d.widget_id==='81'?{days:weatherRefreshed?[invalidDaily,...weatherDays.slice(1,5)]:weatherDays.slice(0,width===1280?7:3),
                                     hourly:weatherRefreshed?[]:weatherHours,
                                     rain_outlook:weatherRefreshed?refreshedOutlook:rainOutlook}:{})}}};
+                            if(weatherRace&&d.widget_id==='81'){
+                                const read={location:locationAtRead,days:daysAtRead,force:d.force};
+                                const index=raceReads.push(read);
+                                body.data.forecast.location_name=locationAtRead;
+                                body.data.forecast.days=weatherDays.slice(0,Number(daysAtRead));
+                                if(index===1)await oldGate;
+                                if(index===2)await latestGate;
+                                if(weatherFailure){status=503;body={ok:false,error:{message:'予報取得テストエラー'}};}
+                            }
                         }
                         if(d.action==='widget.weather.create'||d.action==='widget.weather.update'){
                             if(!weatherSaveOk){status=422;body={ok:false,error:{message:'設定テストエラー'}};}
-                            else body={ok:true,data:{widget_id:81,location_name:'広島市'}};
+                            else {
+                                if(d.action==='widget.weather.update'&&d.widget_id==='81'){
+                                    savedWeatherLocation=d.weather_location;
+                                    savedWeatherDays=d.weather_forecast_days;
+                                }
+                                body={ok:true,data:{widget_id:81,location_name:savedWeatherLocation}};
+                            }
                         }
                         if(d.action==='widget.list'&&d.widget_location===failedLocation){
                             status=503;body={ok:false,error:{code:'dashboard_widget_unavailable',message:'fixture'}};
@@ -356,7 +378,57 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             await compact.locator('.weather-widget-edit-trigger').click();
             await page.locator('#changeWeatherWidget.show').waitFor();
             assert.deepEqual(await flags(edit),defaultFlags,'legacy widget uses defaults instead of previous widget values');
+            await edit.locator('button[data-bs-dismiss="modal"]').first().click();
+            await page.locator('#changeWeatherWidget').waitFor({state:'hidden'});
+            // A pending manual read cannot consume a later, saved location/day change.
+            weatherRace=true;
+            const waitReads=async count=>{
+                for(let i=0;i<100&&raceReads.length<count;i++)await sleep(50);
+                assert.equal(raceReads.length,count,'expected number of forecast reads');
+            };
+            await card.locator('.weather-refresh-trigger').click();
+            await waitReads(1);
+            assert.deepEqual(raceReads[0],{location:'広島市',days:'3',force:'1'});
+            const saveWeather=async(location,days,hourly)=>{
+                await trigger.click();
+                await page.locator('#changeWeatherWidget.show').waitFor();
+                await edit.locator('.changeWeatherLocation').fill(location);
+                await edit.locator('.changeWeatherForecastDays').selectOption(days);
+                await edit.locator('input[name="weather_show_hourly"]').setChecked(hourly);
+                await edit.locator('button[type=submit]').click();
+                await page.locator('#changeWeatherWidget').waitFor({state:'hidden'});
+            };
+            await saveWeather('福山市','5',true);
+            await saveWeather('呉市','7',false);
+            await saveWeather('呉市','7',true); // display-only during a pending read
+            assert.equal(raceReads.length,1,'no concurrent forecast requests');
+            assert.equal(await card.locator('.weather-refresh-trigger').isDisabled(),true);
+            releaseOld();
+            await waitReads(2);
+            assert.deepEqual(raceReads[1],{location:'呉市',days:'7',force:'1'});
+            assert.equal(await card.locator('.weather-location').count(),0,'obsolete location is never rendered while successor is pending');
+            assert.equal(await card.getAttribute('aria-busy'),'true');
+            releaseLatest();
+            await card.locator('.weather-location').waitFor();
+            assert.equal(await card.locator('.weather-location').textContent(),'呉市');
+            assert.equal(await dailyCards.count(),7);
+            assert.equal(await card.locator('.weather-hourly').count(),1,'latest display flags applied');
+            await page.waitForFunction(()=>!document.querySelector('.weather-card[data-dashboard-widget-id="81"] .weather-refresh-trigger').disabled);
+            assert.equal(raceReads.length,2,'multiple changes coalesce to one successor');
+            assert.equal(await legacy.locator('.weather-card-body').innerHTML(),siblingBefore);
+            await saveWeather('呉市','7',false);
+            assert.equal(await card.locator('.weather-hourly').count(),0);
+            assert.equal(raceReads.length,2,'display-only save reuses new forecast');
+            weatherFailure=true;
+            await card.locator('.weather-refresh-trigger').click();
+            await waitReads(3);
+            await page.waitForFunction(()=>document.querySelector('.weather-card[data-dashboard-widget-id="81"] .weather-card-body').textContent.includes('天気情報を取得出来ませんでした'));
+            await saveWeather('呉市','7',true);
+            assert.equal(await card.locator('.weather-location').count(),0,'failed read cannot resurrect old forecast');
+            assert.equal(raceReads.length,3);
+            assert.equal(weatherLoads,1);
             assert.equal(errors.length,0,errors.join('\n'));
+            console.log('PASS: Weather pending reads coalesce saved location/day changes, ignore obsolete response, apply latest display and retain failure at '+width+'px');
             console.log('PASS: Weather real modal defaults, create/update payload, strict off flags, failed save, compact/full rendering, isolated redraw, legacy reset and no forecast request/reload at '+width+'px');
             await context.close();
         }
