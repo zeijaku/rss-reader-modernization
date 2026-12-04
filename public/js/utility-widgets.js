@@ -2262,7 +2262,7 @@
     });
 }(jQuery, window));
 
-/* V1.58.0-D14: Traffic card. No periodic network refresh. */
+/* V1.58.0-D14: Traffic card. Rendering and refresh lifecycle. */
 (function ($, window, document) {
     'use strict';
     var common = window.iGuguruInformationWidgetCommon;
@@ -2282,7 +2282,7 @@
     function settings($card) {
         try {
             var cfg = JSON.parse($card.attr('data-traffic-config') || '{}');
-            return Array.isArray(cfg.routes) && cfg.routes.length > 0 && cfg.routes.length <= 10 ? cfg : null;
+            return cfg.display && Array.isArray(cfg.routes) && cfg.routes.length > 0 && cfg.routes.length <= 10 ? cfg : null;
         } catch (e) { return null; }
     }
     function official($to, r, cfg) {
@@ -2326,7 +2326,10 @@
             var hasFresh = p && p.sources && ['trip_updates','alerts'].some(function(k){return p.sources[k] && p.sources[k].state==='fresh';});
             var aged = left <= 0, ds = aged ? 'expired' : r.data_status;
             var usable = !aged && hasFresh && ['fresh','partial'].includes(ds);
-            if (!aged) { next = Math.min(next,left); }
+            ['trip_updates','alerts'].forEach(function(k){
+                var remaining=freshRemaining({sources:{[k]:p && p.sources && p.sources[k]}},data.evaluated_at,elapsed);
+                if(remaining>0){next=Math.min(next,remaining);}
+            });
             var state = !usable || !own(statuses,r.status) || !own(dataStates,ds) ? statuses.unknown : statuses[r.status];
             if (r.status === 'no_abnormal_reports' && (ds !== 'fresh' || !p || !p.sources || !p.sources.trip_updates || p.sources.trip_updates.state !== 'fresh' || !p.sources.alerts || p.sources.alerts.state !== 'fresh')) { state = statuses.unknown; }
             var $row = $('<div>').addClass('traffic-route border-bottom py-2');
@@ -2382,31 +2385,122 @@
     function paint($card) {
         var s=$card.data('traffic-snapshot'); if(!s || !$card[0].isConnected){clearExpiry($card);return;}
         var timer=$card.data('traffic-expiry'); if(timer!==undefined){window.clearTimeout(timer);$card.removeData('traffic-expiry');}
+        if(s.raw!==$card.attr('data-traffic-config')){clearExpiry($card);showError($card,settings($card),'設定が変更されました。再取得してください。');return;}
         var next=render($card,s.cfg,s.data,s.started);
-        if(Number.isFinite(next) && next>0){$card.data('traffic-expiry',window.setTimeout(function(){paint($card);},Math.max(1,next)));}
+        if(visible() && Number.isFinite(next) && next>0){$card.data('traffic-expiry',window.setTimeout(function(){paint($card);},Math.max(1,next)));}
+    }
+    // D15: one completion-based refresh cadence per attached card; no catch-up loop.
+    var AUTO_MS = 120000, MANUAL_MS = 30000, RESUME_MS = 60000;
+    var activeCards = new Map(), suspended = false;
+    function visible() { return !suspended && !document.hidden; }
+    function clock() { return window.performance.now(); }
+    function clearRefresh(s) {
+        if(s.timer !== null){window.clearTimeout(s.timer);s.timer=null;}
+    }
+    function syncButton($card,s) {
+        var blocked = !visible() || !!s.request || clock()<s.coolUntil;
+        $card.find('.traffic-refresh-trigger').prop('disabled',blocked)
+            .attr('title',s.request?'取得中':blocked?'更新間隔制限中':'運行情報を更新');
+    }
+    function schedule($card,s) {
+        clearRefresh(s); syncButton($card,s);
+        if(!visible() || s.request || !$card[0].isConnected || activeCards.get($card[0])!==s){return;}
+        var now=clock(), due=Math.max(s.nextAuto,s.coolUntil);
+        if(now<s.coolUntil){due=Math.min(due,s.coolUntil);}
+        if(!Number.isFinite(due)){return;}
+        s.timer=window.setTimeout(function(){
+            s.timer=null;
+            if(!visible() || activeCards.get($card[0])!==s || !$card[0].isConnected){return;}
+            if(clock()>=Math.max(s.nextAuto,s.coolUntil)){load($card,false);}else{schedule($card,s);}
+        },Math.max(1,Math.ceil(due-now)));
+    }
+    function cancelRead($card,s) {
+        var req=s.request;
+        if(!req){return;}
+        s.generation++; s.request=null;
+        $card.data('traffic-read-pending',false).attr('aria-busy','false');
+        s.coolUntil=clock()+MANUAL_MS; s.nextAuto=s.coolUntil; s.lastComplete=clock();
+        if(typeof req.abort==='function'){req.abort();}
+        showError($card,settings($card),'更新を中断しました。画面復帰後に再取得します。');
+    }
+    function pauseCard($card,s) {
+        clearRefresh(s); cancelRead($card,s);
+        var timer=$card.data('traffic-expiry');
+        if(timer!==undefined){window.clearTimeout(timer);$card.removeData('traffic-expiry');}
+        syncButton($card,s);
+    }
+    function resumeCard($card,s) {
+        if(!visible()){return;}
+        paint($card);
+        var snapshot=$card.data('traffic-snapshot');
+        if(snapshot && !s.request){
+            var elapsed=Math.max(0,Date.now()-snapshot.started.wall,clock()-snapshot.started.mono);
+            var expired=snapshot.data.providers.some(function(p){return freshRemaining(p,snapshot.data.evaluated_at,elapsed)<=0;});
+            if(expired){s.nextAuto=Math.min(s.nextAuto,Math.max(clock(),s.lastComplete+RESUME_MS));}
+        }
+        if(!s.request && clock()>=Math.max(s.nextAuto,s.coolUntil)){load($card,false);}else{schedule($card,s);}
     }
     function load($card,force) {
-        if (!$card.length || $card.data('traffic-read-pending') === true) { return; }
-        var id=String($card.attr('data-dashboard-widget-id')||''), cfg=settings($card);
+        var s=activeCards.get($card[0]);
+        if(!s || !visible() || !$card[0].isConnected || s.request || clock()<s.coolUntil){return;}
+        clearRefresh(s);
+        var id=String($card.attr('data-dashboard-widget-id')||''), raw=$card.attr('data-traffic-config'), cfg=settings($card);
         clearExpiry($card);
-        if(!cfg || !/^[1-9][0-9]*$/.test(id)){showError($card,cfg,'Traffic設定を確認してください。');return;}
-        var $button=$card.find('.traffic-refresh-trigger');
-        $card.data('traffic-read-pending',true); $button.prop('disabled',true);
+        if(!cfg || !/^[1-9][0-9]*$/.test(id)){
+            showError($card,cfg,'Traffic設定を確認してください。');s.nextAuto=Infinity;syncButton($card,s);return;
+        }
+        var generation=++s.generation;
+        $card.data('traffic-read-pending',true);
         common.setState($card,'.traffic-card-body','運行情報を取得しています',true);
-        var started={wall:Date.now(),mono:window.performance.now()}, core=window.IGuguruDashboardCore, payload={widget_id:id,force:force?'1':'0'};
+        var started={wall:Date.now(),mono:clock()}, core=window.IGuguruDashboardCore, payload={widget_id:id,force:force?'1':'0'};
         var request=core && typeof core.scheduleDashboardRead==='function' ? core.scheduleDashboardRead('traffic.status',payload,60000,$card[0],force===true) : common.apiRequest('traffic.status',payload,60000);
+        s.request=request;syncButton($card,s);
+        function current(){return activeCards.get($card[0])===s && s.generation===generation && $card[0].isConnected;}
+        function sameConfig(){return raw===$card.attr('data-traffic-config') && id===String($card.attr('data-dashboard-widget-id')||'');}
         request.done(function(response){
-            if(!$card[0].isConnected){return;}
+            if(!current() || !visible()){return;}
+            if(!sameConfig()){showError($card,settings($card),'設定が変更されました。再取得してください。');return;}
             var d=common.responseData(response);
             if(!d || !Number.isSafeInteger(d.evaluated_at) || d.evaluated_at < 1 || String(d.widget_id)!==id || !Array.isArray(d.routes) || d.routes.length!==cfg.routes.length || !Array.isArray(d.providers) || !d.routes.every(function(r,i){return r && key(r)===key(cfg.routes[i]);})){showError($card,cfg,'運行情報を取得出来ませんでした。');return;}
-            $card.data('traffic-snapshot',{cfg:cfg,data:d,started:started}); paint($card);
+            $card.data('traffic-snapshot',{cfg:cfg,data:d,started:started,raw:raw});paint($card);
         }).fail(function(xhr,status){
-            if($card[0].isConnected){showError($card,cfg,'運行情報取得失敗：'+common.errorMessage(xhr,status));}
-        }).always(function(){$card.data('traffic-read-pending',false).attr('aria-busy','false');$button.prop('disabled',false);});
+            if(current() && visible()){showError($card,settings($card),'運行情報取得失敗：'+common.errorMessage(xhr,status));}
+        }).always(function(){
+            if(!current()){return;}
+            s.request=null;s.lastComplete=clock();s.coolUntil=s.lastComplete+MANUAL_MS;s.nextAuto=s.lastComplete+AUTO_MS;
+            $card.data('traffic-read-pending',false).attr('aria-busy','false');schedule($card,s);
+        });
+    }
+    function attach(element) {
+        if(!element.isConnected || activeCards.has(element)){return;}
+        var $card=$(element), s={timer:null,request:null,generation:0,coolUntil:0,nextAuto:0,lastComplete:0};
+        activeCards.set(element,s);
+        if(visible()){load($card,false);}else{common.setState($card,'.traffic-card-body','画面復帰後に取得します',false);syncButton($card,s);}
+    }
+    function detach(element) {
+        var s=activeCards.get(element);if(!s){return;}
+        var $card=$(element);activeCards.delete(element);clearRefresh(s);clearExpiry($card);
+        s.generation++;var req=s.request;s.request=null;
+        if(req && typeof req.abort==='function'){req.abort();}
+    }
+    function reconcile() {
+        activeCards.forEach(function(s,element){if(!element.isConnected){detach(element);}});
+        $('.traffic-card').each(function(){attach(this);});
     }
     $(function(){
         $(document).off('click.trafficCard','.traffic-refresh-trigger').on('click.trafficCard','.traffic-refresh-trigger',function(){load($(this).closest('.traffic-card'),true);});
-        $(document).on('visibilitychange.trafficCard',function(){if(!document.hidden){$('.traffic-card').each(function(){paint($(this));});}});
-        $('.traffic-card').each(function(){load($(this),false);});
+        function pause(){activeCards.forEach(function(s,element){pauseCard($(element),s);});}
+        function resume(){reconcile();activeCards.forEach(function(s,element){resumeCard($(element),s);});}
+        $(document).on('visibilitychange.trafficCard',function(){if(visible()){resume();}else{pause();}});
+        window.addEventListener('pagehide',function(){suspended=true;pause();});
+        window.addEventListener('pageshow',function(){suspended=false;if(visible()){resume();}});
+        // Only react to card topology changes, not the renderer's own DOM writes.
+        var observer=new MutationObserver(function(records){
+            var changed=records.some(function(record){
+                return Array.from(record.addedNodes).concat(Array.from(record.removedNodes)).some(function(n){return n.nodeType===1 && (n.matches('.traffic-card') || n.querySelector('.traffic-card'));});
+            });
+            if(changed){reconcile();}
+        });
+        observer.observe(document.body,{childList:true,subtree:true});reconcile();
     });
 }(jQuery, window, document));
