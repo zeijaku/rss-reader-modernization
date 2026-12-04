@@ -628,3 +628,9 @@
         background-color: var(--bs-body-bg, #fff);
     }
 }
+
+/* Traffic uses the existing information-widget card and Bootstrap theme tokens. */
+.traffic-card .traffic-route { min-width: 0; overflow-wrap: anywhere; }
+.traffic-card .traffic-route .badge { white-space: normal; max-width: 100%; text-align: start; }
+.traffic-card .traffic-notice-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.traffic-card.traffic-compact .traffic-route { padding-block: .25rem !important; }
