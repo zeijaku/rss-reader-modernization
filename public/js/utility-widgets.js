@@ -1008,6 +1008,7 @@
             ]),
             catalogCategory('information', 'Information', 'fas fa-info-circle', true, [
                 take('#registerWeatherWidget', 'Weather'),
+                take('#registerTrafficWidget', 'Traffic'),
                 $earthquake
             ]),
             catalogCategory('utility', 'Utility', 'fas fa-th-large', false, [
@@ -2079,3 +2080,184 @@
 
     $(installVisualStyles);
 }(jQuery, window, document));
+
+/* V1.58.0-D13: Traffic settings; status rendering is a separate step. */
+(function ($, window) {
+    'use strict';
+    $(function () {
+        var $modal = $('#registerTrafficWidget');
+        if (!$modal.length || $modal.data('traffic-bound')) { return; }
+        $modal.data('traffic-bound', true);
+        var common = window.iGuguruInformationWidgetCommon;
+        var $form = $('#trafficSettingsForm'), $fields = $('#trafficSettingsFields');
+        var $provider = $('#trafficProvider'), $options = $('#trafficRouteOptions');
+        var $submit = $form.find('button[type="submit"]'), $delete = $('#trafficDelete');
+        var epoch = 0, routeEpoch = 0, pending = false, ready = false, widgetId = '', location = null;
+        var selected = [], catalog = [], providers = Object.create(null), read = null, routeRead = null;
+        var loading = false, catalogFailed = false, total = 0;
+        function validId(v) {
+            return typeof v === 'string' && v.length > 0 && new TextEncoder().encode(v).length <= 96 && v.trim() === v && !/[\x00-\x1f\x7f]/.test(v);
+        }
+        function selection(r) {
+            if (!r || typeof r.provider_id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(r.provider_id) || !validId(r.agency_id) || !validId(r.route_id)) { return null; }
+            return {provider_id:r.provider_id, agency_id:r.agency_id, route_id:r.route_id};
+        }
+        function key(r) { return JSON.stringify([r.provider_id,r.agency_id,r.route_id]); }
+        function error(message) { $('#trafficSettingsError').text(message || '').prop('hidden', !message); }
+        function apiError(response) { return response && response.error && response.error.message || '処理を完了出来ませんでした'; }
+        function stopRead() {
+            routeEpoch++; epoch++;
+            if (read) { read.abort(); read = null; }
+            if (routeRead) { routeRead.abort(); routeRead = null; }
+        }
+        function label(r) {
+            return (providers[r.provider_id] || r.provider_id) + ' / ' + (r.label || r.route_id) + (r.agency_name ? ' (' + r.agency_name + ')' : '');
+        }
+        function controls() {
+            $fields.prop('disabled', pending || !ready);
+            $submit.prop('disabled', pending || !ready || selected.length < 1 || selected.length > 10);
+            $delete.prop('disabled', pending || !ready || !widgetId);
+        }
+        function renderSelected() {
+            var $list = $('#trafficSelectedRoutes').empty();
+            $('#trafficSelectedCount').text(selected.length + ' / 10');
+            selected.forEach(function (r, index) {
+                var $row = $('<div>').addClass('list-group-item d-flex align-items-center gap-2');
+                $row.append($('<span>').addClass('flex-grow-1 text-break').text(label(r)));
+                $row.append($('<button type="button">').addClass('btn btn-outline-secondary btn-sm').text('解除').attr('aria-label','解除: '+label(r)).on('click',function () {
+                    if (pending) { return; } selected.splice(index,1); render();
+                }));
+                $list.append($row);
+            });
+            controls();
+        }
+        function searchText(v) { return String(v || '').normalize('NFKC').toLocaleLowerCase('ja'); }
+        function renderOptions() {
+            var q = searchText($('#trafficSearch').val()).trim();
+            var matches = catalog.filter(function (r) { return searchText([label(r),r.route_id,r.route_short_name,r.route_long_name].join(' ')).includes(q); });
+            $options.empty();
+            matches.slice(0,100).forEach(function (r) {
+                var chosen = selected.some(function (s) { return key(s) === key(r); });
+                var $button = $('<button type="button">').addClass('list-group-item list-group-item-action text-break').text((chosen ? '✓ ' : '＋ ') + label(r));
+                $button.attr('aria-pressed',chosen ? 'true' : 'false').prop('disabled',pending || (!chosen && selected.length >= 10));
+                $button.on('click',function () {
+                    if (pending) { return; }
+                    var index = selected.findIndex(function (s) { return key(s) === key(r); });
+                    if (index >= 0) { selected.splice(index,1); }
+                    else if (selected.length < 10) { selected.push(r); }
+                    render();
+                });
+                $options.append($button);
+            });
+            var summary = $provider.val() ? catalog.length + ' / ' + total + '路線取得・検索結果 ' + matches.length + '件' : '交通事業者を選択してください。';
+            if (loading) { summary += '（取得中・検索結果は順次更新）'; }
+            if (catalogFailed) { summary += '（一覧取得失敗・再取得してください）'; }
+            if (matches.length > 100) { summary += '（先頭100件表示・検索で絞り込み）'; }
+            $('#trafficCatalogState').text(summary);
+            $('#trafficCatalogRetry').prop('hidden',!catalogFailed);
+        }
+        function render() { renderSelected(); renderOptions(); }
+        function loadRoutes() {
+            var mine = ++routeEpoch, id = String($provider.val() || ''), session = epoch;
+            if (routeRead) { routeRead.abort(); routeRead = null; }
+            catalog = []; total = 0; catalogFailed = false; loading = !!id;
+            render();
+            if (!id || !Object.prototype.hasOwnProperty.call(providers,id)) { loading = false; render(); return; }
+            var seen = new Set();
+            function current() { return mine === routeEpoch && session === epoch; }
+            function failed() { if (current()) { loading = false; catalogFailed = true; render(); } }
+            function page(n) {
+                routeRead = common.apiRequest('traffic.routes',{provider_id:id,page:n},15000);
+                routeRead.done(function (response) {
+                    if (!current()) { return; }
+                    var d = common.responseData(response);
+                    if (!d || !Array.isArray(d.routes) || d.routes.length > 100 || !Number.isInteger(d.total) || d.total < 0 || d.total > 4096 || d.page !== n || typeof d.has_more !== 'boolean') { failed(); return; }
+                    total = d.total;
+                    for (var i=0;i<d.routes.length;i++) {
+                        var raw = d.routes[i], r = selection(raw);
+                        if (!r || r.provider_id !== id || seen.has(key(r))) { failed(); return; }
+                        seen.add(key(r));
+                        r.label = String(raw.label || r.route_id); r.agency_name = String(raw.agency_name || '');
+                        r.route_short_name = String(raw.route_short_name || ''); r.route_long_name = String(raw.route_long_name || '');
+                        catalog.push(r);
+                        selected = selected.map(function (s) { return key(s) === key(r) ? r : s; });
+                    }
+                    if (d.has_more && n < 41 && d.routes.length === 100 && catalog.length < total) { render(); page(n+1); }
+                    else if (d.has_more || catalog.length !== total) { failed(); }
+                    else { loading = false; render(); }
+                }).fail(failed);
+            }
+            page(1);
+        }
+        function loadProviders(session) {
+            read = common.apiRequest('traffic.providers',{},8000);
+            read.done(function (response) {
+                if (session !== epoch) { return; }
+                var d = common.responseData(response);
+                if (!d || !Array.isArray(d.providers)) { error(apiError(response)); return; }
+                d.providers.forEach(function (p) {
+                    if (p && typeof p.provider_id === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(p.provider_id) && !Object.prototype.hasOwnProperty.call(providers,p.provider_id)) {
+                        providers[p.provider_id] = String(p.name || p.provider_id);
+                        $provider.append($('<option>').val(p.provider_id).text(providers[p.provider_id]));
+                    }
+                });
+                ready = true; render();
+                if (selected.length && Object.prototype.hasOwnProperty.call(providers,selected[0].provider_id)) { $provider.val(selected[0].provider_id); loadRoutes(); }
+            }).fail(function (xhr,status) { if (session === epoch) { error(common.errorMessage(xhr,status)); } });
+        }
+        $modal.on('show.bs.modal.trafficSettings',function (event) {
+            stopRead(); pending = false; ready = false; selected = []; catalog = []; providers = Object.create(null);
+            loading = false; catalogFailed = false; total = 0;
+            $form[0].reset(); $provider.empty().append($('<option>').val('').text('事業者を選択')); error('');
+            widgetId = String($(event.relatedTarget).attr('data-traffic-edit-id') || ''); location = common.currentLocation();
+            $('#trafficSettingsTitle').text(widgetId ? 'Trafficを編集' : 'Trafficを追加');
+            $delete.prop('hidden',!widgetId); render();
+            var session = epoch;
+            if (!widgetId) {
+                if (location === null) { error('Dashboardタブで追加してください。'); return; }
+                loadProviders(session); return;
+            }
+            if (!/^[1-9][0-9]*$/.test(widgetId)) { error('Widget IDが不正です。'); return; }
+            read = common.apiRequest('widget.traffic.get',{widget_id:widgetId},8000);
+            read.done(function (response) {
+                if (session !== epoch) { return; }
+                var d = common.responseData(response), cfg = d && d.config;
+                if (!cfg || cfg.schema !== 1 || !Array.isArray(cfg.routes) || cfg.routes.length < 1 || cfg.routes.length > 10) { error('設定を読み込めませんでした。'); return; }
+                selected = cfg.routes.map(selection);
+                if (selected.some(function (r) { return !r; }) || new Set(selected.map(key)).size !== selected.length) { selected = []; error('登録路線が不正です。'); return; }
+                $('#trafficTitle').val(cfg.title); $('#trafficWidth').val(String(d.widget_width)); $('#trafficHeight').val(String(d.widget_height)); $('#trafficStyle').val(d.widget_style);
+                var display = cfg.display || {};
+                $('#trafficCompact').prop('checked',display.compact === true); $('#trafficUpdated').prop('checked',display.show_updated_at !== false); $('#trafficOfficial').prop('checked',display.show_official_links !== false);
+                render(); loadProviders(session);
+            }).fail(function (xhr,status) { if (session === epoch) { error(common.errorMessage(xhr,status)); } });
+        }).on('hide.bs.modal.trafficSettings',function (event) {
+            if (pending) { event.preventDefault(); return; } stopRead();
+        });
+        $provider.on('change.trafficSettings',loadRoutes);
+        $('#trafficSearch').on('input.trafficSettings',renderOptions);
+        $('#trafficCatalogRetry').on('click.trafficSettings',loadRoutes);
+        function mutate(action,payload) {
+            if (pending || !ready) { return; }
+            pending = true; error(''); controls(); renderOptions();
+            common.apiRequest(action,payload,90000).done(function (response) {
+                if (common.responseData(response)) { window.location.reload(); }
+                else { pending = false; controls(); renderOptions(); error(apiError(response)); }
+            }).fail(function (xhr,status) { pending = false; controls(); renderOptions(); error(common.errorMessage(xhr,status)); });
+        }
+        $form.on('submit.trafficSettings',function (event) {
+            event.preventDefault(); if (pending || !ready) { return; }
+            var title = String($('#trafficTitle').val() || '').trim(), routes = selected.map(selection);
+            var style = $('#trafficStyle').val(), width = $('#trafficWidth').val(), height = $('#trafficHeight').val();
+            if (!title || Array.from(title).length > 32 || /[\x00-\x1f\x7f]/.test(title) || routes.length < 1 || routes.length > 10 || routes.some(function (r) { return !r; }) || new Set(routes.map(key)).size !== routes.length || !/^[1-4]$/.test(width) || !/^[12]$/.test(height) || !/^(info|primary|success|secondary|dark|warning|danger)$/.test(style)) { error('見出し・路線・表示設定を確認してください。'); return; }
+            var config = JSON.stringify({schema:1,title:title,routes:routes,display:{compact:$('#trafficCompact').prop('checked'),show_updated_at:$('#trafficUpdated').prop('checked'),show_official_links:$('#trafficOfficial').prop('checked')}});
+            if (new TextEncoder().encode(config).length > 4096) { error('設定容量が上限を超えています。'); return; }
+            var payload = {traffic_config:config,widget_style:style,widget_width:width,widget_height:height};
+            if (widgetId) { payload.widget_id = widgetId; }
+            else { payload.widget_location = String(location); }
+            mutate(widgetId ? 'widget.traffic.update' : 'widget.traffic.create',payload);
+        });
+        $delete.on('click.trafficSettings',function () {
+            if (!pending && ready && widgetId && window.confirm('このTraffic Widgetを削除しますか？')) { mutate('widget.traffic.delete',{widget_id:widgetId}); }
+        });
+    });
+}(jQuery, window));

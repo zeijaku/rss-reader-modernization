@@ -359,6 +359,26 @@ if (is_int($content_location)) {
             continue;
         }
 
+        if ($widgetType === 'traffic') {
+            $trafficConfig = is_array($result_content[$i]['widget_config_data'] ?? null)
+                ? $result_content[$i]['widget_config_data'] : traffic_widget_defaults();
+            $trafficTitle = app_validate_text($trafficConfig['title'] ?? null, 32, false) ?? 'Traffic';
+            $trafficTitleId = 'traffic-title-' . $widgetId;
+            $trafficCount = is_array($trafficConfig['routes'] ?? null) ? count($trafficConfig['routes']) : 0;
+            echo '
+                <section class="' . app_html($widgetWidthClass) . ' dashboard-widget information-widget-card traffic-card" data-dashboard-widget-id="' . $widgetId . '" data-dashboard-widget-type="traffic" data-dashboard-widget-location="' . (int) $content_location . '" data-dashboard-widget-sort-order="' . $widgetSortOrder . '" data-widget-width="' . $widgetWidth . '" data-widget-height="' . $widgetHeight . '" role="region" aria-labelledby="' . app_html($trafficTitleId) . '">
+                    <div class="information-widget-inner">
+                        <div class="text-bg-' . app_html($widgetStyle) . ' information-widget-header">
+                            <button type="button" class="btn btn-link widget-drag-handle" draggable="false" aria-describedby="widget-sort-help" aria-label="このWidgetを並び替え" aria-pressed="false"><i class="fas fa-grip-lines" aria-hidden="true"></i></button>
+                            <small class="information-widget-title widget-title-text" id="' . app_html($trafficTitleId) . '">' . app_html($trafficTitle) . '</small>
+                            <button type="button" class="btn btn-link information-widget-action traffic-widget-edit-trigger" data-traffic-edit-id="' . $widgetId . '" data-bs-toggle="modal" data-bs-target="#registerTrafficWidget" aria-label="このTraffic Widgetを編集"><i class="fas fa-edit" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="information-widget-body traffic-card-body"><div class="text-muted small">登録路線：' . $trafficCount . '件</div><div class="small text-muted">運行情報表示は次の開発Stepで対応します。</div></div>
+                    </div>
+                </section>';
+            continue;
+        }
+
         if ($widgetType === 'weather') {
             $weatherConfig = is_array($result_content[$i]['widget_config_data'] ?? null)
                 ? $result_content[$i]['widget_config_data']
