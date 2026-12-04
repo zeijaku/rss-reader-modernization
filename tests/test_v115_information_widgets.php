@@ -573,6 +573,48 @@ v115_check(weather_forecast_response($dailyExtended, $disabled, $weatherTestNow)
     'Weather voice is independent of display switches');
 v115_check(!array_key_exists('voice', weather_cache_read($weatherConfig) ?? []),
     'Weather voice response never persists in shared cache');
+// D14-A: Santiago skips local midnight at the DST start. A valid date
+// must not be rejected just because 00:00 is not a valid observation time.
+$santiago = new DateTimeZone('America/Santiago');
+$dstReference = new DateTimeImmutable('2026-09-06 01:00', $santiago);
+$dstConfig = array_replace($weatherConfig, ['timezone'=>'America/Santiago']);
+v115_check(weather_local_time('2026-09-06T00:00', $santiago) === null
+    && weather_local_day('2026-09-06', $santiago)?->format('Y-m-d H:i') === '2026-09-06 01:00'
+    && weather_local_day('2026-02-30', $santiago) === null,
+    'Weather calendar day accepts skipped DST midnight but observation timestamps remain strict');
+$dstHours = [];
+for ($i = 1; $i <= 47; $i++) {
+    $dstHours[] = ['time'=>$dstReference->setTimestamp($dstReference->getTimestamp() + $i * 3600)->format('Y-m-d\TH:i')] + $drySlot;
+}
+$dstHours[23] = array_replace($dstHours[23], ['rain'=>0.2,'precipitation'=>0.2,'weather_code'=>61]);
+$dstOutlook = weather_rain_outlook($dstHours, $dstReference);
+v115_check($dstOutlook['today']['date'] === '2026-09-06' && $dstOutlook['today']['coverage_complete']
+    && $dstOutlook['today']['umbrella_advice'] === 'not_needed'
+    && $dstOutlook['tomorrow']['coverage_complete']
+    && $dstOutlook['tomorrow']['start_from'] === '2026-09-07T00:00'
+    && $dstOutlook['tomorrow']['start_until'] === '2026-09-07T01:00',
+    'Weather DST midnight uses actual calendar boundaries without shifting tomorrow by one hour');
+$dstForecast = [
+    'current'=>['time'=>'2026-09-06T01:00','temperature'=>4.2,'weather_code'=>0],
+    'days'=>[
+        ['date'=>'2026-09-06','weather_code'=>0,'temperature_max'=>10,'temperature_min'=>0,'precipitation_probability'=>0],
+        ['date'=>'2026-09-07','weather_code'=>61,'temperature_max'=>11,'temperature_min'=>1,'precipitation_probability'=>50],
+    ],
+    'rain_outlook'=>$dstOutlook,'stale'=>false,
+];
+$dstResult = weather_forecast_response($dstForecast, $dstConfig, $dstReference);
+v115_check($dstResult['voice']['today']['date'] === '2026-09-06'
+    && $dstResult['voice']['tomorrow']['date'] === '2026-09-07'
+    && $dstResult['voice']['tomorrow']['rain']['start_from'] === '2026-09-07T00:00'
+    && $dstResult['voice']['tomorrow']['rain']['umbrella_advice'] === 'recommended',
+    'Weather DST voice response preserves valid tomorrow midnight rain onset');
+unset($dstForecast['current']['time'], $dstForecast['rain_outlook']);
+$dstLegacy = weather_forecast_response($dstForecast, $dstConfig, $dstReference);
+v115_check($dstLegacy['forecast_context']['reference_source'] === 'first_forecast_day'
+    && $dstLegacy['forecast_context']['date_status'] === 'same_day'
+    && !$dstLegacy['stale'] && $dstLegacy['voice']['current']['as_of'] === null
+    && $dstLegacy['voice']['today']['rain']['umbrella_advice'] === 'unknown',
+    'Weather DST legacy cache retains valid day without inventing time');
 $future = weather_forecast_context($dailyExtended, $weatherConfig, new DateTimeImmutable('2025-12-31T12:00:00Z'));
 v115_check($future['stale'] && $future['forecast_context']['date_status'] === 'future_date',
     'Weather future reference cannot be labeled fresh');

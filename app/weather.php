@@ -343,6 +343,16 @@ function weather_local_time(mixed $value, DateTimeZone $timezone): ?DateTimeImmu
     return $time !== false && $time->format('Y-m-d\TH:i') === $value ? $time : null;
 }
 
+/** Calendar dates can be valid even when a DST transition skips midnight. */
+function weather_local_day(mixed $value, DateTimeZone $timezone): ?DateTimeImmutable
+{
+    if (!is_string($value) || preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/D', $value) !== 1) {
+        return null;
+    }
+    $day = DateTimeImmutable::createFromFormat('!Y-m-d', $value, $timezone);
+    return $day !== false && $day->format('Y-m-d') === $value ? $day : null;
+}
+
 /** @return list<array<string,mixed>> */
 function weather_parse_hourly(mixed $hourly, ?DateTimeImmutable $reference): array
 {
@@ -428,7 +438,7 @@ function weather_hourly_precipitation_kind(array $hour): string
 function weather_rain_day(array $hours, DateTimeImmutable $reference, DateTimeImmutable $day): array
 {
     $from = max($reference->getTimestamp(), $day->getTimestamp());
-    $until = $day->modify('+1 day')->getTimestamp();
+    $until = $day->modify('+1 day')->setTime(0, 0)->getTimestamp();
     $covered = 0;
     $maxProbability = null;
     $umbrellaProbability = null;
@@ -509,7 +519,7 @@ function weather_rain_outlook(array $hours, ?DateTimeImmutable $reference): ?arr
     return [
         'as_of' => $reference->format('Y-m-d\TH:i'),
         'today' => weather_rain_day($hours, $reference, $today),
-        'tomorrow' => weather_rain_day($hours, $reference, $today->modify('+1 day')),
+        'tomorrow' => weather_rain_day($hours, $reference, $today->modify('+1 day')->setTime(0, 0)),
     ];
 }
 
@@ -572,10 +582,8 @@ function weather_parse_forecast(string $body, array $config): ?array
     $currentTime = $json['current']['time'] ?? null;
     $reference = weather_local_time($currentTime, $timezone);
     $localDate = is_string($currentTime) ? substr($currentTime, 0, 10) : '';
-    $today = preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/D', $localDate) === 1
-        ? DateTimeImmutable::createFromFormat('!Y-m-d', $localDate, $timezone)
-        : false;
-    if ($today === false || $today->format('Y-m-d') !== $localDate) {
+    $today = weather_local_day($localDate, $timezone);
+    if ($today === null) {
         $today = new DateTimeImmutable('today', $timezone);
         $localDate = $today->format('Y-m-d');
     }
@@ -650,7 +658,7 @@ function weather_forecast_context(array $forecast, array $config, ?DateTimeImmut
     $referenceSource = $reference !== null ? 'current_time' : null;
     if ($referenceDate === null) {
         $date = $forecast['days'][0]['date'] ?? null;
-        $day = is_string($date) ? weather_local_time($date . 'T00:00', $timezone) : null;
+        $day = weather_local_day($date, $timezone);
         if ($day !== null) {
             $referenceDate = $day->format('Y-m-d');
             $referenceSource = 'first_forecast_day';
@@ -691,7 +699,7 @@ function weather_voice_summary(array $forecast, array $config): array
 {
     $context = $forecast['forecast_context'];
     $timezone = new DateTimeZone($config['timezone']);
-    $today = weather_local_time($context['local_date'] . 'T00:00', $timezone);
+    $today = weather_local_day($context['local_date'], $timezone);
     $stale = ($forecast['stale'] ?? false) === true || $context['date_status'] !== 'same_day';
     $current = is_array($forecast['current'] ?? null) ? $forecast['current'] : [];
     $observed = weather_local_time($current['time'] ?? null, $timezone);
@@ -721,7 +729,7 @@ function weather_voice_summary(array $forecast, array $config): array
         'consider'=>'傘の携帯を検討してください', 'not_needed'=>'予報上、傘は原則不要です', 'unknown'=>'傘の必要性は不明です',
     ];
     foreach (['today'=>0, 'tomorrow'=>1] as $key => $offset) {
-        $date = $today->modify('+' . $offset . ' days');
+        $date = $today->modify('+' . $offset . ' days')->setTime(0, 0);
         $dateString = $date->format('Y-m-d');
         $day = null;
         foreach (is_array($forecast['days'] ?? null) ? $forecast['days'] : [] as $candidate) {
@@ -749,7 +757,7 @@ function weather_voice_summary(array $forecast, array $config): array
         $from = weather_local_time($rain['start_from'] ?? null, $timezone);
         $until = weather_local_time($rain['start_until'] ?? null, $timezone);
         if (!in_array($status, ['rain_expected','mixed_expected'], true) || $from === null || $until === null
-            || $from < $date || $until > $date->modify('+1 day') || $from >= $until) {
+            || $from < $date || $until > $date->modify('+1 day')->setTime(0, 0) || $from >= $until) {
             $from = $until = null;
         }
         $days[$key] = [
