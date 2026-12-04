@@ -64,7 +64,15 @@ final class V115Statement extends PDOStatement
     public mixed $row = null;
     public mixed $column = false;
     public function __construct(string $sql = '') { $this->sql = $sql; }
-    public function execute(?array $params = null): bool { $this->params = $params ?? []; return true; }
+    public function execute(?array $params = null): bool
+    {
+        $this->params = $params ?? [];
+        if (str_starts_with($this->sql, 'SELECT widget_id, widget_location')
+            && ($this->params[':owner'] !== 7 || $this->params[':widget_id'] !== 8 || $this->params[':type'] !== 'weather')) {
+            $this->row = null;
+        }
+        return true;
+    }
     public function fetch(int $mode = PDO::FETCH_DEFAULT, int $cursorOrientation = PDO::FETCH_ORI_NEXT, int $cursorOffset = 0): mixed { return $this->row; }
     public function fetchColumn(int $column = 0): mixed { return $this->column; }
 }
@@ -98,7 +106,8 @@ function conn_db(string $type = ''): PDO { return $GLOBALS['v115_pdo']; }
 function dashboard_widget_next_sort_order(PDO $pdo, int $ownerId, int $location): int { return 10; }
 function dashboard_widget_lock_owned_widget(PDO $pdo, int $ownerId, int $widgetId, string $type): ?array
 {
-    return ['widget_id'=>$widgetId,'widget_owner'=>$ownerId,'widget_type'=>$type,'widget_flag'=>0];
+    return $ownerId === 7 && $widgetId === 8 && $type === 'weather'
+        ? ['widget_id'=>$widgetId,'widget_owner'=>$ownerId,'widget_type'=>$type,'widget_flag'=>0] : null;
 }
 
 $root = dirname(__DIR__);
@@ -107,6 +116,23 @@ require $root . '/app/weather.php';
 require $root . '/app/sun_moon.php';
 require $root . '/app/air_quality.php';
 require $root . '/app/earthquake.php';
+require $root . '/app/api.php';
+
+// Use the real dispatcher/handlers with the existing fake PDO and an offline
+// transport boundary. Unexpected outbound attempts are counted, never sent.
+function dashboard_widget_validate_boolean(mixed $value): ?bool
+{
+    if (is_bool($value)) return $value;
+    if ($value === 1 || $value === '1' || $value === 'true') return true;
+    if ($value === 0 || $value === '0' || $value === 'false') return false;
+    return null;
+}
+$GLOBALS['v115_outbound_calls'] = 0;
+function app_validate_fetch_target(string $url, ?callable $resolver = null): array
+{
+    $GLOBALS['v115_outbound_calls']++;
+    return ['ok'=>false];
+}
 
 $pass = 0; $fail = 0;
 function v115_check(bool $ok, string $name): void
@@ -636,6 +662,22 @@ file_put_contents($path, '{bad');
 v115_check(weather_cache_read($weatherConfig, true) === null, 'Weather rejects corrupt cache JSON');
 file_put_contents($path, str_repeat('x', 131073));
 v115_check(weather_cache_read($weatherConfig, true) === null, 'Weather rejects oversized cache');
+// D14-B: malformed mandatory fields must not produce INF or fabricated
+// zero weather codes, and missing optional probability is not a dry forecast.
+foreach (['temperature_2m'=>'1e999','weather_code'=>1.5] as $field=>$badValue) {
+    $badResponse = $dailyResponse;
+    $badResponse['current'][$field] = $badValue;
+    v115_check(weather_parse_forecast(json_encode($badResponse, JSON_THROW_ON_ERROR), $weatherConfig) === null,
+        'Weather rejects malformed required current '.$field);
+}
+$badDaily = $dailyResponse;
+$badDaily['daily']['time'][1] = '2026-02-30';
+$badDaily['daily']['temperature_2m_max'][2] = '1e999';
+$badDaily['daily']['precipitation_probability_max'][3] = 101;
+$cleanDaily = weather_parse_forecast(json_encode($badDaily, JSON_THROW_ON_ERROR), $weatherConfig);
+v115_check(count($cleanDaily['days']) === 1 && $cleanDaily['days'][0]['date'] === '2026-01-03'
+    && $cleanDaily['days'][0]['precipitation_probability'] === null
+    && json_encode($cleanDaily) !== false, 'Weather skips malformed required daily values and preserves unknown probability');
 $weatherResponse['daily']['temperature_2m_min'][0] = null;
 $forecast = weather_parse_forecast(json_encode($weatherResponse, JSON_THROW_ON_ERROR), $weatherConfig);
 v115_check(is_array($forecast) && $forecast['temperature_change'] === null && count($forecast['days']) === 3,
@@ -688,6 +730,51 @@ v115_check($legacyVoice['current']['as_of'] === null && $legacyVoice['current'][
 $legacyStale = weather_forecast($weatherConfig, true, static fn(string $url): array => ['ok' => false]);
 v115_check($legacyStale['stale'] === true && $legacyStale['current']['temperature'] === 30.1
     && !isset($legacyStale['current']['precipitation']), 'Weather preserves legacy cache fallback on fetch failure');
+// Exercise the actual API dispatcher, including authorization before any
+// cache/network access. Use a current dated cache so the success path is offline.
+$apiDate = new DateTimeImmutable('now', new DateTimeZone('Asia/Tokyo'));
+$apiPayload = $weatherPayload;
+$apiPayload['current']['time'] = $apiDate->format('Y-m-d\TH:i');
+$apiPayload['days'][0]['date'] = $apiDate->format('Y-m-d');
+weather_cache_write($weatherConfig, $apiPayload);
+$readsBefore = count($pdo->statements);
+$ownerResult = api_dispatch('weather.forecast', 7, ['widget_id'=>'8','force'=>'0']);
+$ownedRead = end($pdo->statements);
+v115_check($ownerResult['status'] === 200 && $ownerResult['body']['data']['forecast']['voice']['schema'] === 1
+    && $ownerResult['body']['data']['forecast']['current']['temperature'] === 30.1
+    && count($pdo->statements) === $readsBefore + 1 && $GLOBALS['v115_outbound_calls'] === 0
+    && $ownedRead->params === [':widget_id'=>8,':owner'=>7,':type'=>'weather']
+    && str_contains($ownedRead->sql, 'widget_owner = :owner AND widget_type = :type AND widget_flag = 0'),
+    'Weather real API owner read returns existing forecast and voice with scoped SQL and no outbound call');
+$apiSettings = $settingsInput + ['widget_id'=>'8','widget_location'=>'0','widget_style'=>'info','widget_width'=>'1','widget_height'=>'1'];
+$deniedRead = api_dispatch('weather.forecast', 9, ['widget_id'=>'8','force'=>'1','owner'=>7]);
+$deniedUpdate = api_dispatch('widget.weather.update', 9, $apiSettings + ['weather_show_hourly'=>'1']);
+$deniedDelete = api_dispatch('widget.weather.delete', 9, ['widget_id'=>'8']);
+v115_check($deniedRead['status'] === 404 && $deniedUpdate['status'] === 404 && $deniedDelete['status'] === 404
+    && !isset($deniedRead['body']['data']) && $GLOBALS['v115_outbound_calls'] === 0,
+    'Weather real API handlers reject other owner read, update and delete before network');
+$beforeInvalid = count($pdo->statements);
+v115_check(api_dispatch('weather.forecast', 0, ['widget_id'=>'8'])['status'] === 401
+    && api_dispatch('weather.forecast', 7, ['widget_id'=>'0'])['status'] === 422
+    && api_dispatch('weather.forecast', 7, ['widget_id'=>'8','force'=>['1']])['status'] === 422
+    && api_dispatch('widget.weather.create', 7, $apiSettings + ['weather_show_hourly'=>'on'])['status'] === 422
+    && count($pdo->statements) === $beforeInvalid && $GLOBALS['v115_outbound_calls'] === 0,
+    'Weather dispatcher rejects unauthenticated and invalid requests before DB or outbound I/O');
+$badUpdate = api_dispatch('widget.weather.update', 7, $apiSettings + ['weather_show_hourly'=>'on']);
+v115_check($badUpdate['status'] === 422 && count($pdo->statements) === $beforeInvalid + 1
+    && $GLOBALS['v115_outbound_calls'] === 0, 'Weather invalid display update stops after scoped read');
+$goodUpdate = api_dispatch('widget.weather.update', 7, $apiSettings + ['weather_show_hourly'=>'1']);
+$written = end($pdo->statements);
+v115_check($goodUpdate['status'] === 200 && json_decode($written->params[':config'], true)['display']['hourly'] === true
+    && $GLOBALS['v115_outbound_calls'] === 0, 'Weather valid settings update preserves no-geocode path');
+$badCache = $apiPayload;
+$badCache['days'] = [null];
+weather_cache_write($weatherConfig, $badCache);
+v115_check(weather_cache_read($weatherConfig, true) === null, 'Weather rejects structurally corrupt cache');
+$failedRead = api_dispatch('weather.forecast', 7, ['widget_id'=>'8']);
+v115_check($failedRead['status'] === 503 && $failedRead['body']['error']['code'] === 'weather_fetch_failed'
+    && !isset($failedRead['body']['data']) && $GLOBALS['v115_outbound_calls'] === 1,
+    'Weather malformed cache and failed fetch return existing 503 contract without forecast data');
 $airPayload = ['location_name'=>'広島市','timezone'=>'Asia/Tokyo','observed_at'=>'2026-08-16T00:00','us_aqi'=>42,'aqi_label'=>'良好','pm2_5'=>8.0,'pm10'=>15.1,'uv_index'=>7.0,'uv_label'=>'強い','updated_at'=>'2026-08-15T15:00:00Z','stale'=>false];
 air_quality_cache_write($airConfig, $airPayload);
 v115_check((air_quality_cache_read($airConfig, false)['us_aqi'] ?? null) === 42, 'Air Quality shared cache remains readable');

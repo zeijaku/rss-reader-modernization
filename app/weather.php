@@ -275,7 +275,7 @@ function weather_cache_path(array $config): string
 /** @return array<string,mixed>|null */
 function weather_cache_read(array $config, bool $allowStale = false): ?array
 {
-    return information_widget_cache_read(
+    $forecast = information_widget_cache_read(
         weather_cache_path($config),
         'forecast',
         APP_WEATHER_CACHE_TTL_SECONDS,
@@ -283,6 +283,25 @@ function weather_cache_read(array $config, bool $allowStale = false): ?array
         131072,
         $allowStale
     );
+    if ($forecast === null || !is_array($forecast['current'] ?? null)
+        || weather_current_number($forecast['current']['temperature'] ?? null, -150, 100) === null
+        || weather_code_value($forecast['current']['weather_code'] ?? null) === null
+        || !is_array($forecast['days'] ?? null) || !array_is_list($forecast['days'])
+        || $forecast['days'] === [] || count($forecast['days']) > $config['forecast_days']) {
+        return null;
+    }
+    $timezone = new DateTimeZone($config['timezone']);
+    foreach ($forecast['days'] as $day) {
+        if (!is_array($day) || weather_local_day($day['date'] ?? null, $timezone) === null
+            || weather_current_number($day['temperature_max'] ?? null, -150, 100) === null
+            || weather_current_number($day['temperature_min'] ?? null, -150, 100) === null
+            || weather_code_value($day['weather_code'] ?? null) === null) {
+            return null;
+        }
+    }
+    // JSON permits exponent overflow on decode. Do not return unencodable
+    // payloads, including malformed optional values from a corrupt cache.
+    return json_encode($forecast) !== false ? $forecast : null;
 }
 
 /** @param array<string,mixed> $forecast */
@@ -308,6 +327,13 @@ function weather_current_number(mixed $value, float $min, float $max): ?float
     return is_finite($number) && $number >= $min && $number <= $max
         ? round($number, 1)
         : null;
+}
+
+/** Weather codes are integer values, not rounded or truncated measurements. */
+function weather_code_value(mixed $value): ?int
+{
+    $code = is_numeric($value) ? (float) $value : -1.0;
+    return is_finite($code) && $code >= 0 && $code <= 99 && floor($code) === $code ? (int) $code : null;
 }
 
 /** @return array<string,mixed> */
@@ -378,9 +404,7 @@ function weather_parse_hourly(mixed $hourly, ?DateTimeImmutable $reference): arr
             $values = $hourly[$name] ?? null;
             return is_array($values) ? ($values[$i] ?? null) : null;
         };
-        $rawCode = $field('weather_code');
-        $code = is_numeric($rawCode) ? (float) $rawCode : -1.0;
-        $code = is_finite($code) && $code >= 0 && $code <= 99 && floor($code) === $code ? (int) $code : null;
+        $code = weather_code_value($field('weather_code'));
         $meta = $code !== null ? weather_code_meta($code) : ['label' => null, 'icon' => null];
         $isDay = match ($field('is_day')) {
             0, 0.0, '0' => false,
@@ -564,8 +588,8 @@ function weather_parse_forecast(string $body, array $config): ?array
     if (!is_array($json) || !is_array($json['current'] ?? null) || !is_array($json['daily'] ?? null)) {
         return null;
     }
-    $currentTemp = isset($json['current']['temperature_2m']) && is_numeric($json['current']['temperature_2m']) ? (float) $json['current']['temperature_2m'] : null;
-    $currentCode = isset($json['current']['weather_code']) && is_numeric($json['current']['weather_code']) ? (int) $json['current']['weather_code'] : null;
+    $currentTemp = weather_current_number($json['current']['temperature_2m'] ?? null, -150, 100);
+    $currentCode = weather_code_value($json['current']['weather_code'] ?? null);
     if ($currentTemp === null || $currentCode === null) {
         return null;
     }
@@ -591,26 +615,28 @@ function weather_parse_forecast(string $body, array $config): ?array
     $temperatures = [];
     $days = [];
     foreach ($times as $i => $date) {
-        if (!is_string($date) || preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/D', $date) !== 1
-            || !is_numeric($maxes[$i] ?? null) || !is_numeric($mins[$i] ?? null)) {
-            continue;
-        }
+        if (weather_local_day($date, $timezone) === null) { continue; }
+        $high = weather_current_number($maxes[$i] ?? null, -150, 100);
+        $low = weather_current_number($mins[$i] ?? null, -150, 100);
+        if ($high === null || $low === null) { continue; }
         if ($date === $localDate || $date === $yesterday) {
+            // Preserve the existing comparison of unrounded temperatures.
             $temperatures[$date] = ['max' => (float) $maxes[$i], 'min' => (float) $mins[$i]];
         }
-        if ($date < $localDate || count($days) >= $config['forecast_days'] || !is_numeric($codes[$i] ?? null)) {
+        $code = weather_code_value($codes[$i] ?? null);
+        if ($date < $localDate || count($days) >= $config['forecast_days'] || $code === null) {
             continue;
         }
-        $code = (int) $codes[$i];
+        $probability = weather_current_number($rain[$i] ?? null, 0, 100);
         $meta = weather_code_meta($code);
         $days[] = [
             'date' => $date,
             'weather_code' => $code,
             'label' => $meta['label'],
             'icon' => $meta['icon'],
-            'temperature_max' => round((float) $maxes[$i], 1),
-            'temperature_min' => round((float) $mins[$i], 1),
-            'precipitation_probability' => is_numeric($rain[$i] ?? null) ? max(0, min(100, (int) round((float) $rain[$i]))) : null,
+            'temperature_max' => $high,
+            'temperature_min' => $low,
+            'precipitation_probability' => $probability !== null ? (int) round((float) $rain[$i]) : null,
         ] + weather_daily_details($json['daily'], $i);
     }
     if ($days === []) {
