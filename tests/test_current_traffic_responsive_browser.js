@@ -105,7 +105,9 @@ function card(id,kind='traffic') {
                             const target=innerWidth<768?Math.min(height===1?320:648,innerHeight*.75):(height===1?320:648);
                             return {mode:i===0?'normal':'compact',count:body.querySelectorAll('.traffic-route').length,
                                 grid:Math.abs(card.getBoundingClientRect().width-expected)<3,
-                                height:Math.abs(ir.height-target)<3,
+                                height:Math.abs(ir.height-target)<3,measuredHeight:ir.height,targetHeight:target,
+                                computedHeight:getComputedStyle(inner).height,computedMaxHeight:getComputedStyle(inner).maxHeight,
+                                heightSetting:card.dataset.widgetHeight,viewportHeight:innerHeight,
                                 header:hr.height>=43 && buttons.every(r=>r.height>=43 && r.width>=(innerWidth<576?43:35) && r.left>=hr.left-1 && r.right<=hr.right+1),
                                 bounded:br.height>0 && body.scrollWidth<=body.clientWidth+2 && reached && wrap,
                                 contrast,details:[...body.querySelectorAll('details')].every(d=>d.open===(i===0)),
