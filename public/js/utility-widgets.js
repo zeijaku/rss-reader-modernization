@@ -605,6 +605,34 @@
         $body.append($section);
     }
 
+    function weatherDailyNumber(value, max, unit) {
+        return weatherNumber(Number.isFinite(value) && value >= 0 && value <= max ? value : null, unit);
+    }
+
+    function renderWeatherDailyDetails($day, day) {
+        var uvLevels = {
+            '弱い': 'low',
+            '中程度': 'moderate',
+            '強い': 'high',
+            '非常に強い': 'very-high',
+            '極端に強い': 'extreme'
+        };
+        var uv = weatherDailyNumber(day.uv_index_max, 100, '');
+        var uvLevel = uv !== '—' && typeof day.uv_label === 'string'
+            && Object.prototype.hasOwnProperty.call(uvLevels, day.uv_label) ? uvLevels[day.uv_label] : null;
+        var $details = $('<div>').addClass('weather-day-details');
+        $details.append($('<div>').addClass('weather-day-precipitation').text('雨雪量 ' + weatherDailyNumber(day.precipitation_sum, 10000, ' mm')));
+        var $uv = $('<div>').addClass('weather-day-uv').append(
+            $('<div>').addClass('weather-day-uv-value').text('最大UV ' + uv),
+            $('<div>').addClass('weather-day-uv-label').text(uvLevel ? day.uv_label : '—')
+        );
+        if (uvLevel) { $uv.addClass('weather-uv-' + uvLevel); }
+        $details.append($uv);
+        $details.append($('<div>').addClass('weather-day-wind').text('最大風速 ' + weatherDailyNumber(day.wind_speed_max, 200, ' m/s')));
+        $details.append($('<div>').addClass('weather-day-gusts').text('最大突風 ' + weatherDailyNumber(day.wind_gusts_max, 200, ' m/s')));
+        $day.append($details);
+    }
+
     function renderForecast($card, forecast) {
         var current = forecast && forecast.current ? forecast.current : null;
         var days = forecast && $.isArray(forecast.days) ? forecast.days : [];
@@ -640,6 +668,7 @@
             if (day.precipitation_probability !== null && day.precipitation_probability !== undefined) {
                 $day.append($('<div class="weather-day-rain">').text('降水 ' + String(day.precipitation_probability) + '%'));
             }
+            renderWeatherDailyDetails($day, day);
             $days.append($day);
         });
         $body.append($days);

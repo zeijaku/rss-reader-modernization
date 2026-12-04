@@ -14,6 +14,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             let weatherFixture=false, weatherRefreshed=false;
             const weatherCard=id=>'<section class="dashboard-widget weather-card" style="width:280px;max-width:100%" data-dashboard-widget-id="'+id+'" data-widget-width="1"><div class="weather-card-inner"><div class="weather-card-header"><button type="button" class="weather-refresh-trigger">更新</button></div><div class="weather-card-body"></div></div></section>';
             const weatherBase={location_name:'広島市',current:{temperature:12.4,weather_code:0,label:'快晴',icon:'fas fa-sun'},temperature_change:{max:2,min:-1},days:[{date:'2026-12-04',label:'快晴',icon:'fas fa-sun',temperature_max:14,temperature_min:5,precipitation_probability:0}],updated_at:'2026-12-04T00:00:00Z',stale:false};
+            const dailyUV=[0,5.9,6,8,11,2.9,null];
+            const dailyUVLabels=['弱い','中程度','強い','非常に強い','極端に強い','弱い',null];
+            const weatherDays=Array.from({length:7},(_,i)=>({
+                ...weatherBase.days[0],date:new Date(Date.UTC(2026,11,4+i)).toISOString().slice(0,10),
+                precipitation_sum:i===0?12.3:i===2?null:0,uv_index_max:dailyUV[i],uv_label:dailyUVLabels[i],
+                wind_speed_max:i===0?4.3:i===2?null:0,wind_gusts_max:i===0?8.6:i===2?null:0
+            }));
+            const invalidDaily={...weatherDays[0],precipitation_sum:-1,uv_index_max:5,
+                uv_label:'<img src=x onerror=alert(1)>',wind_speed_max:'0',wind_gusts_max:201};
             const weatherHours=Array.from({length:14},(_,i)=>({
                 time:new Date(Date.UTC(2026,11,4,22+i)).toISOString().slice(0,16),
                 temperature:i===1?null:8+i,weather_code:0,label:i===2?'<img src=x onerror=alert(1)>':'快晴',
@@ -57,7 +66,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
                                 wind_gusts:6.8,surface_pressure:1018.2,precipitation:0,precipitation_interval_seconds:900,
                                 is_day:weatherRefreshed?true:false}:weatherBase.current;
                             body={ok:true,data:{forecast:{...weatherBase,current,stale:d.widget_id==='82'||weatherRefreshed,
-                                ...(d.widget_id==='81'?{hourly:weatherRefreshed?[]:weatherHours,
+                                ...(d.widget_id==='81'?{days:weatherRefreshed?[invalidDaily,...weatherDays.slice(1,5)]:weatherDays.slice(0,width===1280?7:3),
+                                    hourly:weatherRefreshed?[]:weatherHours,
                                     rain_outlook:weatherRefreshed?refreshedOutlook:rainOutlook}:{})}}};
                         }
                         if(d.action==='widget.list'&&d.widget_location===failedLocation){
@@ -148,13 +158,42 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
                 '突風':'6.8 m/s','地上気圧':'1018.2 hPa','降水量（直前15分）':'0 mm'});
             assert.equal(await card.locator('.weather-current-icon i').getAttribute('class'),'fas fa-moon');
             assert.equal(await card.locator('.weather-current-temp').textContent(),'12.4℃');
-            assert.equal(await card.locator('.weather-day-rain').textContent(),'降水 0%');
+            assert.equal(await card.locator('.weather-day-rain').first().textContent(),'降水 0%');
             assert.equal(await card.locator('.weather-temperature-change').count(),1);
             assert.equal(await legacy.locator('.information-widget-stale').count(),1);
             assert.ok(Object.values(await details(legacy)).every(value=>value==='—'));
             assert.equal(await legacy.locator('.weather-current-icon i').getAttribute('class'),'fas fa-sun');
             assert.equal(await card.locator('.information-widget-source a').getAttribute('href'),'https://open-meteo.com/');
             assert.ok(await card.locator('.weather-current-details').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+            const dailyCards=card.locator('.weather-day');
+            assert.equal(await dailyCards.count(),width===1280?7:3,'all configured days remain visible');
+            const dailyFirst=dailyCards.nth(0),dailyZero=dailyCards.nth(1),dailyMissing=dailyCards.nth(2);
+            assert.equal(await dailyFirst.locator('.weather-day-temp').textContent(),'14 / 5℃');
+            assert.equal(await dailyFirst.locator('.weather-day-precipitation').textContent(),'雨雪量 12.3 mm');
+            assert.equal(await dailyFirst.locator('.weather-day-uv-value').textContent(),'最大UV 0');
+            assert.equal(await dailyFirst.locator('.weather-day-uv-label').textContent(),'弱い');
+            assert.equal(await dailyFirst.locator('.weather-uv-low').count(),1);
+            assert.equal(await dailyFirst.locator('.weather-day-wind').textContent(),'最大風速 4.3 m/s');
+            assert.equal(await dailyFirst.locator('.weather-day-gusts').textContent(),'最大突風 8.6 m/s');
+            assert.equal(await dailyZero.locator('.weather-day-precipitation').textContent(),'雨雪量 0 mm');
+            assert.equal(await dailyZero.locator('.weather-day-wind').textContent(),'最大風速 0 m/s');
+            assert.equal(await dailyZero.locator('.weather-day-gusts').textContent(),'最大突風 0 m/s');
+            assert.equal(await dailyZero.locator('.weather-uv-moderate').count(),1);
+            assert.equal(await dailyMissing.locator('.weather-day-precipitation').textContent(),'雨雪量 —');
+            assert.equal(await dailyMissing.locator('.weather-day-wind').textContent(),'最大風速 —');
+            assert.equal(await dailyMissing.locator('.weather-day-gusts').textContent(),'最大突風 —');
+            assert.equal(await dailyMissing.locator('.weather-uv-high').count(),1);
+            if(width===1280){
+                assert.equal(await dailyCards.nth(3).locator('.weather-uv-very-high').count(),1);
+                assert.equal(await dailyCards.nth(4).locator('.weather-uv-extreme').count(),1);
+                assert.equal(await dailyCards.nth(6).locator('.weather-day-uv-value').textContent(),'最大UV —');
+            }
+            assert.equal(await legacy.locator('.weather-day-precipitation').textContent(),'雨雪量 —');
+            assert.equal(await legacy.locator('.weather-day-uv-value').textContent(),'最大UV —');
+            assert.equal(await legacy.locator('.weather-day-uv-label').textContent(),'—');
+            assert.equal(await legacy.locator('.weather-day-wind').textContent(),'最大風速 —');
+            assert.equal(await legacy.locator('.weather-day-gusts').textContent(),'最大突風 —');
+            assert.ok(await dailyCards.evaluateAll(nodes=>nodes.every(el=>el.scrollWidth<=el.clientWidth+1)));
             const hourly=card.locator('.weather-hourly');
             const slots=hourly.locator('.weather-hourly-item');
             assert.equal(await slots.count(),12,'initial hourly display capped at 12');
@@ -200,6 +239,14 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             await card.locator('.weather-refresh-trigger').click();
             await card.locator('.weather-current-icon i.fa-sun').waitFor();
             const refreshed=await details(card);
+            assert.equal(await dailyCards.count(),5);
+            assert.equal(await dailyFirst.locator('.weather-day-precipitation').textContent(),'雨雪量 —');
+            assert.equal(await dailyFirst.locator('.weather-day-uv-value').textContent(),'最大UV 5');
+            assert.equal(await dailyFirst.locator('.weather-day-uv-label').textContent(),'—');
+            assert.equal(await dailyFirst.locator('.weather-day-wind').textContent(),'最大風速 —');
+            assert.equal(await dailyFirst.locator('.weather-day-gusts').textContent(),'最大突風 —');
+            assert.equal(await dailyFirst.locator('img').count(),0);
+            assert.ok(await dailyCards.evaluateAll(nodes=>nodes.every(el=>el.scrollWidth<=el.clientWidth+1)));
             assert.equal(await card.locator('.weather-hourly-empty').textContent(),'時間別予報は取得できていません。');
             assert.equal(await card.locator('.weather-hourly-item').count(),0);
             assert.equal(await outlook.locator('.weather-rain-warning').count(),1);
@@ -219,7 +266,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
             assert.equal(refreshed['降水量（直前15分）'],'0 mm');
             assert.ok(seen.some(d=>d.action==='weather.forecast'&&d.widget_id==='81'&&d.force==='1'));
             assert.equal(errors.length,0,errors.join('\n'));
-            console.log('PASS: Weather current, hourly, rain outlook, midnight, umbrella, snow, unknown, legacy/stale, scroll and refresh at '+width+'px');
+            console.log('PASS: Weather current, hourly, rain outlook, daily rain/UV/wind, 3/5/7 days, zero/missing, safe labels, legacy/stale, scroll and refresh at '+width+'px');
             await context.close();
         }
     }finally{await browser.close();}
