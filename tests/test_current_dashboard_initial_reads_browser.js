@@ -18,7 +18,7 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             const page=await context.newPage(), seen=[], errors=[];
             let active=0,peak=0,hold=false,gate,failedLocation=null,notificationFailure=false;
             let weatherFixture=false, weatherRefreshed=false, weatherSaveOk=false, weatherLoads=0;
-            const weatherCard=id=>'<section class="dashboard-widget weather-card" style="width:280px;max-width:100%" data-dashboard-widget-id="'+id+'" data-widget-width="1"><div class="weather-card-inner"><div class="weather-card-header"><small class="weather-widget-title">Weather</small><button type="button" class="weather-widget-edit-trigger" data-widget-id="'+id+'" data-weather-title="Weather" data-weather-location-query="広島市" data-weather-forecast-days="3" data-widget-width="1" data-widget-height="1" data-widget-style="info"'+(id===81?displayKeys.map((key,i)=>' data-weather-show-'+key.replace(/_/g,'-')+'="'+(i%2?'1':'0')+'"').join(''):'')+' data-bs-toggle="modal" data-bs-target="#changeWeatherWidget">編集</button><button type="button" class="weather-refresh-trigger">更新</button></div><div class="weather-card-body"></div></div></section>';
+            const weatherCard=id=>'<section class="dashboard-widget weather-card" style="width:280px;max-width:100%" data-dashboard-widget-id="'+id+'" data-widget-width="1"><div class="weather-card-inner"><div class="weather-card-header"><small class="weather-widget-title">Weather</small><button type="button" class="weather-widget-edit-trigger" data-widget-id="'+id+'" data-weather-title="Weather" data-weather-location-query="広島市" data-weather-forecast-days="3" data-widget-width="1" data-widget-height="1" data-widget-style="info"'+(id!==83?displayKeys.map(key=>' data-weather-show-'+key.replace(/_/g,'-')+'="1"').join(''):'')+' data-bs-toggle="modal" data-bs-target="#changeWeatherWidget">編集</button><button type="button" class="weather-refresh-trigger">更新</button></div><div class="weather-card-body"></div></div></section>';
             const weatherBase={location_name:'広島市',current:{temperature:12.4,weather_code:0,label:'快晴',icon:'fas fa-sun'},temperature_change:{max:2,min:-1},days:[{date:'2026-12-04',label:'快晴',icon:'fas fa-sun',temperature_max:14,temperature_min:5,precipitation_probability:0}],updated_at:'2026-12-04T00:00:00Z',stale:false};
             const dailyUV=[0,5.9,6,8,11,2.9,null];
             const dailyUVLabels=['弱い','中程度','強い','非常に強い','極端に強い','弱い',null];
@@ -57,7 +57,7 @@ const defaultFlags=["1","0","1","0","0","0","0"];
                     if(weatherFixture)weatherLoads++;
                     return route.fulfill({contentType:'text/html',body:weatherFixture
                     ?html.replace('</head>','<link rel="stylesheet" href="/css/bootstrap-5.3.8.min.css"><link rel="stylesheet" href="/css/all.css"><link rel="stylesheet" href="/css/utility-widgets.css"></head>')
-                        .replace('data-dashboard-widget-location="0"></div>','data-dashboard-widget-location="0">'+weatherCard(81)+weatherCard(82)+'</div>')
+                        .replace('data-dashboard-widget-location="0"></div>','data-dashboard-widget-location="0">'+weatherCard(81)+weatherCard(82)+weatherCard(83)+'</div>')
                         .replace('</body>',weatherModals+tag('widget-card-refresh.js')+tag('widget-settings-no-reload.js')+'</body>')
                     :html});
                 }
@@ -75,7 +75,7 @@ const defaultFlags=["1","0","1","0","0","0","0"];
                                 humidity:weatherRefreshed?'0':62,wind_speed:weatherRefreshed?0:3.2,wind_direction:315,
                                 wind_gusts:6.8,surface_pressure:1018.2,precipitation:0,precipitation_interval_seconds:900,
                                 is_day:weatherRefreshed?true:false}:weatherBase.current;
-                            body={ok:true,data:{forecast:{...weatherBase,current,stale:d.widget_id==='82'||weatherRefreshed,
+                            body={ok:true,data:{forecast:{...weatherBase,current,stale:d.widget_id!=='81'||weatherRefreshed,
                                 ...(d.widget_id==='81'?{days:weatherRefreshed?[invalidDaily,...weatherDays.slice(1,5)]:weatherDays.slice(0,width===1280?7:3),
                                     hourly:weatherRefreshed?[]:weatherHours,
                                     rain_outlook:weatherRefreshed?refreshedOutlook:rainOutlook}:{})}}};
@@ -166,6 +166,15 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             const legacy=page.locator('.weather-card[data-dashboard-widget-id="82"]');
             await card.locator('.weather-current-details').waitFor();
             await legacy.locator('.weather-current-details').waitFor();
+            const compact=page.locator('.weather-card[data-dashboard-widget-id="83"]');
+            await compact.locator('.weather-rain-outlook').waitFor();
+            assert.equal(await compact.locator('.weather-current-temp').textContent(),'12.4℃');
+            assert.equal(await compact.locator('.weather-day').count(),1);
+            assert.equal(await compact.locator('.weather-temperature-change').count(),1);
+            assert.equal(await compact.locator('.weather-rain-empty').textContent(),'降雨予測は取得できていません。');
+            assert.equal(await compact.locator('.weather-current-details,.weather-hourly,.weather-day-details').count(),0);
+            assert.equal(await compact.locator('.information-widget-stale').count(),1);
+            assert.equal(await compact.locator('.information-widget-source a').getAttribute('href'),'https://open-meteo.com/');
             const details=async locator=>locator.locator('.weather-current-detail').evaluateAll(nodes=>
                 Object.fromEntries(nodes.map(n=>[n.querySelector('dt').textContent,n.querySelector('dd').textContent])));
             assert.deepEqual(await details(card),{'体感温度':'10.8℃','湿度':'62%','風向':'北西','風速':'3.2 m/s',
@@ -296,14 +305,18 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             const trigger=card.locator('.weather-widget-edit-trigger');
             await trigger.click();
             await page.locator('#changeWeatherWidget.show').waitFor();
-            assert.deepEqual(await flags(edit),displayKeys.map((_,i)=>i%2?'1':'0'));
-            await edit.locator('input[name="weather_show_hourly"]').uncheck();
-            await edit.locator('input[name="weather_show_daily_uv"]').check();
+            assert.deepEqual(await flags(edit),displayKeys.map(()=> '1'));
+            const beforeSave=await card.locator('.weather-card-body').innerHTML();
+            const siblingBefore=await legacy.locator('.weather-card-body').innerHTML();
+            for(const key of displayKeys.filter(k=>k!=='daily_uv')){
+                await edit.locator('input[name="weather_show_'+key+'"]').uncheck();
+            }
             const expected=await flags(edit);
             await edit.locator('button[type=submit]').click();
             await page.waitForFunction(()=>document.querySelector('#app-notice').textContent==='設定テストエラー'&&!document.querySelector('#changeWeatherWidgetForm button[type=submit]').disabled);
             assert.deepEqual(await flags(edit),expected,'failed update retains unsaved selections');
             assert.equal(await trigger.getAttribute('data-weather-show-hourly'),'1','failed update does not change saved flags');
+            assert.equal(await card.locator('.weather-card-body').innerHTML(),beforeSave,'failed update does not redraw');
             weatherSaveOk=true;
             const forecastRequests=seen.filter(d=>d.action==='weather.forecast').length;
             await edit.locator('button[type=submit]').click();
@@ -315,16 +328,36 @@ const defaultFlags=["1","0","1","0","0","0","0"];
             assert.equal(updates.at(-1).widget_id,'81');
             assert.equal(weatherLoads,1,'settings update never reloads page');
             assert.equal(seen.filter(d=>d.action==='weather.forecast').length,forecastRequests,'display setting only does not fetch forecast');
+            assert.equal(await card.locator('.weather-temperature-change,.weather-current-details,.weather-rain-outlook,.weather-hourly,.weather-day-precipitation,.weather-day-wind,.weather-day-gusts').count(),0);
+            assert.equal(await card.locator('.weather-day-uv').count(),5);
+            assert.equal(await dailyFirst.locator('.weather-day-uv-value').textContent(),'最大UV 5');
+            assert.equal(await card.locator('.weather-current-temp').textContent(),'12.4℃');
+            assert.equal(await dailyCards.count(),5);
+            assert.equal(await card.locator('.information-widget-stale').count(),1);
+            assert.equal(await card.locator('.information-widget-source a').getAttribute('href'),'https://open-meteo.com/');
+            assert.equal(await legacy.locator('.weather-card-body').innerHTML(),siblingBefore,'sibling card untouched');
             await trigger.click();
             await page.locator('#changeWeatherWidget.show').waitFor();
             assert.deepEqual(await flags(edit),expected,'reopen reads newly saved flags');
-            await edit.locator('button[data-bs-dismiss="modal"]').first().click();
+            await edit.locator('input[name="weather_show_daily_uv"]').uncheck();
+            await edit.locator('button[type=submit]').click();
             await page.locator('#changeWeatherWidget').waitFor({state:'hidden'});
-            await legacy.locator('.weather-widget-edit-trigger').click();
+            assert.equal(await card.locator('.weather-day-details').count(),0,'all daily extras disabled, no empty wrapper');
+            assert.equal(await dailyCards.count(),5);
+            await trigger.click();
+            await page.locator('#changeWeatherWidget.show').waitFor();
+            for(const key of displayKeys)await edit.locator('input[name="weather_show_'+key+'"]').check();
+            await edit.locator('button[type=submit]').click();
+            await page.locator('#changeWeatherWidget').waitFor({state:'hidden'});
+            assert.equal(await card.locator('.weather-card-body').innerHTML(),beforeSave,'all sections restored from same forecast');
+            assert.equal(await legacy.locator('.weather-card-body').innerHTML(),siblingBefore);
+            assert.equal(weatherLoads,1);
+            assert.equal(seen.filter(d=>d.action==='weather.forecast').length,forecastRequests);
+            await compact.locator('.weather-widget-edit-trigger').click();
             await page.locator('#changeWeatherWidget.show').waitFor();
             assert.deepEqual(await flags(edit),defaultFlags,'legacy widget uses defaults instead of previous widget values');
             assert.equal(errors.length,0,errors.join('\n'));
-            console.log('PASS: Weather real modal defaults, create/update payload, strict off flags, failed save, saved reopen, legacy reset and no reload at '+width+'px');
+            console.log('PASS: Weather real modal defaults, create/update payload, strict off flags, failed save, compact/full rendering, isolated redraw, legacy reset and no forecast request/reload at '+width+'px');
             await context.close();
         }
     }finally{await browser.close();}

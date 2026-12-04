@@ -613,7 +613,21 @@
         return weatherNumber(Number.isFinite(value) && value >= 0 && value <= max ? value : null, unit);
     }
 
-    function renderWeatherDailyDetails($day, day) {
+    function weatherDisplaySettings($card) {
+        var display = {
+            temperature_change: true, current_details: false, rain_outlook: true,
+            hourly: false, daily_precipitation: false, daily_uv: false, daily_wind: false
+        };
+        var $edit = $card.find('.weather-widget-edit-trigger').first();
+        Object.keys(display).forEach(function (key) {
+            var value = $edit.attr('data-weather-show-' + key.replace(/_/g, '-'));
+            if (value === '0' || value === '1') { display[key] = value === '1'; }
+        });
+        return display;
+    }
+
+    function renderWeatherDailyDetails($day, day, display) {
+        if (!display.daily_precipitation && !display.daily_uv && !display.daily_wind) { return; }
         var uvLevels = {
             '弱い': 'low',
             '中程度': 'moderate',
@@ -625,15 +639,21 @@
         var uvLevel = uv !== '—' && typeof day.uv_label === 'string'
             && Object.prototype.hasOwnProperty.call(uvLevels, day.uv_label) ? uvLevels[day.uv_label] : null;
         var $details = $('<div>').addClass('weather-day-details');
-        $details.append($('<div>').addClass('weather-day-precipitation').text('雨雪量 ' + weatherDailyNumber(day.precipitation_sum, 10000, ' mm')));
-        var $uv = $('<div>').addClass('weather-day-uv').append(
-            $('<div>').addClass('weather-day-uv-value').text('最大UV ' + uv),
-            $('<div>').addClass('weather-day-uv-label').text(uvLevel ? day.uv_label : '—')
-        );
-        if (uvLevel) { $uv.addClass('weather-uv-' + uvLevel); }
-        $details.append($uv);
-        $details.append($('<div>').addClass('weather-day-wind').text('最大風速 ' + weatherDailyNumber(day.wind_speed_max, 200, ' m/s')));
-        $details.append($('<div>').addClass('weather-day-gusts').text('最大突風 ' + weatherDailyNumber(day.wind_gusts_max, 200, ' m/s')));
+        if (display.daily_precipitation) {
+            $details.append($('<div>').addClass('weather-day-precipitation').text('雨雪量 ' + weatherDailyNumber(day.precipitation_sum, 10000, ' mm')));
+        }
+        if (display.daily_uv) {
+            var $uv = $('<div>').addClass('weather-day-uv').append(
+                $('<div>').addClass('weather-day-uv-value').text('最大UV ' + uv),
+                $('<div>').addClass('weather-day-uv-label').text(uvLevel ? day.uv_label : '—')
+            );
+            if (uvLevel) { $uv.addClass('weather-uv-' + uvLevel); }
+            $details.append($uv);
+        }
+        if (display.daily_wind) {
+            $details.append($('<div>').addClass('weather-day-wind').text('最大風速 ' + weatherDailyNumber(day.wind_speed_max, 200, ' m/s')));
+            $details.append($('<div>').addClass('weather-day-gusts').text('最大突風 ' + weatherDailyNumber(day.wind_gusts_max, 200, ' m/s')));
+        }
         $day.append($details);
     }
 
@@ -641,9 +661,13 @@
         var current = forecast && forecast.current ? forecast.current : null;
         var days = forecast && $.isArray(forecast.days) ? forecast.days : [];
         if (!current || days.length === 0) {
+            $card.removeData('weather-last-forecast');
             common.setState($card, '.weather-card-body', '天気情報を表示出来ませんでした。', false);
             return;
         }
+        // Only retain this card's last successful response; never use a global forecast cache.
+        $card.data('weather-last-forecast', forecast);
+        var display = weatherDisplaySettings($card);
         var $body = $('<div>');
         var $current = $('<div class="weather-current">');
         $current.append($('<div class="weather-current-icon">').append($('<i aria-hidden="true">').addClass(weatherCurrentIcon(current))));
@@ -655,7 +679,7 @@
         $body.append($current);
 
         var change = forecast.temperature_change;
-        if (change && Number.isFinite(change.max) && Number.isFinite(change.min)) {
+        if (display.temperature_change && change && Number.isFinite(change.max) && Number.isFinite(change.min)) {
             $body.append($('<div class="weather-temperature-change">').append(
                 $('<strong>').text('前日比'),
                 $('<span>').text('最高 ' + formatTemperatureChange(change.max)),
@@ -672,16 +696,16 @@
             if (day.precipitation_probability !== null && day.precipitation_probability !== undefined) {
                 $day.append($('<div class="weather-day-rain">').text('降水 ' + String(day.precipitation_probability) + '%'));
             }
-            renderWeatherDailyDetails($day, day);
+            renderWeatherDailyDetails($day, day, display);
             $days.append($day);
         });
         $body.append($days);
         if (forecast.stale === true) {
             common.appendStale($body);
         }
-        renderWeatherRainOutlook($body, forecast);
-        renderWeatherCurrentDetails($body, current);
-        renderWeatherHourly($body, forecast);
+        if (display.rain_outlook) { renderWeatherRainOutlook($body, forecast); }
+        if (display.current_details) { renderWeatherCurrentDetails($body, current); }
+        if (display.hourly) { renderWeatherHourly($body, forecast); }
         common.appendFooter($body, {
             updatedAt: forecast.updated_at,
             updatedLabel: '更新',
@@ -700,7 +724,7 @@
         if ($card.data('weather-read-pending') === true || (force && !start($refresh))) {
             return;
         }
-        $card.data('weather-read-pending', true);
+        $card.data('weather-read-pending', true).removeData('weather-last-forecast');
         common.setState($card, '.weather-card-body', '天気を取得しています', true);
         var core = window.IGuguruDashboardCore;
         var payload = {widget_id: widgetId, force: force ? '1' : '0'};
@@ -767,6 +791,15 @@
                     .done(function (data) { if (responseOk(data)) { window.location.reload(); } })
                     .fail(function (xhr, status) { showNotice(errorMessage(xhr, status), 'danger'); })
                     .always(function () { end($button); });
+            })
+            .off('weather:display-changed' + namespace, '.weather-card')
+            .on('weather:display-changed' + namespace, '.weather-card', function () {
+                var $card = $(this);
+                var forecast = $card.data('weather-last-forecast');
+                // Pending responses read the latest settings themselves. Errors remain errors.
+                if (forecast && $card.data('weather-read-pending') !== true) {
+                    renderForecast($card, forecast);
+                }
             })
             .off('click' + namespace, '.weather-refresh-trigger')
             .on('click' + namespace, '.weather-refresh-trigger', function () {
