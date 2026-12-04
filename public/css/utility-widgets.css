@@ -158,8 +158,19 @@
 }
 
 @media (max-width: 767.98px) {
-    .dashboard-grid .weather-card-inner { height: auto; min-height: 11rem; }
-    .dashboard-grid .weather-card-body { overflow: visible; }
+    /* The shared Information Widget runtime adds a more specific one-row
+     * max-height and overflow-x:hidden. Override both only for Weather. */
+    #main-content .dashboard-grid > .weather-card .weather-card-inner {
+        height: auto;
+        min-height: 11rem;
+    }
+    #main-content .dashboard-grid > .weather-card .weather-card-body {
+        flex: 0 0 auto;
+        height: auto;
+        max-height: none;
+        overflow: visible;
+        overscroll-behavior: auto;
+    }
 }
 
 .weather-current {

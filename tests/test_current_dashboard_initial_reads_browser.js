@@ -473,6 +473,11 @@ const defaultFlags=["1","0","1","0","0","0","0"];
                                     horizontalReachable,
                                     hourlyFits:hourly.getBoundingClientRect().right<=body.getBoundingClientRect().right+1,
                                     verticalOverflow:body.scrollHeight>body.clientHeight+1,
+                                    maxHeight:getComputedStyle(body).maxHeight,
+                                    overflowX:getComputedStyle(body).overflowX,
+                                    overflowY:getComputedStyle(body).overflowY,
+                                    bodyHeight:body.clientHeight,
+                                    scrollHeight:body.scrollHeight,
                                     cardHeight:inner.getBoundingClientRect().height,
                                     headerHeight:header.getBoundingClientRect().height,
                                     dailyColumns:getComputedStyle(daily).gridTemplateColumns.split(' ').length,
@@ -487,7 +492,12 @@ const defaultFlags=["1","0","1","0","0","0","0"];
                                 assert.ok(dimensions.cardHeight>=319,label);
                                 if(rows===1)assert.ok(dimensions.cardHeight<640,'one-row card does not expand to full forecast height '+label);
                                 if(columns===1&&rows===1)assert.ok(dimensions.verticalOverflow,'desktop details scroll internally '+label);
-                            }else assert.equal(dimensions.verticalOverflow,false,'mobile uses page scroll '+label);
+                            }else {
+                                assert.equal(dimensions.maxHeight,'none','mobile releases shared height limit '+label);
+                                assert.equal(dimensions.overflowX,'visible','mobile body does not create horizontal scroll container '+label);
+                                assert.equal(dimensions.overflowY,'visible','mobile body uses page scroll '+label);
+                                assert.equal(dimensions.verticalOverflow,false,'mobile uses page scroll '+label+' '+JSON.stringify(dimensions));
+                            }
                         }
                     }
                     if(viewport<=360){
