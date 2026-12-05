@@ -1,27 +1,23 @@
-# RSS Reader Modernization 1.58.0
+# RSS Reader Modernization 1.58.1
 
-広島地区の交通情報をDashboardから確認するTraffic WidgetのFeature Releaseです。最低対応PHPは8.3。
+Traffic Widgetの操作・表示改善を行うPatch Releaseです。最低対応PHPは8.3。
 
 ## 主な変更
 
-- 広島電鉄バス・広島バス・広島交通の登録済みGTFS/GTFS Realtimeを利用。事業者・Agency・路線を区別し、1 Widget最大10路線を選択できます。
-- JR西日本（広島地区の山陽本線・呉線・可部線・芸備線）、広島電鉄電車、アストラムラインは公式情報へのリンクのみ。自動運行判定は行いません。
-- 遅延・運休関連報告・お知らせを表示し、情報なし・取得失敗・古い情報を区別します。未報告を平常運転とはみなしません。実際の運行は公式情報を確認してください。
-- 事業者とFeed単位の共有Cache、取得間隔（Static 24時間、TripUpdate 60秒、Alert 180秒）、非ブロッキングLock、失敗時のBackoffを採用。手動更新も取得間隔を迂回しません。
-- Dashboardの自動更新120秒、手動更新30秒間隔、非表示時の停止、期限切れ・競合制御、幅・高さ・Compact表示・設定Modalに対応。
-- Owner認可、CSRF、固定HTTPS取得先、外部通信制限、安全なテキスト表示、配布ZIPからのprivate Cache除外を維持。
-- 日本語の音声連携用構造化データを提供。音声合成・Assistant本体・有料APIの追加はありません。
+- 既存Traffic Widgetの設定保存はDashboard全体を再読み込みせず、対象Widgetのみを更新します。新規追加・削除は従来どおりです。
+- 見出し、色、幅、高さ、表示設定のみの変更時は取得済みの運行情報を再利用し、同一登録路線に対する保存時の上流路線Catalog再取得を抑制します。路線変更時は既存の検証を行い、古い通信結果を無効化して対象Widgetのみ再取得します。
+- JR西日本・広島電鉄電車・アストラムラインを交通事業者の選択欄で「自動取得未対応」と明示し、公式リンクのみ利用可能であることを説明します。既存登録データは維持します。
+- 自動取得非対応と取得済みデータの判定不明を区別します。既存バスGTFSの取得方式・鮮度・Cache制御は変更しません。鉄道の新規情報取得は追加しません。
 
 ## 更新
 
-- V1.57.0から追加SQL、必須Config、依存関係変更なし。旧Versionからは未適用Migrationを039まで順番に適用。既存DBにschema.sqlを再実行しないこと。
-- Code、vendor、private config、鍵、DB、利用者ファイル、永続var（GPT料金LedgerとReplay Journalを含む）を整合する復旧点として保存。正式Runtime ZIPとSHA-256を確認し、旧vendorと混在させないこと。
-- PHP実行ユーザーがprivate var/cacheに書き込めることを確認。Traffic Cacheは自動生成され、公開ディレクトリに配置しないこと。CacheとLockを稼働中に削除しないこと。
-- フッター/Asset Revision 1.58.0、healthcheck、DB verify、Traffic追加・編集・更新・削除、公式リンク、Mobile表示、既存Weather等を確認。
-- Login/2FA、RSS、Calendar、Memo、Mail、GPT、File Library等を確認。以前のSecurity・Remote Files互換性・Hosting 503等の運用上の注意事項を維持。
+- V1.58.0から追加SQL、必須Config、依存関係変更なし。既存の設定・DB・鍵・利用者ファイル・永続varを維持し、整合するバックアップを取得してください。
+- 正式Runtime ZIPとSHA-256を照合し、Application Rootへ反映します。既存vendorと混在させないこと。PHP 8.3以上。
+- フッター/Asset Revision 1.58.1、交通事業者の表記、既存Trafficの設定保存・路線変更・手動/自動更新、他Widgetの保持、PC/Mobile表示を確認してください。
+- 以前のSecurity、Cache、Remote Files、Hosting等の運用上の注意事項を維持します。
 
-[更新手順](docs/update.md#v1580-正式版へ更新) / [Backup・Restore](docs/backup-and-restore.md)
+[更新手順](docs/update.md#v1581-正式版へ更新) / [Backup・Restore](docs/backup-and-restore.md)
 
 ## Verification limits
 
-D18-A validates a reduced fixture derived from the 2026-12-04 sample; original three-file full replay was not performed. The release proceeds with this explicitly accepted verification limit; live-environment checks remain required. D18-C uses synthetic data (180 routes, 9700 trips) with mocked transport, not full real-provider data or network latency. CI verifies owner/auth boundaries, cache concurrency, PHP source regression (8.1/8.3/8.4), desktop/mobile Chromium, package exclusion and existing migration/Apache checks. PHP 8.1 is compatibility-only; distributed Runtime requires PHP 8.3+. No guarantee of live provider coverage, service accuracy, real hosting performance, physical device compatibility or production deployment. Link-only providers do not expose automatic service status. Final publication remains gated on successful final source/package CI and the existing Release workflow; no production deployment is implied.
+PR #231 passed PHP 8.1/8.3/8.4 regression, Apache isolation, MariaDB, packaged Runtime and Chromium tests (640 layouts, 40 modal cases, eight themes) with fixture transport. No new live rail data integration, real network latency or production deployment verified. V1.58.0 original full-sample replay limitation remains. PHP 8.1 is source compatibility only; distributed Runtime requires PHP 8.3+. Final publication is gated by the existing source/package CI and Release workflow. Production smoke checks remain required.
