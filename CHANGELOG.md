@@ -1,3 +1,11 @@
+## 1.58.1 - 2026-12-05
+
+- Update existing Traffic Widget settings in place without full Dashboard reload; preserve status snapshots for display-only edits and invalidate obsolete reads when routes change.
+- Skip upstream catalog refresh for unchanged stored route selections while retaining owner and registry validation; changed routes still require catalog validation.
+- Identify link-only providers in the selection menu and card; distinguish unsupported automatic retrieval from unknown live status.
+- Extend API and Chromium regression coverage, including all eight themes and sibling isolation. Create/delete continue to reload the Dashboard. No new railway data source, migration, mandatory configuration or dependency changes.
+- Set application and asset revision to 1.58.1.
+
 ## 1.58.0 - 2026-12-05
 
 - Add owner-scoped Traffic Widget with up to ten ordered provider/agency/route selections, title and display options, using existing dashboard storage.
