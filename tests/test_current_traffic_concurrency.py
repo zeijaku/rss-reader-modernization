@@ -22,16 +22,17 @@ with tempfile.TemporaryDirectory(prefix='traffic-d18c-process-') as tmp:
     worker = base / 'worker.php'
     worker.write_text('''<?php
 declare(strict_types=1);
-$root=$argv[1]; $dir=$argv[2]; $log=$argv[3]; $barrier=$argv[4];
-$provider=$argv[5]; $offset=(int)$argv[6]; $fail=$argv[7]==='fail';
+$root=$argv[1];
 ob_start();
 require $root.'/tests/test_current_traffic_status.php';
 ob_end_clean();
 require $root.'/app/traffic_cache.php';
+$dir=$argv[2]; $log=$argv[3]; $barrier=$argv[4];
+$provider=$argv[5]; $offset=(int)$argv[6]; $fail=$argv[7]==='fail';
 $now=(new DateTimeImmutable('2026-12-03 12:00:00',new DateTimeZone('Asia/Tokyo')))->getTimestamp()+$offset;
 $c=TrafficGtfsCatalog::fromZip($provider,new TrafficGtfsZip(gtfs_zip_fixture($catalogFiles)));
 $fetch=static function($p,$kind) use ($log,$now,$fail): array {
-    if (file_put_contents($log,$p.'/'.$kind."\\\\n",FILE_APPEND|LOCK_EX)===false) { throw new RuntimeException('fixture counter failed'); }
+    if (file_put_contents($log,$p.'/'.$kind."\\n",FILE_APPEND|LOCK_EX)===false) { throw new RuntimeException('fixture counter failed'); }
     usleep(300000);
     return $fail?['ok'=>false,'status'=>429,'retry_after'=>'300']:['ok'=>true,'body'=>status_trip($now,120)];
 };
