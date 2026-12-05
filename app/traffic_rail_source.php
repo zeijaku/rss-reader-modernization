@@ -174,3 +174,15 @@ function traffic_rail_hiroden_candidates(string $body): array
     return ['provider_id'=>'hiroden_tram','diagnostic_only'=>true,'status'=>'unknown',
         'mapping_verified'=>false,'notice_candidates'=>$reports];
 }
+
+/** Candidate shape validation, not proof of current service or source freshness. */
+function traffic_rail_validate_candidate_body(string $format, string $body): void
+{
+    if ($format === 'json') { traffic_rail_jr_lines($body); return; }
+    if ($format === 'html') {
+        $result = traffic_rail_hiroden_candidates($body);
+        // Until an actual no-notice layout is verified, reject empty candidates.
+        if ($result['notice_candidates'] !== []) { return; }
+    }
+    throw new RuntimeException('Unverified rail source shape.');
+}
