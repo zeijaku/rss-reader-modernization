@@ -5,8 +5,8 @@
 - Parse bounded GTFS ZIP/CSV and realtime data; distinguish reported delays, cancellation/notice scope, missing, partial, stale and expired evidence without assuming normal operation.
 - Share private provider/feed cache with bounded freshness, atomic writes, nonblocking locks, retry gates and fixed outbound security checks.
 - Add dashboard refresh lifecycle, compact and responsive layouts, official links and optional Japanese structured voice summary without audio synthesis.
-- Extend offline real-sample excerpt, synthetic scale, multi-owner HTTP security, process concurrency, browser and package regression checks. Original full-sample replay is pending at draft preparation.
-- Set application/asset revision to 1.58.0 in release candidate. No new migration, mandatory configuration or dependency changes; PHP 8.3 minimum for distributed Runtime.
+- Extend offline real-sample excerpt, synthetic scale, multi-owner HTTP security, process concurrency, browser and package regression checks. Original full-sample replay was not performed; publication proceeds with this documented limitation.
+- Set application/asset revision to 1.58.0 for formal release. No new migration, mandatory configuration or dependency changes; PHP 8.3 minimum for distributed Runtime.
 
 ## 1.57.0 - 2026-12-04
 
