@@ -82,7 +82,10 @@ try {
     $data=$call('traffic.status',7,$req)['body']['data'];
     rt_check($data['routes'][0]['status']==='unknown' && $data['providers'][0]['sources']['trip_updates']['state']==='stale' && $data['providers'][0]['cache']['trip_updates']['state']==='refresh_failed','stale fallback never live');
     $cfg['title']='変更'; $input['traffic_config']=json_encode($cfg);
-    rt_check($call('widget.traffic.update',7,$req+$input)['status']===200,'owner update');
+    $before=$calls; $now+=86401;
+    rt_check($call('widget.traffic.update',7,$req+$input)['status']===200 && $calls===$before,'display-only owner update avoids upstream catalog refresh');
+    $changed=$cfg; $changed['routes'][0]['route_id']='invalid';
+    rt_check($call('widget.traffic.update',7,$req+array_replace($input,['traffic_config'=>json_encode($changed)]))['status']!==200 && $calls>$before,'changed selection still validates against catalog');
     $pdo->exec("UPDATE dashboard_widget SET widget_type='weather' WHERE widget_id=".(int)$id);
     rt_check($call('traffic.status',7,$req)['status']===404 && $call('widget.traffic.delete',7,$req)['status']===404,'cross-type denied');
     $pdo->exec("UPDATE dashboard_widget SET widget_type='traffic' WHERE widget_id=".(int)$id);

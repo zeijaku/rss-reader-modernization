@@ -370,6 +370,7 @@ if (is_int($content_location)) {
                 $provider = traffic_provider($selection['provider_id']);
                 $trafficRoutes[] = $selection + [
                     'provider_name' => $provider['name'] ?? $selection['provider_id'],
+                    'provider_kind' => $provider['kind'] ?? null,
                     'label' => $provider['fixed_routes'][$selection['route_id']] ?? $selection['route_id'],
                     'official_url' => $provider['official_url'] ?? null,
                 ];

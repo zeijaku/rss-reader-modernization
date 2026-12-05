@@ -27,4 +27,6 @@ assert 'routeEpoch' in js and 'session !== epoch' in js and '.abort()' in js
 assert 'pending || !ready' in js and 'window.confirm(' in js
 for action in ('traffic.providers','traffic.routes','widget.traffic.get','widget.traffic.create','widget.traffic.update','widget.traffic.delete'):
     assert "'" + action + "'" in js
+assert "p.kind === 'link_only'" in js and '（自動取得未対応）' in js
+assert "action !== 'widget.traffic.update'" in js and "traffic:settings-changed" in js
 print('PASS: Traffic settings modal, selection limits, shared API, safe text and race guards source contract')

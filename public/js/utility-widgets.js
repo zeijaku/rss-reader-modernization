@@ -2093,7 +2093,7 @@
         var $provider = $('#trafficProvider'), $options = $('#trafficRouteOptions');
         var $submit = $form.find('button[type="submit"]'), $delete = $('#trafficDelete');
         var epoch = 0, routeEpoch = 0, pending = false, ready = false, widgetId = '', location = null;
-        var selected = [], catalog = [], providers = Object.create(null), read = null, routeRead = null;
+        var selected = [], catalog = [], providers = Object.create(null), providerInfo = Object.create(null), read = null, routeRead = null;
         var loading = false, catalogFailed = false, total = 0;
         function validId(v) {
             return typeof v === 'string' && v.length > 0 && new TextEncoder().encode(v).length <= 96 && v.trim() === v && !/[\x00-\x1f\x7f]/.test(v);
@@ -2153,6 +2153,7 @@
             if (loading) { summary += '（取得中・検索結果は順次更新）'; }
             if (catalogFailed) { summary += '（一覧取得失敗・再取得してください）'; }
             if (matches.length > 100) { summary += '（先頭100件表示・検索で絞り込み）'; }
+            if (providerInfo[$provider.val()] && providerInfo[$provider.val()].kind === 'link_only') { summary += '｜運行情報の自動取得未対応・公式リンクのみ利用可能'; }
             $('#trafficCatalogState').text(summary);
             $('#trafficCatalogRetry').prop('hidden',!catalogFailed);
         }
@@ -2198,7 +2199,8 @@
                 d.providers.forEach(function (p) {
                     if (p && typeof p.provider_id === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(p.provider_id) && !Object.prototype.hasOwnProperty.call(providers,p.provider_id)) {
                         providers[p.provider_id] = String(p.name || p.provider_id);
-                        $provider.append($('<option>').val(p.provider_id).text(providers[p.provider_id]));
+                        providerInfo[p.provider_id] = p;
+                        $provider.append($('<option>').val(p.provider_id).text(providers[p.provider_id] + (p.kind === 'link_only' ? '（自動取得未対応）' : '')));
                     }
                 });
                 ready = true; render();
@@ -2206,7 +2208,7 @@
             }).fail(function (xhr,status) { if (session === epoch) { error(common.errorMessage(xhr,status)); } });
         }
         $modal.on('show.bs.modal.trafficSettings',function (event) {
-            stopRead(); pending = false; ready = false; selected = []; catalog = []; providers = Object.create(null);
+            stopRead(); pending = false; ready = false; selected = []; catalog = []; providers = Object.create(null); providerInfo = Object.create(null);
             loading = false; catalogFailed = false; total = 0;
             $form[0].reset(); $provider.empty().append($('<option>').val('').text('事業者を選択')); error('');
             widgetId = String($(event.relatedTarget).attr('data-traffic-edit-id') || ''); location = common.currentLocation();
@@ -2240,8 +2242,31 @@
             if (pending || !ready) { return; }
             pending = true; error(''); controls(); renderOptions();
             common.apiRequest(action,payload,90000).done(function (response) {
-                if (common.responseData(response)) { window.location.reload(); }
-                else { pending = false; controls(); renderOptions(); error(apiError(response)); }
+                var d = common.responseData(response);
+                if (!d) { pending = false; controls(); renderOptions(); error(apiError(response)); return; }
+                if (action !== 'widget.traffic.update') { window.location.reload(); return; }
+                var $card = $('.traffic-card').filter(function () { return $(this).attr('data-dashboard-widget-id') === widgetId; }).first();
+                var cfg = d.config;
+                if (!$card.length || String(d.widget_id) !== widgetId || !cfg || !Array.isArray(cfg.routes) || !cfg.display || !cfg.routes.every(function(r){return selection(r) && providerInfo[r.provider_id];})) {
+                    pending = false; controls(); renderOptions(); error('保存しましたが画面に反映出来ませんでした。画面を再読み込みしてください。'); return;
+                }
+                var previous;
+                try { previous = JSON.parse($card.attr('data-traffic-config')); } catch (e) { previous = {routes:[]}; }
+                var routes = cfg.routes.map(function(r){
+                    var p = providerInfo[r.provider_id], old = (previous.routes || []).find(function(v){return key(v) === key(r);});
+                    var chosen = selected.find(function(v){return key(v) === key(r);});
+                    return Object.assign({}, r, {provider_name:p.name || r.provider_id, provider_kind:p.kind,
+                        label:(chosen && chosen.label) || (old && old.label) || r.route_id, official_url:p.official_url || null});
+                });
+                $card.removeClass('col-12 col-md-6 col-md-12 col-lg-3 col-lg-6 col-lg-9')
+                    .addClass(common.widthClass(payload.widget_width))
+                    .attr({'data-widget-width':payload.widget_width,'data-widget-height':payload.widget_height});
+                $card.find('.information-widget-header').removeClass('text-bg-info text-bg-primary text-bg-success text-bg-secondary text-bg-dark text-bg-warning text-bg-danger').addClass('text-bg-'+payload.widget_style);
+                $card.find('.information-widget-title').text(cfg.title);
+                $card.trigger('traffic:settings-changed',[{routes:routes,display:cfg.display}]);
+                pending = false; controls(); renderOptions();
+                var modal = window.bootstrap && window.bootstrap.Modal.getInstance($modal[0]);
+                if (modal) { modal.hide(); }
             }).fail(function (xhr,status) { pending = false; controls(); renderOptions(); error(common.errorMessage(xhr,status)); });
         }
         $form.on('submit.trafficSettings',function (event) {
@@ -2267,7 +2292,7 @@
     'use strict';
     var common = window.iGuguruInformationWidgetCommon;
     var statuses = {suspended:['運転見合わせ','danger'],partial_cancellation:['一部運休','danger'],reduced_service:['減便','warning'],cancellation_reported:['運休報告あり','warning'],delayed:['遅延','warning'],modified_service:['運行変更','warning'],change_reported:['停車省略等の報告','warning'],notice:['お知らせ','info'],no_abnormal_reports:['異常報告なし','success'],unknown:['判定不明','secondary']};
-    var dataStates = {fresh:'取得範囲内の情報',partial:'一部情報のみ',stale:'情報が古い',expired:'情報期限切れ',error:'情報取得・検証失敗',no_data:'情報なし',not_provided:'情報提供対象外',catalog_out_of_date:'路線情報期限切れ',catalog_unavailable:'路線情報取得失敗',route_unavailable:'登録路線を照合出来ません'};
+    var dataStates = {fresh:'取得範囲内の情報',partial:'一部情報のみ',stale:'情報が古い',expired:'情報期限切れ',error:'情報取得・検証失敗',no_data:'情報なし',not_provided:'公式リンクのみ利用可能',catalog_out_of_date:'路線情報期限切れ',catalog_unavailable:'路線情報取得失敗',route_unavailable:'登録路線を照合出来ません'};
     var sourceStates = {fresh:'有効',stale:'古い情報',expired:'期限切れ',fetch_failed:'取得失敗',invalid_data:'データ異常',future_timestamp:'時刻異常',missing_timestamp:'時刻不明',no_data:'情報なし'};
     var cacheStates = {refresh_failed:'更新失敗',backoff:'再取得制限中',busy:'他の取得処理中',cache_error:'Cache異常',unsupported:'取得対象外'};
     var effects = {no_service:'運休のお知らせ',reduced_service:'減便',significant_delays:'遅延',detour:'迂回',additional_service:'臨時便',modified_service:'運行変更',stop_moved:'停留所変更',accessibility:'利用上の注意',other_notice:'お知らせ',informational:'お知らせ',unknown:'お知らせ'};
@@ -2301,7 +2326,7 @@
         cfg.routes.forEach(function (r) {
             var $row = $('<div>').addClass('traffic-route border-top py-2');
             line($row,(r.provider_name || r.provider_id)+' / '+(r.label || r.route_id),'small text-break');
-            line($row,'判定不明'); official($row,r,cfg); $body.append($row);
+            line($row,r.provider_kind === 'link_only' ? '自動取得未対応（公式リンクのみ利用可能）' : '判定不明'); official($row,r,cfg); $body.append($row);
         });
     }
     function freshRemaining(p, evaluated, elapsed) {
@@ -2332,6 +2357,7 @@
             });
             var state = !usable || !own(statuses,r.status) || !own(dataStates,ds) ? statuses.unknown : statuses[r.status];
             if (r.status === 'no_abnormal_reports' && (ds !== 'fresh' || !p || !p.sources || !p.sources.trip_updates || p.sources.trip_updates.state !== 'fresh' || !p.sources.alerts || p.sources.alerts.state !== 'fresh')) { state = statuses.unknown; }
+            if (ds === 'not_provided' && (saved.provider_kind === 'link_only' || saved.provider_kind === undefined)) { state = ['自動取得未対応','secondary']; }
             var $row = $('<div>').addClass('traffic-route border-bottom py-2');
             var $heading = $('<div>').addClass('d-flex flex-wrap align-items-start gap-1');
             $heading.append($('<span>').addClass('flex-grow-1 fw-semibold text-break').text(r.label || saved.label || saved.route_id));
@@ -2449,20 +2475,20 @@
         if(!cfg || !/^[1-9][0-9]*$/.test(id)){
             showError($card,cfg,'Traffic設定を確認してください。');s.nextAuto=Infinity;syncButton($card,s);return;
         }
-        var generation=++s.generation;
+        var generation=++s.generation; s.requestRaw=raw;
         $card.data('traffic-read-pending',true);
         common.setState($card,'.traffic-card-body','運行情報を取得しています',true);
         var started={wall:Date.now(),mono:clock()}, core=window.IGuguruDashboardCore, payload={widget_id:id,force:force?'1':'0'};
         var request=core && typeof core.scheduleDashboardRead==='function' ? core.scheduleDashboardRead('traffic.status',payload,60000,$card[0],force===true) : common.apiRequest('traffic.status',payload,60000);
         s.request=request;syncButton($card,s);
         function current(){return activeCards.get($card[0])===s && s.generation===generation && $card[0].isConnected;}
-        function sameConfig(){return raw===$card.attr('data-traffic-config') && id===String($card.attr('data-dashboard-widget-id')||'');}
+        function sameConfig(){return s.requestRaw===$card.attr('data-traffic-config') && id===String($card.attr('data-dashboard-widget-id')||'');}
         request.done(function(response){
             if(!current() || !visible()){return;}
             if(!sameConfig()){showError($card,settings($card),'設定が変更されました。再取得してください。');return;}
             var d=common.responseData(response);
             if(!d || !Number.isSafeInteger(d.evaluated_at) || d.evaluated_at < 1 || String(d.widget_id)!==id || !Array.isArray(d.routes) || d.routes.length!==cfg.routes.length || !Array.isArray(d.providers) || !d.routes.every(function(r,i){return r && key(r)===key(cfg.routes[i]);})){showError($card,cfg,'運行情報を取得出来ませんでした。');return;}
-            $card.data('traffic-snapshot',{cfg:cfg,data:d,started:started,raw:raw});paint($card);
+            $card.data('traffic-snapshot',{cfg:settings($card),data:d,started:started,raw:s.requestRaw});paint($card);
         }).fail(function(xhr,status){
             if(current() && visible()){showError($card,settings($card),'運行情報取得失敗：'+common.errorMessage(xhr,status));}
         }).always(function(){
@@ -2470,6 +2496,28 @@
             s.request=null;s.lastComplete=clock();s.coolUntil=s.lastComplete+MANUAL_MS;s.nextAuto=s.lastComplete+AUTO_MS;
             $card.data('traffic-read-pending',false).attr('aria-busy','false');schedule($card,s);
         });
+    }
+    function applySettings($card,next) {
+        var s=activeCards.get($card[0]), old=settings($card);
+        var same=old && old.routes.length===next.routes.length && old.routes.every(function(r,i){return key(r)===key(next.routes[i]);});
+        var raw=JSON.stringify(next);
+        $card.attr('data-traffic-config',raw).toggleClass('traffic-compact',next.display.compact===true);
+        if (!s) { attach($card[0]); return; }
+        if (same) {
+            var snapshot=$card.data('traffic-snapshot');
+            if (snapshot) { snapshot.cfg=next;snapshot.raw=raw;paint($card); }
+            else if (!s.request) { showError($card,next,'運行情報を取得出来ませんでした。'); }
+            if (s.request) { s.requestRaw=raw; }
+            return;
+        }
+        // Invalidate the old generation before abort: late replies cannot repaint the new routes.
+        clearRefresh(s);clearExpiry($card);
+        var req=s.request;s.generation++;s.request=null;
+        $card.data('traffic-read-pending',false).attr('aria-busy','false');
+        if(req && typeof req.abort==='function'){req.abort();}
+        s.coolUntil=0;s.nextAuto=0;
+        if(visible()){load($card,false);}
+        else{common.setState($card,'.traffic-card-body','画面復帰後に取得します',false);syncButton($card,s);}
     }
     function attach(element) {
         if(!element.isConnected || activeCards.has(element)){return;}
@@ -2489,6 +2537,7 @@
     }
     $(function(){
         $(document).off('click.trafficCard','.traffic-refresh-trigger').on('click.trafficCard','.traffic-refresh-trigger',function(){load($(this).closest('.traffic-card'),true);});
+        $(document).off('traffic:settings-changed.trafficCard','.traffic-card').on('traffic:settings-changed.trafficCard','.traffic-card',function(event,next){applySettings($(this),next);});
         function pause(){activeCards.forEach(function(s,element){pauseCard($(element),s);});}
         function resume(){reconcile();activeCards.forEach(function(s,element){resumeCard($(element),s);});}
         $(document).on('visibilitychange.trafficCard',function(){if(visible()){resume();}else{pause();}});
