@@ -125,6 +125,20 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
                 $('.traffic-card').trigger('traffic:settings-changed',[c]);
             });
             assert.ok(await page.evaluate(n=>calls.length===n&&$('.traffic-route').eq(0).text().includes('42分')&&$('.traffic-card-body a').length===3,stable));
+            // Rail fixture projection: independent of GTFS's 90/600-second expiry.
+            await page.clock.runFor(30100);
+            await page.evaluate(()=>{
+                const d=structuredClone(original);
+                d.providers[1]={provider_id:'jr_west',sources:{rail_status:{state:'fresh',observed_at:d.evaluated_at}},cache:{rail_status:{state:'hit',cached_at:d.evaluated_at}}};
+                d.routes[2].status='delayed';d.routes[2].data_status='partial';
+                refresh();reply(d);
+            });
+            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('遅延')&&$('.traffic-card-body').text().includes('運行情報 取得：')&&$('.traffic-route').eq(2).find('a').length===1));
+            await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=601000;$(document).trigger('visibilitychange');});
+            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('遅延')&&$('.traffic-route').eq(0).text().includes('情報期限切れ')));
+            await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=301000;$(document).trigger('visibilitychange');});
+            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('情報期限切れ')&&!$('.traffic-route').eq(2).text().includes('遅延')));
+            console.log('PASS: Traffic rail '+width+'px separate freshness and retrieval timestamp');
             console.log('PASS: Traffic refresh '+width+'px 120s cadence, 30s manual gate, expiry, hidden pause, resume and cancellation races');
             assert.deepEqual(errors,[]);
             console.log('PASS: Traffic card '+width+'px status, links, safe text, refresh, expiry, compact and failure behavior');
