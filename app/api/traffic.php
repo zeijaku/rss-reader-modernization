@@ -187,7 +187,13 @@ function api_traffic_dispatch(string $action, int $owner, array $input, ?Traffic
         $location = $create ? dashboard_widget_validate_location($input['widget_location'] ?? null) : 0;
         $config = traffic_widget_normalize_config(dashboard_widget_decode_config($input['traffic_config'] ?? null));
         if ($style === null || $width === null || $height === null || $location === null || $config === null) { return api_validation_error('Traffic Widget settings are invalid.'); }
-        $valid = api_traffic_validate_routes($config['routes'],$cache,$clock);
+        // An unchanged, previously validated selection needs no new upstream catalog read.
+        // Registry validation is still required; new/changed routes use the full validation path.
+        $previous = $create ? null : traffic_widget_normalize_config(dashboard_widget_decode_config($row['widget_config'] ?? null));
+        $sameRoutes = $previous !== null && $previous['routes'] === $config['routes'];
+        $valid = $sameRoutes
+            ? (traffic_widget_providers_valid($config['routes']) ? 'ok' : 'invalid')
+            : api_traffic_validate_routes($config['routes'],$cache,$clock);
         if ($valid === 'invalid') { return api_validation_error('Traffic route selection is invalid.'); }
         if ($valid !== 'ok') { return api_error('traffic_catalog_unavailable','Traffic route catalog is unavailable.',503); }
         if ($create) {
