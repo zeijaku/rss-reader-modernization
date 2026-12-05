@@ -1,26 +1,27 @@
-# RSS Reader Modernization 1.57.0
+# RSS Reader Modernization 1.58.0
 
-Weather Widgetの気象情報・降雨予測・表示設定を拡張するFeature Releaseです。既存Widget・データ・Security Boundaryを維持します。最低対応PHPは8.3。
+広島地区の交通情報をDashboardから確認するTraffic WidgetのFeature Releaseです。最低対応PHPは8.3。
 
 ## 主な変更
 
-- 現在の体感温度・湿度・風向/風速/突風・気圧・降水量、昼夜Icon、最大12時間の時間別予報と気温Graphを追加。
-- 今日・明日の降雨予測・傘判定、日別総降水量・最大UV・最大風速/突風を表示。予報の基準時刻・欠損・Staleを区別し、降雨開始時刻は推定時間帯として扱います。
-- 表示項目7種をWidgetごとに設定。現在の天気と日別基本予報は常時表示。既存設定は概要表示（前日比・降雨予測ON、その他の追加詳細OFF）で動作します。
-- 保存時の部分更新、地域/日数変更と通信競合への対策、PCの幅1～4列・高さ1～2段、Mobileのページ縦Scroll・時間別横Scroll・設定Modalを改善。
-- 気象庁雨雲レーダー・環境省大気環境情報の固定HTTPSリンクを追加。外部サイトの埋め込みや自動取得は行わず、既存Air Qualityは変更しません。
-- 既存Cache形式・Key・通常TTLを維持し、次回取得時に現地日付跨ぎを判定。取得失敗時は最大24時間の有効なStale Cacheを利用し、元の日付を保持します。不正Cacheを拒否します。
-- 既存Weather APIに将来の音声連携用voiceデータと日本語プレーンテキストを追加。Stale時の傘判定は保留。音声合成・Voice Assistant本体・新規有料APIは含みません。
+- 広島電鉄バス・広島バス・広島交通の登録済みGTFS/GTFS Realtimeを利用。事業者・Agency・路線を区別し、1 Widget最大10路線を選択できます。
+- JR西日本（広島地区の山陽本線・呉線・可部線・芸備線）、広島電鉄電車、アストラムラインは公式情報へのリンクのみ。自動運行判定は行いません。
+- 遅延・運休関連報告・お知らせを表示し、情報なし・取得失敗・古い情報を区別します。未報告を平常運転とはみなしません。実際の運行は公式情報を確認してください。
+- 事業者とFeed単位の共有Cache、取得間隔（Static 24時間、TripUpdate 60秒、Alert 180秒）、非ブロッキングLock、失敗時のBackoffを採用。手動更新も取得間隔を迂回しません。
+- Dashboardの自動更新120秒、手動更新30秒間隔、非表示時の停止、期限切れ・競合制御、幅・高さ・Compact表示・設定Modalに対応。
+- Owner認可、CSRF、固定HTTPS取得先、外部通信制限、安全なテキスト表示、配布ZIPからのprivate Cache除外を維持。
+- 日本語の音声連携用構造化データを提供。音声合成・Assistant本体・有料APIの追加はありません。
 
 ## 更新
 
-- V1.56.0から追加SQL・必須Config・依存関係変更なし。古いVersionからは未適用Migrationを番号順に適用（039まで）。既存DBにschema.sqlを再実行しないこと。
-- Code/DB/private config/鍵/利用者ファイル/永続var（GPT料金LedgerとReplay Journalを含む）を整合する復旧点として保存。書き込みを停止し、正式Runtime ZIPとSHA-256を確認。vendorは同梱Lockと一式で更新し、旧ツリーと混在させないこと。
-- フッター/Asset Revision 1.57.0、既存Weatherの表示・設定保存、手動更新、地域/日数変更、時間別/日別予報・公式リンク、Mobile表示を確認。既存Cacheの一括削除は不要。
-- Login/2FA、RSS、Calendar、Memo、Mail、GPT、File Library等も確認。V1.56.0のSecurity/運用上の注意事項と未解決の実環境Remote Files互換性・Hosting 503の確認は継続します。
+- V1.57.0から追加SQL、必須Config、依存関係変更なし。旧Versionからは未適用Migrationを039まで順番に適用。既存DBにschema.sqlを再実行しないこと。
+- Code、vendor、private config、鍵、DB、利用者ファイル、永続var（GPT料金LedgerとReplay Journalを含む）を整合する復旧点として保存。正式Runtime ZIPとSHA-256を確認し、旧vendorと混在させないこと。
+- PHP実行ユーザーがprivate var/cacheに書き込めることを確認。Traffic Cacheは自動生成され、公開ディレクトリに配置しないこと。CacheとLockを稼働中に削除しないこと。
+- フッター/Asset Revision 1.58.0、healthcheck、DB verify、Traffic追加・編集・更新・削除、公式リンク、Mobile表示、既存Weather等を確認。
+- Login/2FA、RSS、Calendar、Memo、Mail、GPT、File Library等を確認。以前のSecurity・Remote Files互換性・Hosting 503等の運用上の注意事項を維持。
 
-[更新手順](docs/update.md#v1570-正式版へ更新) / [Backup・Restore](docs/backup-and-restore.md) / [V1.56.0総合監査](docs/v1.56.0-d7-integrated-audit.md)
+[更新手順](docs/update.md#v1580-正式版へ更新) / [Backup・Restore](docs/backup-and-restore.md)
 
 ## Verification limits
 
-Development CI uses synthetic databases, mocked weather responses, offline API fixtures and desktop/mobile Chromium; it does not establish live Open-Meteo availability, forecast accuracy, every timezone/DST case, real-device/browser compatibility or production security. The 32 layout combinations are automated viewport tests, not physical-device tests. No audio synthesis, paid GPT calls or production deployment are performed. Existing optional MFA, provider terms/limits, HTTPS/cookie/HSTS/proxy, privileges, storage, backup drills, Remote Files compatibility and hosting 503 monitoring remain operational responsibilities. PHP 8.1 source regression is compatibility-only; shipped Runtime requires PHP 8.3+. Final source/package verification and publication are governed by the existing CI and Release workflows.
+D18-A validates a reduced fixture derived from the 2026-12-04 sample; original three-file full replay remains outstanding at draft preparation. D18-C uses synthetic data (180 routes, 9700 trips) with mocked transport, not full real-provider data or network latency. CI verifies owner/auth boundaries, cache concurrency, PHP source regression (8.1/8.3/8.4), desktop/mobile Chromium, package exclusion and existing migration/Apache checks. PHP 8.1 is compatibility-only; distributed Runtime requires PHP 8.3+. No guarantee of live provider coverage, service accuracy, real hosting performance, physical device compatibility or production deployment. Link-only providers do not expose automatic service status. Final publication remains gated on resolution of the outstanding full replay and final source/package CI; no production deployment is implied.
