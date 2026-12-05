@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__.'/traffic_rail_status.php';
+
 // Internal projection of the owner-scoped status response. No I/O or speech engine.
 function traffic_voice_text(mixed $value, int $limit): string
 {
@@ -40,7 +42,9 @@ function traffic_voice_snapshot(array $snapshot): array
         $name = traffic_voice_text($registry['name'] ?? $id, 80);
         $agency = traffic_voice_text($r['agency_name'] ?? $name, 80);
         $label = traffic_voice_text($r['label'] ?? $r['route_id'], 96);
-        $sources = [
+        $rail = in_array($id,['jr_west','hiroden_tram'],true) && isset($p['sources']['rail_status'])
+            && $r['data_status'] !== 'not_provided';
+        $sources = $rail ? ['rail_status'=>traffic_voice_source($p,'rail_status',$now,TRAFFIC_RAIL_FRESH_SECONDS)] : [
             'trip_updates'=>traffic_voice_source($p,'trip_updates',$now,TRAFFIC_TRIP_FRESH_SECONDS),
             'alerts'=>traffic_voice_source($p,'alerts',$now,TRAFFIC_ALERT_FRESH_SECONDS),
         ];
@@ -56,10 +60,12 @@ function traffic_voice_snapshot(array $snapshot): array
         if ($expired && in_array($dataStatus,['fresh','partial'],true)) { $dataStatus = 'stale'; }
         $usable = !$expired && $until !== null && in_array($dataStatus,['fresh','partial'],true);
         $status = $usable ? $r['status'] : 'unknown';
-        if ($status === 'no_abnormal_reports' && ($dataStatus !== 'fresh' || $sources['trip_updates']['state'] !== 'fresh' || $sources['alerts']['state'] !== 'fresh')) { $status = 'unknown'; }
+        $completeFresh = $rail ? $sources['rail_status']['state'] === 'fresh'
+            : ($sources['trip_updates']['state'] === 'fresh' && $sources['alerts']['state'] === 'fresh');
+        if ($status === 'no_abnormal_reports' && ($dataStatus !== 'fresh' || !$completeFresh)) { $status = 'unknown'; }
         $delay = $r['max_delay_seconds'] ?? null;
-        $minutes = $usable && $sources['trip_updates']['state'] === 'fresh' && is_int($delay) && $delay > 0 && $delay <= 2147483647 ? intdiv($delay+59,60) : null;
-        $noticeList = $usable && $sources['alerts']['state'] === 'fresh' ? ($r['notices'] ?? []) : [];
+        $minutes = $usable && !$rail && $sources['trip_updates']['state'] === 'fresh' && is_int($delay) && $delay > 0 && $delay <= 2147483647 ? intdiv($delay+59,60) : null;
+        $noticeList = $usable && !$rail && $sources['alerts']['state'] === 'fresh' ? ($r['notices'] ?? []) : [];
         $noticeCount = count($noticeList);
         $notices = [];
         foreach (array_slice($noticeList,0,2) as $notice) {
@@ -67,7 +73,7 @@ function traffic_voice_snapshot(array $snapshot): array
                 'header'=>traffic_voice_text($notice['header']['text'] ?? '',80),
                 'description'=>traffic_voice_text($notice['description']['text'] ?? '',240)];
         }
-        $truncated = $usable && $sources['alerts']['state'] === 'fresh' && ($noticeCount > count($notices) || ($r['notices_truncated'] ?? false));
+        $truncated = $usable && !$rail && $sources['alerts']['state'] === 'fresh' && ($noticeCount > count($notices) || ($r['notices_truncated'] ?? false));
         $message = match ($status) {
             'suspended'=>'運転見合わせの情報があります。', 'partial_cancellation'=>'一部運休の情報があります。',
             'reduced_service'=>'減便の情報があります。', 'cancellation_reported'=>'個別便の運休報告があります。',
@@ -87,7 +93,7 @@ function traffic_voice_snapshot(array $snapshot): array
             'no_data'=>'運行情報がありません。', default=>'',
         };
         $refreshFailed = false;
-        foreach (['static','trip_updates','alerts'] as $kind) {
+        foreach ($rail ? ['rail_master','rail_status'] : ['static','trip_updates','alerts'] as $kind) {
             if (in_array($p['cache'][$kind]['state'] ?? null,['refresh_failed','backoff','cache_error'],true)) { $refreshFailed = true; }
         }
         if ($refreshFailed) { $message .= '情報の更新に失敗したか、再取得が制限されています。'; }

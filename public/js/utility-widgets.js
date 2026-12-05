@@ -2329,9 +2329,15 @@
             line($row,r.provider_kind === 'link_only' ? '自動取得未対応（公式リンクのみ利用可能）' : '判定不明'); official($row,r,cfg); $body.append($row);
         });
     }
-    function freshRemaining(p, evaluated, elapsed) {
+    function railSource(p) {
+        return p && (p.provider_id === 'jr_west' || p.provider_id === 'hiroden_tram') && p.sources && own(p.sources,'rail_status');
+    }
+    function sourcePairs(p) {
+        return railSource(p) ? [['rail_status',900]] : [['trip_updates',90],['alerts',600]];
+    }
+    function freshRemaining(p, evaluated, elapsed, pairs) {
         var left = Infinity;
-        [['trip_updates',90],['alerts',600]].forEach(function (pair) {
+        (pairs || sourcePairs(p)).forEach(function (pair) {
             var s = p && p.sources && p.sources[pair[0]];
             if (s && s.state === 'fresh') {
                 var age = evaluated - s.observed_at;
@@ -2348,15 +2354,16 @@
         $card.attr('aria-busy','false').toggleClass('traffic-compact',compact);
         data.routes.forEach(function (r,i) {
             var saved = cfg.routes[i], p = pmap[saved.provider_id], left = freshRemaining(p,data.evaluated_at,elapsed);
-            var hasFresh = p && p.sources && ['trip_updates','alerts'].some(function(k){return p.sources[k] && p.sources[k].state==='fresh';});
+            var pairs=sourcePairs(p), rail=railSource(p);
+            var hasFresh = p && p.sources && pairs.some(function(pair){var k=pair[0];return p.sources[k] && p.sources[k].state==='fresh';});
             var aged = left <= 0, ds = aged ? 'expired' : r.data_status;
             var usable = !aged && hasFresh && ['fresh','partial'].includes(ds);
-            ['trip_updates','alerts'].forEach(function(k){
-                var remaining=freshRemaining({sources:{[k]:p && p.sources && p.sources[k]}},data.evaluated_at,elapsed);
+            pairs.forEach(function(pair){
+                var k=pair[0], remaining=freshRemaining({sources:{[k]:p && p.sources && p.sources[k]}},data.evaluated_at,elapsed,[pair]);
                 if(remaining>0){next=Math.min(next,remaining);}
             });
             var state = !usable || !own(statuses,r.status) || !own(dataStates,ds) ? statuses.unknown : statuses[r.status];
-            if (r.status === 'no_abnormal_reports' && (ds !== 'fresh' || !p || !p.sources || !p.sources.trip_updates || p.sources.trip_updates.state !== 'fresh' || !p.sources.alerts || p.sources.alerts.state !== 'fresh')) { state = statuses.unknown; }
+            if (r.status === 'no_abnormal_reports' && (ds !== 'fresh' || !p || !p.sources || !pairs.every(function(pair){return p.sources[pair[0]] && p.sources[pair[0]].state==='fresh';}))) { state = statuses.unknown; }
             if (ds === 'not_provided' && (saved.provider_kind === 'link_only' || saved.provider_kind === undefined)) { state = ['自動取得未対応','secondary']; }
             var $row = $('<div>').addClass('traffic-route border-bottom py-2');
             var $heading = $('<div>').addClass('d-flex flex-wrap align-items-start gap-1');
@@ -2366,7 +2373,7 @@
             line($row,own(dataStates,ds)?dataStates[ds]:'情報不明');
             if (r.status === 'no_abnormal_reports' && state === statuses.no_abnormal_reports) { line($row,'取得範囲内の判定・平常運行の保証ではありません'); }
             if (usable) {
-                if (Number.isSafeInteger(r.max_delay_seconds) && r.max_delay_seconds > 0) { line($row,'最大遅延：'+Math.ceil(r.max_delay_seconds/60)+'分','small fw-semibold text-break'); }
+                if (!rail && Number.isSafeInteger(r.max_delay_seconds) && r.max_delay_seconds > 0) { line($row,'最大遅延：'+Math.ceil(r.max_delay_seconds/60)+'分','small fw-semibold text-break'); }
                 if (Number.isSafeInteger(r.cancellation_reports) && r.cancellation_reports > 0) { line($row,'運休報告：'+r.cancellation_reports+'便（現在の運休範囲は未確定）'); }
                 var notices = Array.isArray(r.notices) ? r.notices.slice(0,8) : [];
                 if (notices.length) {
@@ -2393,10 +2400,12 @@
             if (!saved) { return; }
             var $meta=$('<div>').addClass('small text-break border-bottom py-1');
             var parts=[];
-            ['static','trip_updates','alerts'].forEach(function(k){
-                var c=p.cache && p.cache[k], s=p.sources && p.sources[k], name=k==='static'?'路線情報':k==='trip_updates'?'運行情報':'お知らせ';
+            var rail=railSource(p);
+            (rail?['rail_master','rail_status']:['static','trip_updates','alerts']).forEach(function(k){
+                var c=p.cache && p.cache[k], s=p.sources && p.sources[k], name=(k==='static'||k==='rail_master')?'路線情報':(k==='trip_updates'||k==='rail_status')?'運行情報':'お知らせ';
                 if (c && own(cacheStates,c.state)) { parts.push(name+'：'+cacheStates[c.state]); }
-                if (s) { parts.push(name+'：'+(freshRemaining({sources:{[k]:s}},data.evaluated_at,elapsed)<=0?'期限切れ':own(sourceStates,s.state)?sourceStates[s.state]:'不明')+(cfg.display.show_updated_at?'（観測 '+timestamp(s.observed_at)+'）':'')); }
+                if (rail && cfg.display.show_updated_at && c && Number.isSafeInteger(c.cached_at) && c.cached_at>0) { parts.push(name+' 取得：'+timestamp(c.cached_at)); }
+                if (s) { parts.push(name+'：'+(freshRemaining({sources:{[k]:s}},data.evaluated_at,elapsed,sourcePairs(p).filter(function(pair){return pair[0]===k;}))<=0?'期限切れ':own(sourceStates,s.state)?sourceStates[s.state]:'不明')+(cfg.display.show_updated_at?'（観測 '+timestamp(s.observed_at)+'）':'')); }
             });
             if (parts.length) { line($meta,saved.provider_name || id,'fw-semibold'); parts.forEach(function(t){line($meta,t);}); $body.append($meta); }
         });

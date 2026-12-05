@@ -94,6 +94,40 @@ try {
         rt_check(api_rate_limit_is_network_action($action),'network bucket: '.$action);
     }
     rt_check(!api_rate_limit_is_network_action('widget.traffic.delete') && !api_rate_limit_is_network_action('widget.traffic.get'),'local actions use total bucket only');
+    // Fixture-only rail path uses the same owner-scoped dispatcher and cache.
+    $railCfg=['schema'=>1,'title'=>'鉄道','routes'=>[
+        ['provider_id'=>'jr_west','agency_id'=>'jr_west','route_id'=>'kure'],
+        ['provider_id'=>'hiroden_tram','agency_id'=>'hiroden_tram','route_id'=>'city'],
+        ['provider_id'=>'jr_west','agency_id'=>'jr_west','route_id'=>'geibi']]];
+    $railInput=array_replace($input,['traffic_config'=>json_encode($railCfg,JSON_THROW_ON_ERROR)]);
+    $created=$call('widget.traffic.create',7,$railInput);
+    rt_check($created['status']===201,'fixed rail routes selectable without I/O');
+    $railReq=['widget_id'=>$created['body']['data']['widget_id'],'include_voice'=>'1'];
+    $railCalls=0;
+    $railFetch=static function($provider,$kind) use (&$railCalls): array {
+        $railCalls++;
+        $body=match ([$provider,$kind]) {
+            ['jr_west','rail_master']=>'{"lines":{"sample":{"name":"呉線"}}}',
+            ['jr_west','rail_status']=>'{"lines":{"sample":{"status":"遅延"}}}',
+            ['hiroden_tram','rail_status']=>'<table><tr><th>電車運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr></table>',
+            default=>throw new RuntimeException('Unexpected feed'),
+        };
+        return ['ok'=>true,'body'=>$body];
+    };
+    $railCache=new TrafficFeedCache($dir,$clock,$railFetch);
+    $railCall=static fn($owner,$request,$enabled=false)=>api_traffic_dispatch('traffic.status',$owner,$request,$railCache,$clock,$enabled);
+    $disabled=$railCall(7,$railReq+['railCandidateTest'=>true,'force'=>'1']);
+    rt_check($disabled['status']===200 && $railCalls===0 && $disabled['body']['data']['routes'][0]['data_status']==='not_provided','request cannot enable candidate mode');
+    rt_check($railCall(8,$railReq,true)['status']===404 && $railCalls===0,'candidate path respects owner boundary');
+    $railData=$railCall(7,$railReq,true)['body']['data'];
+    rt_check($railCalls===3 && array_column($railData['routes'],'route_id')===['kure','city','geibi']
+        && array_unique(array_column($railData['routes'],'status'))===['unknown'],'fixture rail groups fetched once and selection order retained');
+    rt_check($railData['providers'][0]['sources']['rail_status']['state']==='missing_timestamp'
+        && $railData['providers'][0]['cache']['rail_status']['cached_at']===$now
+        && !str_contains(json_encode($railData,JSON_THROW_ON_ERROR),'body')
+        && $railData['voice']['valid_until']===null,'rail retrieval metadata only and voice unknown');
+    $railCall(7,$railReq+['force'=>'1'],true);
+    rt_check($railCalls===3,'candidate force and voice reuse shared cache');
     echo "PASS: Traffic API owner boundary and cache integration\n";
 } finally {
     foreach (glob($dir.'/*') ?: [] as $f) { unlink($f); }

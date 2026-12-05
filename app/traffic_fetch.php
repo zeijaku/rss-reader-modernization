@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/traffic_provider.php';
+require_once __DIR__ . '/traffic_rail_source.php';
 require_once __DIR__ . '/validation.php';
 require_once __DIR__ . '/http_fetch.php';
 
@@ -36,9 +37,30 @@ function traffic_fetch_feed(mixed $providerId, mixed $feedType, ?callable $resol
     if ($policy === null || $url === null) {
         return traffic_fetch_failure('unsupported_feed');
     }
+    return traffic_fetch_fixed($url, 'ajt-mobusta-gtfs.mcapps.jp', $policy, $feedType, $resolver, $transport);
+}
+
+/**
+ * Candidate transport is intentionally injection-only, with no default live
+ * transport or resolver. No public endpoint invokes this diagnostic path.
+ */
+function traffic_fetch_rail_candidate(mixed $providerId, mixed $feedType, callable $resolver, callable $transport): array
+{
+    $source = traffic_rail_candidate_source($providerId,$feedType);
+    if ($source === null) { return traffic_fetch_failure('unsupported_feed'); }
+    $host = $providerId === 'jr_west' ? 'www.train-guide.westjr.co.jp' : 'www.hiroden.co.jp';
+    $policy = ['max_bytes'=>$source['max_bytes'],
+        'accept'=>$source['format'] === 'json' ? 'application/json' : 'text/html, application/xhtml+xml',
+        'rail_format'=>$source['format']];
+    return traffic_fetch_fixed($source['url'],$host,$policy,$feedType,$resolver,$transport);
+}
+
+/** Internal transport implementation; callers must supply fixed registry values only. */
+function traffic_fetch_fixed(string $url, string $host, array $policy, string $feedType, ?callable $resolver, ?callable $transport): array
+{
     $parts = parse_url($url);
     if (!is_array($parts) || ($parts['scheme'] ?? null) !== 'https'
-        || ($parts['host'] ?? null) !== 'ajt-mobusta-gtfs.mcapps.jp'
+        || ($parts['host'] ?? null) !== $host
         || array_intersect(['user', 'pass', 'port', 'query', 'fragment'], array_keys($parts)) !== []) {
         return traffic_fetch_failure('invalid_target');
     }
@@ -97,7 +119,16 @@ function traffic_fetch_feed(mixed $providerId, mixed $feedType, ?callable $resol
         return traffic_fetch_failure('response_too_large', $status);
     }
     $type = $response['content_type'] ?? null;
-    if (is_string($type)) {
+    if (isset($policy['rail_format'])) {
+        $mime = is_string($type) ? strtolower(trim(explode(';',$type,2)[0])) : '';
+        $allowed = $policy['rail_format'] === 'json' ? ['application/json'] : ['text/html','application/xhtml+xml'];
+        if (!in_array($mime,$allowed,true)) { return traffic_fetch_failure('invalid_content_type',$status); }
+        try {
+            traffic_rail_validate_candidate_body($policy['rail_format'],$body);
+        } catch (RuntimeException | InvalidArgumentException) {
+            return traffic_fetch_failure('invalid_body',$status);
+        }
+    } elseif (is_string($type)) {
         $mime = strtolower(trim(explode(';', $type, 2)[0]));
         if (str_starts_with($mime, 'text/') || in_array($mime, ['application/json', 'application/xml', 'application/xhtml+xml'], true)
             || str_ends_with($mime, '+json') || str_ends_with($mime, '+xml')) {
@@ -109,7 +140,7 @@ function traffic_fetch_feed(mixed $providerId, mixed $feedType, ?callable $resol
     if ($feedType === 'static' && !str_starts_with($body, "PK\x03\x04")) {
         return traffic_fetch_failure('invalid_body', $status);
     }
-    if ($feedType !== 'static' && str_starts_with(ltrim(substr($body, 0, 128)), '<')) {
+    if (!isset($policy['rail_format']) && $feedType !== 'static' && str_starts_with(ltrim(substr($body, 0, 128)), '<')) {
         return traffic_fetch_failure('invalid_body', $status);
     }
     return [
