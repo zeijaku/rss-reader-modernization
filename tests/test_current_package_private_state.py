@@ -31,11 +31,21 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
     version = subprocess.check_output(['php', '-r', 'require $argv[1]; echo APP_VERSION;', str(root / 'app/version.php')], text=True)
     fake = ['var/uploads/private.txt', 'var/remote-tmp/private.bin',
             'var/security/api-throttle/123.json', 'var/new-runtime/private.json',
-            'var/new-runtime/.gitkeep', 'var/private.txt']
+            'var/new-runtime/.gitkeep', 'var/private.txt',
+            'var/cache/traffic/hiroden-static.bin', 'var/cache/traffic/hiroden-trip_updates.state',
+            'var/cache/traffic/hiroden-alerts.lock', 'var/cache/traffic/.traffic-partial',
+            'var/cache/traffic/.gitkeep']
     for rel in fake:
         dest = root / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text('SYNTHETIC_PRIVATE_MARKER', encoding='utf-8')
+    # D18-D: all shipped Traffic implementation modules must survive packaging.
+    traffic_runtime = sorted(p.relative_to(root).as_posix() for p in (root / 'app').glob('traffic*.php'))
+    assert 'app/traffic.php' in traffic_runtime and 'app/traffic_cache.php' in traffic_runtime
+    traffic_runtime += ['app/api/traffic.php', 'public/js/utility-widgets.js', 'public/css/utility-widgets.css']
+    traffic_tests = ['tests/fixtures/traffic_sample_20261204.php', 'tests/test_current_traffic_real_sample.php',
+                     'tests/test_current_traffic_http.py', 'tests/traffic_http_router.php',
+                     'tests/test_current_traffic_load.php', 'tests/test_current_traffic_concurrency.py']
     for kind in ('runtime', 'complete'):
         complete = kind == 'complete'
         builder = root / 'tools' / ('build_complete_package.py' if complete else 'build_release_package.py')
@@ -53,6 +63,13 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
         assert all(name + '/' + p not in payload for p in fake)
         assert name + '/var/uploads/.gitkeep' in payload and name + '/var/remote-tmp/.gitkeep' in payload
         print(f'PASS: {kind} builder excludes synthetic private uploads/temp/unknown state and retains empty placeholders')
+        assert all(payload[name + '/' + p] == (root / p).read_bytes() for p in traffic_runtime)
+        assert not any(p.startswith(name + '/var/cache/traffic/') for p in payload)
+        if complete:
+            assert all(payload[name + '/' + p] == (root / p).read_bytes() for p in traffic_tests)
+        else:
+            assert all(name + '/' + p not in payload for p in traffic_tests)
+        print(f'PASS: {kind} Traffic runtime modules intact; test scope and cache exclusion correct')
         if not complete:
             inv = json.loads(payload[name + '/RUNTIME_SBOM.json'])
             assert inv['composer_included'] is False
@@ -60,15 +77,17 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
         # Simulate an archive with a perfectly recomputed manifest and sidecar;
         # verifier must reject private state on policy, not only integrity.
         manifest_name = name + ('/SOURCE_MANIFEST.sha256' if complete else '/RELEASE_MANIFEST.sha256')
-        payload[name + '/var/uploads/private.txt'] = b'SYNTHETIC_PRIVATE_MARKER'
-        payload[manifest_name] = ('\n'.join(digest(v) + '  ' + p[len(name)+1:] for p,v in sorted(payload.items()) if p != manifest_name) + '\n').encode()
-        with zipfile.ZipFile(archive_path, 'w', zipfile.ZIP_DEFLATED) as z:
-            for p, v in payload.items():
-                z.writestr(p, v)
-        sidecar.write_text(digest(archive_path.read_bytes()) + '  ' + archive_path.name + '\n', encoding='ascii')
-        log = run(verifier, '--release', version, archive_path, sidecar, ok=False)
-        assert 'excludes generated runtime' in log, log[-1000:]
-        print(f'PASS: {kind} verifier rejects private state even with valid recomputed hashes')
+        for injected in ('var/uploads/private.txt', 'var/cache/traffic/hiroden-static.bin'):
+            modified = dict(payload)
+            modified[name + '/' + injected] = b'SYNTHETIC_PRIVATE_MARKER'
+            modified[manifest_name] = ('\n'.join(digest(v) + '  ' + p[len(name)+1:] for p,v in sorted(modified.items()) if p != manifest_name) + '\n').encode()
+            with zipfile.ZipFile(archive_path, 'w', zipfile.ZIP_DEFLATED) as z:
+                for p, v in modified.items():
+                    z.writestr(p, v)
+            sidecar.write_text(digest(archive_path.read_bytes()) + '  ' + archive_path.name + '\n', encoding='ascii')
+            log = run(verifier, '--release', version, archive_path, sidecar, ok=False)
+            assert 'excludes generated runtime' in log, log[-1000:]
+            print(f'PASS: {kind} verifier rejects {injected} even with valid recomputed hashes')
     # A known placeholder containing real data must never be shipped.
     (root / 'var/uploads/.gitkeep').write_text('SYNTHETIC_PRIVATE_MARKER')
     log = run(root/'tools/build_release_package.py', '--release', version, '--mode', 'final', '--output-dir', out, ok=False)
