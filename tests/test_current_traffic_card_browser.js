@@ -8,7 +8,7 @@ const js = fs.readFileSync(path.join(root,'public/js/utility-widgets.js'),'utf8'
 const routes = [
     {provider_id:'hiroden',agency_id:'001',route_id:'001',provider_name:'広電',official_url:'https://www.hiroden.co.jp/traffic/info/'},
     {provider_id:'hiroden',agency_id:'001',route_id:'002',provider_name:'広電',official_url:'https://www.hiroden.co.jp/traffic/info/'},
-    {provider_id:'jr_west',agency_id:'jr_west',route_id:'kure',provider_name:'JR西日本',label:'呉線',official_url:'https://trafficinfo.westjr.co.jp/'}
+    {provider_id:'jr_west',agency_id:'jr_west',route_id:'kure',provider_name:'JR西日本',provider_kind:'link_only',label:'呉線',official_url:'https://trafficinfo.westjr.co.jp/'}
 ];
 const now=1796374102;
 const config={routes,display:{compact:false,show_updated_at:true,show_official_links:true}};
@@ -51,7 +51,7 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
             await page.evaluate(()=>{refresh();refresh();});
             assert.ok(await page.evaluate(()=>calls.length===1&&calls[0].action==='traffic.status'&&calls[0].payload.force==='0'));
             await page.evaluate(d=>{window.original=d;reply(d);},snapshot);
-            assert.ok(await page.evaluate(()=>$('.traffic-route').length===3&&$('.traffic-route').eq(0).text().includes('最大遅延：42分')&&$('.traffic-route').eq(1).text().includes('影響期間不明')&&$('.traffic-route').eq(2).text().includes('情報提供対象外')));
+            assert.ok(await page.evaluate(()=>$('.traffic-route').length===3&&$('.traffic-route').eq(0).text().includes('最大遅延：42分')&&$('.traffic-route').eq(1).text().includes('影響期間不明')&&$('.traffic-route').eq(2).text().includes('自動取得未対応')&&$('.traffic-route').eq(2).text().includes('公式リンクのみ利用可能')));
             assert.ok(await page.evaluate(()=>$('.traffic-card-body img,.traffic-card-body svg').length===0&&$('.traffic-card-body').text().includes('<svg')&&$('.traffic-card-body').text().includes('一部を省略')&&$('.traffic-card-body').text().includes('更新失敗')&&$('.traffic-route').eq(0).find('a').attr('href')==='https://www.hiroden.co.jp/traffic/info/'));
             await page.evaluate(()=>{refresh();});
             assert.ok(await page.evaluate(()=>calls.length===1&&$('.traffic-refresh-trigger').prop('disabled')));
@@ -108,6 +108,23 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
             assert.equal(await page.evaluate(()=>calls.length),baseline+5);
             await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
             assert.equal(await page.evaluate(()=>calls.length),baseline+6);
+            // Apply a presentation-only edit while the resumed read is pending.
+            const editBaseline=await page.evaluate(()=>calls.length);
+            await page.evaluate(()=>{
+                const c=JSON.parse($('.traffic-card').attr('data-traffic-config'));
+                c.routes.reverse(); // restore the original order after the direct-mutation rejection above
+                $('.traffic-card').trigger('traffic:settings-changed',[c]);
+            });
+            assert.equal(await page.evaluate(()=>calls.length),editBaseline+1);
+            await page.evaluate(()=>{reply(original);reply(original);});
+            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(0).text().includes('42分')));
+            const stable=await page.evaluate(()=>calls.length);
+            await page.evaluate(()=>{
+                const c=JSON.parse($('.traffic-card').attr('data-traffic-config'));
+                c.display={compact:false,show_updated_at:true,show_official_links:true};
+                $('.traffic-card').trigger('traffic:settings-changed',[c]);
+            });
+            assert.ok(await page.evaluate(n=>calls.length===n&&$('.traffic-route').eq(0).text().includes('42分')&&$('.traffic-card-body a').length===3,stable));
             console.log('PASS: Traffic refresh '+width+'px 120s cadence, 30s manual gate, expiry, hidden pause, resume and cancellation races');
             assert.deepEqual(errors,[]);
             console.log('PASS: Traffic card '+width+'px status, links, safe text, refresh, expiry, compact and failure behavior');
