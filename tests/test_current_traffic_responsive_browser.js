@@ -193,7 +193,9 @@ function card(id,kind='traffic') {
             await page.locator('#trafficWidth').selectOption('2');
             await page.locator('#trafficHeight').selectOption('1');
             await page.locator('#trafficStyle').selectOption('success');
-            await page.locator('#trafficCompact').check();
+            // Sketchy renders the checkbox through its associated label; exercise that real user action.
+            await page.locator('label[for="trafficCompact"]').click();
+            assert.equal(await page.locator('#trafficCompact').isChecked(),true);
             await page.locator('#registerTrafficWidget button[type=submit]').click();
             await page.waitForFunction(()=>!$('#registerTrafficWidget').hasClass('show') && $('.traffic-card').first().find('.information-widget-title').text()==='更新済み');
             assert.ok(await page.evaluate(b=>trafficReads===b.reads && $('.traffic-card').eq(1).attr('data-traffic-config')===b.sibling && $('.weather-card').text()===b.weather && $('.traffic-card').first().attr('data-widget-width')==='2' && $('.traffic-card').first().attr('data-widget-height')==='1' && $('.traffic-card').first().hasClass('traffic-compact') && $('.traffic-card').first().find('.information-widget-header').hasClass('text-bg-success'),beforeEdit));
