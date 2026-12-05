@@ -31,6 +31,14 @@ php tools/healthcheck.php
 
 Production serverでLocal変更がある場合は、その内容を確認するまで更新を進めません。
 
+## V1.58.1 正式版へ更新
+
+1. PHP 8.3以上、現在VersionとMigration状況を確認。V1.58.0から追加SQL・必須Config・依存関係変更なし。
+2. Code、vendor、private config、鍵、DB、利用者ファイル、永続varを整合する復旧点として保存し、SHA-256・復元を確認。
+3. 正式Runtime ZIPとSHA-256を照合して反映。private config・DB・鍵・利用者ファイル・永続状態を保持し、Bundle配置後にapp/version.phpを切り替えます。
+4. フッター/Asset Revision 1.58.1を確認。既存Trafficの表示設定保存時に他Widgetが再読み込みされず、路線変更時は対象Widgetのみ取得されることを確認。未対応3事業者の表記、公式リンク、手動/自動更新、PC/Mobile表示を確認します。
+5. 既存Widgetの動作、healthcheck、DB verifyを確認し、異常時は整合した復旧点へ戻します。Cache/Lockを稼働中に削除しないでください。
+
 ## V1.58.0 正式版へ更新
 
 1. PHP 8.3以上、現在Version、DB prefix、Migration適用状況を確認。V1.57.0から追加SQL・必須Config・依存関係変更なし。旧Versionからは未適用Migrationを039まで順番に適用し、既存DBへschema.sqlを再実行しません。

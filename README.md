@@ -9,8 +9,10 @@
 
 ## Stable Release
 
-**Stable release:** `RSS Reader Modernization 1.58.0`
-Release tag: `v1.58.0`
+**Stable release:** `RSS Reader Modernization 1.58.1`
+Release tag: `v1.58.1`
+
+Version 1.58.1はTraffic Widgetの設定変更を対象Widgetのみへ反映し、表示設定変更時の不要な交通情報取得を抑制します。JR西日本・広島電鉄電車・アストラムラインは自動取得未対応と明示します。V1.58.0から追加Migration・必須Config・依存関係変更なし。[更新手順](docs/update.md#v1581-正式版へ更新)。
 
 Version 1.58.0はTraffic Widgetを追加します。広島電鉄バス・広島バス・広島交通のGTFS/GTFS Realtimeによる遅延・運休関連情報と、JR西日本・広島電鉄電車・アストラムラインの公式情報リンクに対応します。1 Widget最大10路線、共有Cache、更新制御、将来の音声連携用構造化データを追加します。情報なしを平常運転とは判定しません。V1.57.0から追加Migration・必須Config・依存関係変更なし。PHP 8.3以上。[更新手順](docs/update.md#v1580-正式版へ更新)を参照してください。
 
