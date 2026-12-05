@@ -9,8 +9,10 @@
 
 ## Stable Release
 
-**Stable release:** `RSS Reader Modernization 1.57.0`
-Release tag: `v1.57.0`
+**Stable release:** `RSS Reader Modernization 1.58.0`
+Release tag: `v1.58.0`
+
+Version 1.58.0はTraffic Widgetを追加します。広島電鉄バス・広島バス・広島交通のGTFS/GTFS Realtimeによる遅延・運休関連情報と、JR西日本・広島電鉄電車・アストラムラインの公式情報リンクに対応します。1 Widget最大10路線、共有Cache、更新制御、将来の音声連携用構造化データを追加します。情報なしを平常運転とは判定しません。V1.57.0から追加Migration・必須Config・依存関係変更なし。PHP 8.3以上。[更新手順](docs/update.md#v1580-正式版へ更新)を参照してください。
 
 Version 1.57.0はWeather Widgetの詳細気象情報、最大12時間の時間別予報、今日・明日の降雨予測と傘判定、日別降水量・UV・風速、表示項目設定、Mobile表示を拡張します。気象庁・環境省の公式リンク、現地日付を考慮したCache、将来の音声連携用構造化データを追加します（音声再生・Assistant本体は未実装）。既存Weather設定・Air Qualityを維持し、V1.56.0からの追加Migration・必須Configはありません。PHP 8.3以上。[更新手順](docs/update.md#v1570-正式版へ更新)を参照してください。
 
