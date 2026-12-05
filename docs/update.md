@@ -31,6 +31,18 @@ php tools/healthcheck.php
 
 Production serverでLocal変更がある場合は、その内容を確認するまで更新を進めません。
 
+## V1.58.0 正式版へ更新
+
+1. PHP 8.3以上、現在Version、DB prefix、Migration適用状況を確認。V1.57.0から追加SQL・必須Config・依存関係変更なし。旧Versionからは未適用Migrationを039まで順番に適用し、既存DBへschema.sqlを再実行しません。
+2. 書き込み・送信・定期更新を停止し、Code、vendor、private config、環境変数、鍵、DB、File Library、永続var（GPT料金Ledger/Replay Journalを含む）を整合する復旧点として保存し、SHA-256・復元を確認します。
+3. 正式公開後のRuntime ZIPとSHA-256を照合してApplication Rootへ反映します。private config・DB・鍵・利用者ファイル・永続状態を保持し、vendorは同梱Lockと一式で置換。Bundle配置後にapp/version.phpを切り替えます。
+4. フッター/Asset Revision 1.58.0、php tools/healthcheck.php、php tools/db_current.php verifyを確認。PHP実行ユーザーがprivate var/cacheへ書き込めることを確認します。Traffic専用Cacheは自動生成され、公開領域へ置きません。
+5. DashboardからTrafficを追加し、バスGTFS路線の取得・選択・保存・編集・削除、手動/自動更新、更新時刻、Compact表示、Mobile Modalを確認。JR西日本・広島電鉄電車・アストラムラインは公式リンクのみで、自動運行判定はありません。情報なしを平常運転として扱いません。
+6. 実環境ではProviderの公開条件、HTTPS通信、Cacheの書き込み、429/503・古い情報・取得失敗時の表示、公式情報との差を確認。稼働中のCache/Lockの削除や取得間隔の迂回は避けます。
+7. Weather、Air Quality、Login/2FA、RSS、Calendar、Memo、Task、Mail、GPT、File Library等も確認。障害時は書き込み停止と更新後データの別途保全を行い、整合した復旧点へ戻します。V1.56.0以降の鍵・ICS・GPT Ledgerに関する復旧注意事項を維持します。
+
+[Release Notes](../RELEASE_NOTES.md)、[Backup / Restore](backup-and-restore.md)参照。
+
 ## V1.57.0 正式版へ更新
 
 1. PHP 8.3以上、現在のVersion、DB prefix、Migration適用状況を確認。V1.56.0から追加SQL・必須Config変更なし。旧Versionからは未適用Migrationを039まで番号順に適用し、既存DBへschema.sqlを再実行しません。
