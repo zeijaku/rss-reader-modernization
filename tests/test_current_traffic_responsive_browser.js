@@ -68,11 +68,13 @@ function card(id,kind='traffic') {
                 const config = compact=>({routes,display:display(compact)});
                 $('.traffic-card').each(function(i){$(this).attr('data-traffic-config',JSON.stringify(config(i===1)));});
                 const reply=data=>$.Deferred().resolve({ok:true,data}).promise({abort(){}});
-                window.IGuguruDashboardCore={scheduleDashboardRead:(_action,payload)=>reply({...snapshot,widget_id:Number(payload.widget_id)})};
+                window.trafficReads=0;
+                window.IGuguruDashboardCore={scheduleDashboardRead:(_action,payload)=>{trafficReads++;return reply({...snapshot,widget_id:Number(payload.widget_id)});}};
                 window.iGuguruInformationWidgetCommon.apiRequest=(action,payload)=>{
                     if(action==='widget.traffic.get') return reply({widget_id:1,config:{schema:1,title:'交通情報',...config(false)},widget_width:1,widget_height:1,widget_style:'info'});
-                    if(action==='traffic.providers') return reply({providers:[{provider_id:'hiroden',name:'広島電鉄バス'}]});
-                    if(action==='traffic.routes') return reply({routes,page:1,total:routes.length,has_more:false});
+                    if(action==='traffic.providers') return reply({providers:[{provider_id:'hiroden',name:'広島電鉄バス',kind:'gtfs',official_url:'https://www.hiroden.co.jp/traffic/info/'},{provider_id:'jr_west',name:'JR西日本',kind:'link_only',official_url:'https://trafficinfo.westjr.co.jp/'},{provider_id:'hiroden_tram',name:'広島電鉄 電車',kind:'link_only'},{provider_id:'astram',name:'アストラムライン',kind:'link_only'}]});
+                    if(action==='traffic.routes') {const rows=payload.provider_id==='hiroden'?routes:[{provider_id:payload.provider_id,agency_id:payload.provider_id,route_id:'main',label:'公式リンク対象'}];return reply({routes:rows,page:1,total:rows.length,has_more:false});}
+                    if(action==='widget.traffic.update') return reply({widget_id:Number(payload.widget_id),config:JSON.parse(payload.traffic_config)});
                     throw Error('Unexpected fixture action '+action);
                 };
             },{routes,snapshot});
@@ -179,6 +181,22 @@ function card(id,kind='traffic') {
                 await page.waitForFunction(()=>!document.querySelector('#registerTrafficWidget').classList.contains('show')&&getComputedStyle(document.querySelector('#registerTrafficWidget')).display==='none');
                 modalChecks++;
             }
+            // Real Bootstrap modal submit: edit one card without navigation, sibling changes or another status fetch.
+            await page.locator('.traffic-widget-edit-trigger').first().click();
+            await page.waitForFunction(()=>$('#trafficProvider option').length===5 && $('#trafficSelectedRoutes button').length===10);
+            assert.equal(await page.locator('#trafficProvider option').filter({hasText:'自動取得未対応'}).count(),3);
+            await page.locator('#trafficProvider').selectOption('jr_west');
+            assert.ok((await page.locator('#trafficCatalogState').textContent()).includes('公式リンクのみ利用可能'));
+            await page.locator('#trafficProvider').selectOption('hiroden');
+            const beforeEdit=await page.evaluate(()=>({reads:trafficReads,sibling:$('.traffic-card').eq(1).attr('data-traffic-config'),weather:$('.weather-card').text()}));
+            await page.locator('#trafficTitle').fill('更新済み');
+            await page.locator('#trafficWidth').selectOption('2');
+            await page.locator('#trafficHeight').selectOption('1');
+            await page.locator('#trafficStyle').selectOption('success');
+            await page.locator('#trafficCompact').check();
+            await page.locator('#registerTrafficWidget button[type=submit]').click();
+            await page.waitForFunction(()=>!$('#registerTrafficWidget').hasClass('show') && $('.traffic-card').first().find('.information-widget-title').text()==='更新済み');
+            assert.ok(await page.evaluate(b=>trafficReads===b.reads && $('.traffic-card').eq(1).attr('data-traffic-config')===b.sibling && $('.weather-card').text()===b.weather && $('.traffic-card').first().attr('data-widget-width')==='2' && $('.traffic-card').first().attr('data-widget-height')==='1' && $('.traffic-card').first().hasClass('traffic-compact') && $('.traffic-card').first().find('.information-widget-header').hasClass('text-bg-success'),beforeEdit));
             assert.deepEqual(errors,[],theme+' browser errors');
             console.log('PASS: Traffic responsive '+theme+' all viewport/span/display combinations and modal operations');
             await page.close();
