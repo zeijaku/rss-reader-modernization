@@ -58,10 +58,13 @@ function traffic_rail_jr_report_classification(string $masterBody,string $status
 }
 
 /**
- * Full-route bulletin for the observed systems 2 and 3 only. System 2
- * traverses city and Miyajima lines; system 3 is city-only. A heading-only
- * table, bus notice, mixed/unknown systems, partial section or absent
- * timestamp cannot establish scope. Bulletin age is not feed freshness.
+ * Full-route bulletin for the official regular systems 1,2,3,5,6,7,8,9,L.
+ * See https://www.hiroden.co.jp/train/route-guide/route-all.html.
+ * Only system 2 traverses both city and Miyajima lines. The other systems
+ * are city-only. Actual bulletin samples have verified 2 and 3; remaining
+ * system combinations are fixture-tested until real reports are observed.
+ * Heading-only, bus, unknown systems, partial section or absent timestamp
+ * cannot establish scope. Bulletin age is not feed freshness.
  */
 function traffic_rail_hiroden_report_classification(string $body): array
 {
@@ -78,7 +81,7 @@ function traffic_rail_hiroden_report_classification(string $body): array
         if ($notice['heading_labels'] !== ['遅延電車運行案内']
             || ($fields['区間'] ?? null) !== '全区間'
             || !is_int($stamp)
-            || !preg_match('/\A[23](?:[ \t]+[23])*\z/D',$routeText)) { continue; }
+            || !preg_match('/\A[12356789L](?:[ \t]+[12356789L])*\z/D',$routeText)) { continue; }
         $systems = preg_split('/[ \t]+/',$routeText);
         $targets = in_array('2',$systems,true) ? ['city','miyajima'] : ['city'];
         foreach ($targets as $id) {

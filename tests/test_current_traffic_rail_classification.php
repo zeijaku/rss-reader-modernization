@@ -33,7 +33,7 @@ classification_check($r['city']['reported_status']==='delayed' && $r['miyajima']
     && $r['city']['current_status']==='unknown','real bulletin-shaped duplicate heading, date row and full scope');
 $r=traffic_rail_hiroden_report_classification(tram_fixture('3'))['routes'];
 classification_check($r['city']['reported_status']==='delayed' && $r['miyajima']['reported_status']==='unknown','system 3 city only');
-foreach ([tram_fixture('2','部分区間'),tram_fixture('2 9'),tram_fixture('2','全区間','遅延バス運行案内'),
+foreach ([tram_fixture('2','部分区間'),tram_fixture('2 4'),tram_fixture('2','全区間','遅延バス運行案内'),
     '<table><tr><th>遅延電車運行案内</th></tr></table>','<p>no reports</p>'] as $i=>$sample) {
     $r=traffic_rail_hiroden_report_classification($sample)['routes'];
     classification_check($r['city']['reported_status']==='unknown' && $r['miyajima']['reported_status']==='unknown','unverified scope or markup '.$i);
@@ -84,4 +84,19 @@ classification_check($r['kure']['publication_state']==='unknown' && $r['kure']['
     && $r['geibi']['publication_state']==='not_listed','unknown report never becomes absence');
 $r=traffic_rail_jr_report_classification('{"lines":{}}',$validEmpty)['routes'];
 classification_check($r['kure']['publication_state']==='unknown','unmapped route never becomes absence');
+foreach (['1','3','5','6','7','8','9','L','1 3 5 6 7 8 9 L'] as $systems) {
+    $r=traffic_rail_hiroden_report_classification(tram_fixture($systems))['routes'];
+    classification_check($r['city']['reported_status']==='delayed' && $r['miyajima']['reported_status']==='unknown',
+        'official city-only system scope '.$systems);
+}
+foreach (['2','1 2 9','2 L'] as $systems) {
+    $r=traffic_rail_hiroden_report_classification(tram_fixture($systems))['routes'];
+    classification_check($r['city']['reported_status']==='delayed' && $r['miyajima']['reported_status']==='delayed',
+        'official through-service full route '.$systems);
+}
+foreach (['0','4','10','2 0','2 10','2 99','2,3','２','2号線'] as $systems) {
+    $r=traffic_rail_hiroden_report_classification(tram_fixture($systems))['routes'];
+    classification_check($r['city']['reported_status']==='unknown' && $r['miyajima']['reported_status']==='unknown',
+        'unverified system encoding or non-regular route '.$systems);
+}
 echo "PASS: rail report classification (sanitized structural fixtures)\n";

@@ -55,6 +55,20 @@ const mixedSnapshot = {
             data_status:['partial','partial','fresh','no_data','error','error'][i],notices:[]}))
     ]
 };
+// Publication-only fixtures preserve current status unknown, unlike the
+// synthetic verified-observation cases above. Reverse rail order to exercise
+// a real changed selection/read instead of repainting stale data.
+const publicationRoutes=[...mixedRoutes.slice(0,4),...mixedRoutes.slice(4).reverse()];
+const publicationSnapshot={
+    evaluated_at:now,
+    providers:[...snapshot.providers,
+        {provider_id:'jr_west',sources:{rail_status:{state:'missing_timestamp',observed_at:null}},cache:{rail_master:{state:'hit',cached_at:now-60},rail_status:{state:'hit',cached_at:now}}},
+        {provider_id:'hiroden_tram',sources:{rail_status:{state:'missing_timestamp',observed_at:null}},cache:{rail_status:{state:'refreshed',cached_at:now}}}],
+    routes:[...snapshot.routes.slice(0,4),...publicationRoutes.slice(4).map(r=>({...r,status:'unknown',data_status:'error',notices:[],
+        rail_report:{status:r.provider_id==='hiroden_tram'?'delayed':r.route_id==='sanyo_hiroshima'?'cancellation_reported':r.route_id==='kure'?'delayed':r.route_id==='kabe'?'suspended':'not_listed',
+            retrieved_at:now,bulletin_updated_at:r.provider_id==='hiroden_tram'?now-172800:null,current_verified:false}
+    }))]
+};
 const themes = ['bootstrap','bootstrap-yeti','bootstrap-minty','bootstrap-flatly','bootstrap-journal','bootstrap-sketchy','bootstrap-solar','bootstrap-slate'];
 const viewports = [{width:320,height:568},{width:390,height:844},{width:820,height:900},{width:1280,height:800},{width:667,height:375}];
 function card(id,kind='traffic') {
@@ -63,7 +77,7 @@ function card(id,kind='traffic') {
 }
 (async()=>{
     const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
-    let layouts=0, modalChecks=0, mixedChecks=0;
+    let layouts=0, modalChecks=0, mixedChecks=0, publicationChecks=0;
     try {
         for(const theme of themes) {
             const page=await browser.newPage({viewport:viewports[0],reducedMotion:'reduce'});
@@ -253,11 +267,47 @@ function card(id,kind='traffic') {
                     mixedChecks++;
                 }
             }
+            await page.evaluate(({publicationRoutes,publicationSnapshot})=>{
+                window.railMixedSnapshot=publicationSnapshot;
+                $('.traffic-card').each(function(i){
+                    $(this).trigger('traffic:settings-changed',[{
+                        routes:publicationRoutes,display:{compact:i===1,show_updated_at:true,show_official_links:true}
+                    }]);
+                });
+            },{publicationRoutes,publicationSnapshot});
+            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route').eq(4).text().includes('公式掲載：遅延の報告'));
+            for (const viewport of viewports) {
+                await page.setViewportSize(viewport);
+                await settle();
+                const publications=await page.evaluate(()=>{
+                    return [...document.querySelectorAll('.traffic-card')].map(card=>{
+                        const body=card.querySelector('.traffic-card-body'), rows=[...body.querySelectorAll('.traffic-route')];
+                        const texts=rows.slice(4).map(r=>r.textContent);
+                        return {count:rows.length,badges:rows.slice(4).map(r=>r.querySelector('.badge')?.textContent),
+                            texts,links:rows.slice(4).map(r=>r.querySelector('a')?.getAttribute('href')),
+                            noOverflow:body.scrollWidth<=body.clientWidth+2 && rows.every(r=>r.scrollWidth<=r.clientWidth+2),
+                            retrieval:body.textContent.includes('運行情報 取得：'),
+                            escaped:!body.querySelector('script,img,svg')};
+                    });
+                });
+                for(const r of publications){
+                    assert.ok(r.count===10 && r.badges.every(b=>b==='判定不明') && r.noOverflow && r.retrieval && r.escaped
+                        && r.texts[0].includes('公式掲載：遅延の報告（現在未確認）') && r.texts[0].includes('掲載更新：')
+                        && r.texts[1].includes('掲載更新：') && r.texts[2].includes('路線別の報告記載なし')
+                        && r.texts[2].includes('平常運行の保証ではありません')
+                        && r.texts[3].includes('公式掲載：運転見合わせの報告') && r.texts[4].includes('公式掲載：遅延の報告')
+                        && r.texts[5].includes('公式掲載：運休の報告')
+                        && r.links.slice(0,2).every(l=>l==='https://www.hiroden.co.jp/traffic/info/')
+                        && r.links.slice(2).every(l=>l==='https://trafficinfo.westjr.co.jp/'),
+                        theme+'/'+viewport.width+' publication '+JSON.stringify(r));
+                    publicationChecks++;
+                }
+            }
             assert.deepEqual(await sibling(),before,theme+' mixed cards preserve Weather styles');
             assert.deepEqual(errors,[],theme+' browser errors');
             console.log('PASS: Traffic responsive '+theme+' all viewport/span/display combinations and modal operations');
             await page.close();
         }
-        console.log('PASS: Traffic responsive actual CSS '+layouts+' card layouts, '+modalChecks+' modal cases, '+mixedChecks+' mixed rail/bus layouts, '+themes.length+' themes');
+        console.log('PASS: Traffic responsive actual CSS '+layouts+' card layouts, '+modalChecks+' modal cases, '+mixedChecks+' mixed rail/bus layouts, '+publicationChecks+' publication layouts, '+themes.length+' themes');
     } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
