@@ -1,0 +1,75 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__.'/traffic_rail_source.php';
+
+/**
+ * Classify published report content, NOT current service. Derived from
+ * 2026-12-06 hosted acquisition evidence. Never called from runtime API.
+ * No implicit normal status, no mark-code inference, no use of upstream URLs.
+ */
+function traffic_rail_jr_report_classification(string $masterBody,string $statusBody): array
+{
+    $master = traffic_rail_jr_lines($masterBody);
+    $status = traffic_rail_jr_lines($statusBody);
+    $mapping = [
+        'sanyo_hiroshima'=>['sanyo2','山陽線','糸崎～南岩国'],
+        'kure'=>['kure','呉線','三原～広島'],
+        'kabe'=>['kabe','可部線','広島～あき亀山'],
+        'geibi'=>['geibi1','芸備線','三次～広島'],
+    ];
+    $rows = [];
+    foreach ($mapping as $route=>[$id,$name,$range]) {
+        $m = $master[$id] ?? null;
+        $verified = $m instanceof stdClass && ($m->name ?? null) === $name
+            && is_string($m->range ?? null) && str_replace('〜','～',$m->range) === $range;
+        $r = $verified ? ($status[$id] ?? null) : null;
+        // Only the exact label observed in the actual status feed is verified
+        // here. Other report labels require separate source evidence.
+        $reported = $r instanceof stdClass && ($r->status ?? null) === '一部列車運休'
+            && ($r->section ?? null) instanceof stdClass
+            && is_string($r->section->from ?? null) && is_string($r->section->to ?? null)
+            ? 'partial_cancellation' : 'unknown';
+        $rows[$route] = ['upstream_id'=>$id,'mapping_verified'=>$verified,
+            'reported_status'=>$reported,'current_status'=>'unknown',
+            'observed_at'=>null,'report_present'=>$r !== null];
+    }
+    return ['provider_id'=>'jr_west','diagnostic_only'=>true,'routes'=>$rows];
+}
+
+/**
+ * Full-route bulletin for the observed systems 2 and 3 only. System 2
+ * traverses city and Miyajima lines; system 3 is city-only. A heading-only
+ * table, bus notice, mixed/unknown systems, partial section or absent
+ * timestamp cannot establish scope. Bulletin age is not feed freshness.
+ */
+function traffic_rail_hiroden_report_classification(string $body): array
+{
+    $source = traffic_rail_hiroden_candidates($body);
+    $rows = [];
+    foreach (['city','miyajima'] as $id) {
+        $rows[$id] = ['reported_status'=>'unknown','current_status'=>'unknown',
+            'bulletin_updated_at'=>null,'scope_verified'=>false];
+    }
+    foreach ($source['notice_candidates'] as $notice) {
+        $fields = $notice['fields'];
+        $heading = $notice['heading'];
+        $routeText = $fields['路線番号'] ?? '';
+        $stamp = $notice['updated_at_candidate'];
+        if (!str_contains($heading,'遅延電車運行案内')
+            || ($fields['区間'] ?? null) !== '全区間'
+            || !is_int($stamp)
+            || !preg_match('/\A[23](?:[ \t]+[23])*\z/D',$routeText)) { continue; }
+        $systems = preg_split('/[ \t]+/',$routeText);
+        $targets = in_array('2',$systems,true) ? ['city','miyajima'] : ['city'];
+        foreach ($targets as $id) {
+            $prior = $rows[$id]['bulletin_updated_at'];
+            if ($prior === null || $stamp > $prior) {
+                $rows[$id] = ['reported_status'=>'delayed','current_status'=>'unknown',
+                    'bulletin_updated_at'=>$stamp,'scope_verified'=>true];
+            }
+        }
+    }
+    return ['provider_id'=>'hiroden_tram','diagnostic_only'=>true,'routes'=>$rows];
+}

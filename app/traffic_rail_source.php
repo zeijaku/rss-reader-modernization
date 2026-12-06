@@ -145,6 +145,7 @@ function traffic_rail_hiroden_candidates(string $body): array
         $rows = $xp->query('./tr | ./thead/tr | ./tbody/tr | ./tfoot/tr',$table);
         if ($rows === false || $rows->length > 256) { throw new RuntimeException('Rail HTML row limit.'); }
         $heading = '';
+        $timestampRows = [];
         $fields = [];
         foreach ($rows as $row) {
             $cells = $xp->query('./th | ./td',$row);
@@ -152,6 +153,11 @@ function traffic_rail_hiroden_candidates(string $body): array
             $values = [];
             foreach ($cells as $cell) { $values[] = traffic_rail_html_cell_text($cell) ?? ''; }
             $joined = implode(' ',$values);
+            // The real bulletin may place its date in a separate header row.
+            // Do not extract dates from free-text detail fields.
+            if (count($values) !== 2 || !in_array($values[0],['路線番号','区間','事由','詳細・備考'],true)) {
+                $timestampRows[] = $joined;
+            }
             if (str_contains($joined,'電車運行案内') || str_contains($joined,'バス運行案内')) {
                 $heading .= ' ' . $joined;
             }
@@ -162,14 +168,17 @@ function traffic_rail_hiroden_candidates(string $body): array
         }
         if (!str_contains($heading,'電車運行案内') || str_contains($heading,'バス運行案内')) { continue; }
         $stamp = null;
-        if (preg_match('/(\d{4}\/\d{1,2}\/\d{1,2})\s+(\d{1,2}:\d{2})\s*更新/u',$heading,$m) === 1) {
-            $date = DateTimeImmutable::createFromFormat('!Y/n/j G:i',$m[1].' '.$m[2],new DateTimeZone('Asia/Tokyo'));
+        preg_match_all('/(\d{4}\/\d{1,2}\/\d{1,2})\s+(\d{1,2}:\d{2})\s*更新/u',implode(' ',$timestampRows),$matches,PREG_SET_ORDER);
+        $dates = array_values(array_unique(array_map(static fn($m)=>$m[1].' '.$m[2],$matches)));
+        if (count($dates) === 1) {
+            $date = DateTimeImmutable::createFromFormat('!Y/n/j G:i',$dates[0],new DateTimeZone('Asia/Tokyo'));
             $errors = DateTimeImmutable::getLastErrors();
             if ($date !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
                 $stamp = $date->getTimestamp();
             }
         }
-        $reports[] = ['updated_at_candidate'=>$stamp,'fields'=>$fields,'status'=>'unknown'];
+        $reports[] = ['updated_at_candidate'=>$stamp,'fields'=>$fields,'status'=>'unknown',
+            'heading'=>trim($heading)];
     }
     return ['provider_id'=>'hiroden_tram','diagnostic_only'=>true,'status'=>'unknown',
         'mapping_verified'=>false,'notice_candidates'=>$reports];
