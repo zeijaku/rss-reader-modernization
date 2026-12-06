@@ -133,6 +133,9 @@ function traffic_rail_candidate_snapshot(string $provider, array $selections, ar
                 && is_int($stamp) && $stamp > 0 && $stamp <= $cached)) {
             $route['rail_report'] = ['status'=>$label,'retrieved_at'=>$cached,
                 'bulletin_updated_at'=>$stamp,'current_verified'=>false];
+            if ($provider === 'hiroden_tram') {
+                $route['rail_report']['scope'] = $report['publication_scope'];
+            }
         }
     }
     unset($route);

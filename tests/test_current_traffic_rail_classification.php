@@ -99,4 +99,26 @@ foreach (['0','4','10','2 0','2 10','2 99','2,3','２','2号線'] as $systems) {
     classification_check($r['city']['reported_status']==='unknown' && $r['miyajima']['reported_status']==='unknown',
         'unverified system encoding or non-regular route '.$systems);
 }
+foreach ([
+    ['2','広島駅～広電西広島',['city']],
+    ['2','広電西広島〜広電宮島口',['miyajima']],
+    ['2','広電宮島口～広島駅',['city','miyajima']],
+    ['2 3','広電西広島～観音町',['city']],
+    ['3','広電西広島～広電本社前',['city']],
+    ['2','東高須～広電五日市',['miyajima']],
+    ['2','広電西広島～広電西広島',[]],
+    ['2','広島駅～架空駅',[]],
+    ['2 3','広電西広島～広電宮島口',[]],
+    ['2','広島駅～広電西広島～広電宮島口',[]],
+    ['3','広島駅～観音町',[]],
+    ['1','広島駅～広島港',[]],
+] as [$systems,$section,$expected]) {
+    $r=traffic_rail_hiroden_report_classification(tram_fixture($systems,$section))['routes'];
+    foreach (['city','miyajima'] as $id) {
+        classification_check(($r[$id]['reported_status']==='delayed')===in_array($id,$expected,true)
+            && $r[$id]['current_status']==='unknown'
+            && (!in_array($id,$expected,true) || $r[$id]['publication_scope']==='section'),
+            'conservative section '.$systems.' '.$section.' '.$id);
+    }
+}
 echo "PASS: rail report classification (sanitized structural fixtures)\n";

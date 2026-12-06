@@ -58,13 +58,50 @@ function traffic_rail_jr_report_classification(string $masterBody,string $status
 }
 
 /**
+ * Conservative section mapping, using factual stop membership from the
+ * official stop guide. Only explicit two-endpoint sections for systems 2
+ * and 3 are supported initially. No inference from cause/detail text.
+ * https://www.hiroden.co.jp/train/route-guide/stop-guide/search-route.html
+ */
+function traffic_rail_hiroden_section_targets(array $systems,string $section): array
+{
+    if ($section === '全区間') {
+        return in_array('2',$systems,true) ? ['city','miyajima'] : ['city'];
+    }
+    if (array_diff($systems,['2','3']) !== []
+        || preg_match('/\A([^～〜]+)[～〜]([^～〜]+)\z/u',$section,$m) !== 1) { return []; }
+    $from=trim($m[1]); $to=trim($m[2]);
+    if ($from===$to) { return []; }
+    // Shared boundary stop belongs to both physical lines; a section
+    // ending there does not extend into the other line.
+    $shared=['広電西広島','福島町','西観音町','観音町','天満町','小網町','土橋','十日市町','本川町','原爆ドーム前','紙屋町西'];
+    $city2=array_merge($shared,['広島駅','稲荷町','銀山町','胡町','八丁堀','立町','紙屋町東']);
+    $city3=array_merge($shared,['本通','袋町','中電前','市役所前','鷹野橋','日赤病院前','広電本社前']);
+    $miyajima=['広電西広島','東高須','高須','古江','草津','草津南','商工センター入口','井口',
+        '修大協創中高前','広電五日市','佐伯区役所前','楽々園','山陽女学園前','広電廿日市',
+        '廿日市市役所前（平良）','宮内','JA広島病院前','地御前','阿品東','広電阿品','広電宮島口'];
+    $targets=[];
+    foreach ($systems as $system) {
+        $city=$system==='2'?$city2:$city3;
+        $stops=$system==='2'?array_merge($city,$miyajima):$city;
+        if (!in_array($from,$stops,true) || !in_array($to,$stops,true)) { return []; }
+        if (in_array($from,$city,true) && in_array($to,$city,true)) { $targets['city']=true; }
+        elseif ($system==='2' && in_array($from,$miyajima,true) && in_array($to,$miyajima,true)) { $targets['miyajima']=true; }
+        elseif ($system==='2') { $targets['city']=true; $targets['miyajima']=true; }
+        else { return []; }
+    }
+    return array_keys($targets);
+}
+
+/**
  * Full-route bulletin for the official regular systems 1,2,3,5,6,7,8,9,L.
  * See https://www.hiroden.co.jp/train/route-guide/route-all.html.
  * Only system 2 traverses both city and Miyajima lines. The other systems
  * are city-only. Actual bulletin samples have verified 2 and 3; remaining
  * system combinations are fixture-tested until real reports are observed.
- * Heading-only, bus, unknown systems, partial section or absent timestamp
- * cannot establish scope. Bulletin age is not feed freshness.
+ * Heading-only, bus, unknown systems, ambiguous section or absent timestamp
+ * cannot establish scope. Exact section names are candidate mappings.
+ * Bulletin age is not feed freshness.
  */
 function traffic_rail_hiroden_report_classification(string $body): array
 {
@@ -79,16 +116,17 @@ function traffic_rail_hiroden_report_classification(string $body): array
         $routeText = $fields['路線番号'] ?? '';
         $stamp = $notice['updated_at_candidate'];
         if ($notice['heading_labels'] !== ['遅延電車運行案内']
-            || ($fields['区間'] ?? null) !== '全区間'
             || !is_int($stamp)
             || !preg_match('/\A[12356789L](?:[ \t]+[12356789L])*\z/D',$routeText)) { continue; }
         $systems = preg_split('/[ \t]+/',$routeText);
-        $targets = in_array('2',$systems,true) ? ['city','miyajima'] : ['city'];
+        $section = $fields['区間'] ?? '';
+        $targets = traffic_rail_hiroden_section_targets($systems,$section);
         foreach ($targets as $id) {
             $prior = $rows[$id]['bulletin_updated_at'];
             if ($prior === null || $stamp > $prior) {
                 $rows[$id] = ['reported_status'=>'delayed','current_status'=>'unknown',
-                    'bulletin_updated_at'=>$stamp,'scope_verified'=>true];
+                    'bulletin_updated_at'=>$stamp,'scope_verified'=>true,
+                    'publication_scope'=>$section==='全区間'?'full_system':'section'];
             }
         }
     }

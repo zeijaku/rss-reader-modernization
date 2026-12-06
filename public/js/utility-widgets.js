@@ -2389,7 +2389,13 @@
                 }else{
                     line($row,'公式掲載：'+(report.status==='cancellation_reported'?'運休':statuses[report.status][0])+'の報告（現在未確認）','small fw-semibold text-break');
                 }
-                if(report.bulletin_updated_at!==null){line($row,'掲載更新：'+timestamp(report.bulletin_updated_at));}
+                if(report.bulletin_updated_at!==null){
+                    line($row,'掲載更新：'+timestamp(report.bulletin_updated_at));
+                    if(report.scope==='section'){line($row,'一部区間に関する掲載');}
+                    if((data.evaluated_at-report.bulletin_updated_at)*1000+elapsed>=86400000){
+                        line($row,'掲載から24時間以上経過（現在未確認）');
+                    }
+                }
                 line($row,report.status==='not_listed'?'平常運行の保証ではありません':'現在の運行状態は未確認');
             }else{
                 line($row,published?'掲載情報の取得期限切れ':own(dataStates,ds)?dataStates[ds]:'情報不明');

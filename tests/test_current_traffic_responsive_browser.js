@@ -66,7 +66,8 @@ const publicationSnapshot={
         {provider_id:'hiroden_tram',sources:{rail_status:{state:'missing_timestamp',observed_at:null}},cache:{rail_status:{state:'refreshed',cached_at:now}}}],
     routes:[...snapshot.routes.slice(0,4),...publicationRoutes.slice(4).map(r=>({...r,status:'unknown',data_status:'error',notices:[],
         rail_report:{status:r.provider_id==='hiroden_tram'?'delayed':r.route_id==='sanyo_hiroshima'?'cancellation_reported':r.route_id==='kure'?'delayed':r.route_id==='kabe'?'suspended':'not_listed',
-            retrieved_at:now,bulletin_updated_at:r.provider_id==='hiroden_tram'?now-172800:null,current_verified:false}
+            retrieved_at:now,bulletin_updated_at:r.provider_id==='hiroden_tram'?now-172800:null,current_verified:false,
+            scope:r.route_id==='miyajima'?'section':r.route_id==='city'?'full_system':null}
     }))]
 };
 const themes = ['bootstrap','bootstrap-yeti','bootstrap-minty','bootstrap-flatly','bootstrap-journal','bootstrap-sketchy','bootstrap-solar','bootstrap-slate'];
@@ -293,7 +294,9 @@ function card(id,kind='traffic') {
                 for(const r of publications){
                     assert.ok(r.count===10 && r.badges.every(b=>b==='判定不明') && r.noOverflow && r.retrieval && r.escaped
                         && r.texts[0].includes('公式掲載：遅延の報告（現在未確認）') && r.texts[0].includes('掲載更新：')
-                        && r.texts[1].includes('掲載更新：') && r.texts[2].includes('路線別の報告記載なし')
+                        && r.texts[0].includes('一部区間に関する掲載') && r.texts[0].includes('掲載から24時間以上経過')
+                        && r.texts[1].includes('掲載更新：') && r.texts[1].includes('掲載から24時間以上経過')
+                        && !r.texts[1].includes('一部区間に関する掲載') && r.texts[2].includes('路線別の報告記載なし')
                         && r.texts[2].includes('平常運行の保証ではありません')
                         && r.texts[3].includes('公式掲載：運転見合わせの報告') && r.texts[4].includes('公式掲載：遅延の報告')
                         && r.texts[5].includes('公式掲載：運休の報告')

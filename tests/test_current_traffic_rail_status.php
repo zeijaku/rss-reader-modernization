@@ -86,4 +86,17 @@ foreach (['refresh_failed','backoff','busy','cache_error'] as $state) {
     $s=traffic_rail_candidate_snapshot('jr_west',$selection,array_replace($actualShape,['state'=>$state,'body'=>'{"lines":{},"express":{}}']),$now,$m);
     rail_status_check(!isset($s['routes'][0]['rail_report']),'failed/limited acquisition is not absence '.$state);
 }
+$part=array_replace($h,['body'=>str_replace('全区間','広電西広島～広電宮島口',$h['body'])]);
+$both=[['provider_id'=>'hiroden_tram','agency_id'=>'hiroden_tram','route_id'=>'city'],
+    ['provider_id'=>'hiroden_tram','agency_id'=>'hiroden_tram','route_id'=>'miyajima']];
+// The existing fixture lists systems 2 and 3. This particular section is
+// valid only for system 2, so do not assign it until the system is explicit.
+$s=traffic_rail_candidate_snapshot('hiroden_tram',$both,$part,$now);
+rail_status_check(!isset($s['routes'][0]['rail_report']) && !isset($s['routes'][1]['rail_report']),'inconsistent mixed systems reject partial scope');
+$part['body']=str_replace('2 3','2',$part['body']);
+$s=traffic_rail_candidate_snapshot('hiroden_tram',$both,$part,$now);
+rail_status_check(!isset($s['routes'][0]['rail_report'])
+    && ($s['routes'][1]['rail_report']['scope']??null)==='section'
+    && $s['routes'][1]['rail_report']['status']==='delayed'
+    && $s['routes'][1]['status']==='unknown','partial publication projects only verified physical line');
 echo "PASS: rail status and voice projection (synthetic only)\n";
