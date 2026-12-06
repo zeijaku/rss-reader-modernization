@@ -85,6 +85,9 @@ def run(port, db):
     check(len(providers) == 6 and all('feeds' not in p for p in providers), 'public provider metadata only')
     routes = api('traffic.routes', 200, a, {'provider_id': 'jr_west'})[0]['data']
     check(routes['total'] == 4 and any(r['route_id'] == 'kure' for r in routes['routes']), 'fixed JR route catalog')
+    tram_routes = api('traffic.routes', 200, a, {'provider_id': 'hiroden_tram'})[0]['data']
+    check(tram_routes['total'] == 2 and {r['route_id'] for r in tram_routes['routes']} == {'city', 'miyajima'},
+          'fixed tram route catalog')
     for value in ('https://127.0.0.1/', 'http://169.254.169.254/', 'file:///etc/passwd', 'unknown'):
         api('traffic.routes', 422, a, {'provider_id': value}, code='validation_error')
     api('traffic.routes', 422, a, {'provider_id': 'jr_west', 'page': '42'}, code='validation_error')
@@ -131,6 +134,15 @@ def run(port, db):
     api('traffic.status', 422, a, {**req, 'include_voice': 'bad'}, code='validation_error')
     spoken = api('traffic.status', 200, a, {**req, 'include_voice': '1'})[0]['data']
     check(spoken['voice']['routes'][0]['data_status'] == 'not_provided', 'opt-in voice through public endpoint')
+    attempted, raw = api('traffic.status', 200, a, {**req, 'force': '1', 'include_voice': '1',
+                 'railCandidateTest': '1', 'rail_candidate_test': '1', 'enabled': '1',
+                 'feed': 'rail_status', 'observed_at': '1796374102', 'status': 'no_abnormal_reports'})
+    data = attempted['data']
+    check(data['routes'][0]['status'] == 'unknown' and data['routes'][0]['data_status'] == 'not_provided'
+          and data['voice']['routes'][0]['status'] == 'unknown'
+          and data['voice']['valid_until'] is None and not data['providers'][0]['sources']
+          and 'candidate-' not in raw and 'train-guide.westjr.co.jp/api/' not in raw,
+          'public HTTP cannot activate rail diagnostic mode or inject evidence')
     changed = {**cfg, 'title': '変更済', 'display': {'compact': True}}
     api('widget.traffic.update', 200, a, {**fields(changed), **req})
     get = api('widget.traffic.get', 200, a, req)[0]['data']

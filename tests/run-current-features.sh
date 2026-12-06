@@ -553,3 +553,4 @@ echo '== Current feature contracts: Rail candidate source validation =='
 php "$SCRIPT_DIR/test_current_traffic_rail_source.php"
 php "$SCRIPT_DIR/test_current_traffic_rail_io.php"
 php "$SCRIPT_DIR/test_current_traffic_rail_status.php"
+php "$SCRIPT_DIR/test_current_traffic_api.php"

@@ -30,11 +30,18 @@ require $root.'/app/traffic_cache.php';
 $dir=$argv[2]; $log=$argv[3]; $barrier=$argv[4];
 $provider=$argv[5]; $offset=(int)$argv[6]; $fail=$argv[7]==='fail';
 $now=(new DateTimeImmutable('2026-12-03 12:00:00',new DateTimeZone('Asia/Tokyo')))->getTimestamp()+$offset;
-$c=TrafficGtfsCatalog::fromZip($provider,new TrafficGtfsZip(gtfs_zip_fixture($catalogFiles)));
-$fetch=static function($p,$kind) use ($log,$now,$fail): array {
+$rail=in_array($provider,['jr_west','hiroden_tram'],true);
+$c=$rail?null:TrafficGtfsCatalog::fromZip($provider,new TrafficGtfsZip(gtfs_zip_fixture($catalogFiles)));
+$fetch=static function($p,$kind) use ($log,$now,$fail,$rail): array {
     if (file_put_contents($log,$p.'/'.$kind."\\n",FILE_APPEND|LOCK_EX)===false) { throw new RuntimeException('fixture counter failed'); }
     usleep(300000);
-    return $fail?['ok'=>false,'status'=>429,'retry_after'=>'300']:['ok'=>true,'body'=>status_trip($now,120)];
+    if ($fail) { return ['ok'=>false,'status'=>429,'retry_after'=>$rail?'1200':'300']; }
+    if ($rail) {
+        $body=$p==='jr_west'?json_encode(['lines'=>['sample'=>['mark'=>$now]]],JSON_THROW_ON_ERROR):
+            '<table><tr><th>電車運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr></table>';
+        return ['ok'=>true,'body'=>$body];
+    }
+    return ['ok'=>true,'body'=>status_trip($now,120)];
 };
 $cache=new TrafficFeedCache($dir,static fn()=>$now,$fetch);
 file_put_contents($barrier.'.'.getmypid().'.ready','ready');
@@ -43,7 +50,7 @@ while (!is_file($barrier)) {
     if (microtime(true)>$deadline) { throw new RuntimeException('barrier timeout'); }
     usleep(10000);
 }
-$r=$cache->get($provider,'trip_updates',$c);
+$r=$rail?$cache->getRailCandidate($provider,'rail_status'):$cache->get($provider,'trip_updates',$c);
 echo json_encode(['state'=>$r['state'],'observed_at'=>$r['observed_at'],'retry_at'=>$r['retry_at'],
     'hash'=>$r['body']===null?null:hash('sha256',$r['body'])],JSON_THROW_ON_ERROR);
 ''', encoding='utf-8')
@@ -104,6 +111,33 @@ echo json_encode(['state'=>$r['state'],'observed_at'=>$r['observed_at'],'retry_a
           and sum(r['state'] == 'refreshed' for r in recovered) == 1, 'one recovery fetch at retry boundary')
     fresh = next(r for r in recovered if r['state'] == 'refreshed')
     check(fresh['observed_at'] == old['observed_at'] + 360 and fresh['hash'] != old['hash'], 'recovery commits new timestamp and bytes')
+    def rail_counts():
+        rows = counter.read_text(encoding='utf-8').splitlines()
+        return {p: rows.count(p + '/rail_status') for p in ('jr_west', 'hiroden_tram')}
+
+    jr = [('jr_west', 'ok')] * 5
+    seed = burst('rail-cold', 0, jr)
+    check(rail_counts() == {'jr_west': 1, 'hiroden_tram': 0}
+          and sum(r['state'] == 'refreshed' for r in seed) == 1, 'five simultaneous JR requests share one candidate fetch')
+    old = next(r for r in seed if r['state'] == 'refreshed')
+    check(old['observed_at'] is None and old['hash'] is not None, 'rail retrieval does not fabricate observation time')
+    warm = burst('rail-warm', 899, jr)
+    check(all(r['state'] == 'hit' and r['hash'] == old['hash'] for r in warm)
+          and rail_counts() == {'jr_west': 1, 'hiroden_tram': 0}, 'rail cache shared until 900-second boundary')
+    failed = burst('rail-failure', 900, [('jr_west', 'fail')] * 5 + [('hiroden_tram', 'ok')])
+    check(rail_counts() == {'jr_west': 2, 'hiroden_tram': 1}
+          and sum(r['state'] == 'refresh_failed' for r in failed[:-1]) == 1
+          and all(r['hash'] == old['hash'] for r in failed[:-1])
+          and failed[-1]['state'] == 'refreshed', 'rail failure isolated; Hiroden independently refreshes')
+    blocked = burst('rail-backoff', 2099, jr)
+    check(all(r['state'] == 'backoff' and r['hash'] == old['hash'] for r in blocked)
+          and rail_counts() == {'jr_west': 2, 'hiroden_tram': 1}, 'rail Retry-After gate shared across PHP processes')
+    recovered = burst('rail-recovery', 2100, jr)
+    check(rail_counts() == {'jr_west': 3, 'hiroden_tram': 1}
+          and sum(r['state'] == 'refreshed' for r in recovered) == 1, 'single rail recovery at retry boundary')
+    fresh = next(r for r in recovered if r['state'] == 'refreshed')
+    check(fresh['observed_at'] is None and fresh['hash'] != old['hash'], 'rail recovery does not fabricate freshness')
+    check(counts() == {'hiroden': 3, 'hirobus': 1}, 'rail tests do not modify bus fetches')
     check(not list(cache.glob('.traffic-*')), 'no atomic-write temporary files left')
 
 print('PASS: D18-C real multi-process Traffic cache contention')
