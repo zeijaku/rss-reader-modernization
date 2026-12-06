@@ -70,4 +70,18 @@ foreach (['一部列車運休'=>'partial_cancellation','終日運転取り止め
         && $r['sanyo_hiroshima']['current_status']==='unknown' && $r['kure']['reported_status']==='unknown',
         'exact JR publication label: '.$label);
 }
+$validEmpty='{"lines":{},"express":{}}';
+$r=traffic_rail_jr_report_classification($master,$validEmpty)['routes'];
+classification_check($r['sanyo_hiroshima']['publication_state']==='not_listed' && $r['kure']['publication_state']==='not_listed'
+    && $r['kure']['current_status']==='unknown','complete observed root supports literal absent route entry, not normal');
+foreach (['{"lines":{}}','{"lines":{},"express":[]}','{"lines":{},"express":{},"error":true}',
+    '{"lines":{"unknown":{}},"express":{}}'] as $sample) {
+    $r=traffic_rail_jr_report_classification($master,$sample)['routes'];
+    classification_check($r['kure']['publication_state']==='unknown','unverified root cannot produce absence claim');
+}
+$r=traffic_rail_jr_report_classification($master,'{"lines":{"kure":{"status":"unknown"}},"express":{}}')['routes'];
+classification_check($r['kure']['publication_state']==='unknown' && $r['kure']['report_present']
+    && $r['geibi']['publication_state']==='not_listed','unknown report never becomes absence');
+$r=traffic_rail_jr_report_classification('{"lines":{}}',$validEmpty)['routes'];
+classification_check($r['kure']['publication_state']==='unknown','unmapped route never becomes absence');
 echo "PASS: rail report classification (sanitized structural fixtures)\n";

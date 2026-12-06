@@ -2374,7 +2374,7 @@
             // They expire with retrieval age independently of source freshness.
             var report=rail && r.rail_report, publicationLeft=0;
             var published=report && report.current_verified===false && r.status==='unknown'
-                && ((saved.provider_id==='jr_west' && ['partial_cancellation','cancellation_reported','delayed','suspended'].includes(report.status) && report.bulletin_updated_at===null)
+                && ((saved.provider_id==='jr_west' && ['partial_cancellation','cancellation_reported','delayed','suspended','not_listed'].includes(report.status) && report.bulletin_updated_at===null)
                     || (saved.provider_id==='hiroden_tram' && report.status==='delayed'
                         && Number.isSafeInteger(report.bulletin_updated_at) && report.bulletin_updated_at>0 && report.bulletin_updated_at<=report.retrieved_at))
                 && Number.isSafeInteger(report.retrieved_at) && report.retrieved_at>0 && report.retrieved_at<=data.evaluated_at
@@ -2383,9 +2383,13 @@
             if(published){publicationLeft=(901-(data.evaluated_at-report.retrieved_at))*1000-elapsed;}
             if(published && publicationLeft>0){
                 next=Math.min(next,publicationLeft);
-                line($row,'公式掲載：'+(report.status==='cancellation_reported'?'運休':statuses[report.status][0])+'の報告（現在未確認）','small fw-semibold text-break');
+                if(report.status==='not_listed'){
+                    line($row,'取得JSON：路線別の報告記載なし','small text-break');
+                }else{
+                    line($row,'公式掲載：'+(report.status==='cancellation_reported'?'運休':statuses[report.status][0])+'の報告（現在未確認）','small fw-semibold text-break');
+                }
                 if(report.bulletin_updated_at!==null){line($row,'掲載更新：'+timestamp(report.bulletin_updated_at));}
-                line($row,'現在の運行状態は未確認');
+                line($row,report.status==='not_listed'?'平常運行の保証ではありません':'現在の運行状態は未確認');
             }else{
                 line($row,published?'掲載情報の取得期限切れ':own(dataStates,ds)?dataStates[ds]:'情報不明');
             }

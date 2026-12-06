@@ -1,0 +1,58 @@
+name: Rail publication recovery diagnostic
+on:
+  push:
+    branches: [feature/v1.59.0-rail-source-validation]
+    paths: [.github/workflows/rail-publication-recovery.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, dom, pdo_sqlite
+          coverage: none
+      - name: Publication and recovery regression
+        run: |
+          php tests/test_current_traffic_rail_classification.php
+          php tests/test_current_traffic_rail_status.php
+          php tests/test_current_traffic_api.php
+          node --check public/js/utility-widgets.js
+          node --check tests/test_current_traffic_card_browser.js
+      - name: One-shot real PHP publication classification
+        run: |
+          php <<'PHP'
+          <?php
+          define('APP_HTTP_CONNECT_TIMEOUT_MS',3000);
+          define('APP_HTTP_USER_AGENT','RSS-Reader-Modernization/1.59.0 (one-shot diagnostic)');
+          require 'app/traffic_fetch.php';
+          require 'app/traffic_rail_classification.php';
+          $r=[];
+          foreach ([['jr_west','rail_master'],['jr_west','rail_status'],['hiroden_tram','rail_status']] as [$p,$k]) {
+              $x=traffic_fetch_rail_candidate($p,$k,'app_resolve_host_ips','app_curl_single_hop');
+              $r[$p][$k]=$x;
+              echo json_encode(['provider'=>$p,'feed'=>$k,'http'=>$x['status'],'ok'=>$x['ok'],'bytes'=>strlen($x['body']),'error'=>$x['error_code'],'last_modified'=>$x['last_modified'],'retrieved_at'=>gmdate('c')],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+          }
+          $m=$r['jr_west']['rail_master'];$s=$r['jr_west']['rail_status'];$h=$r['hiroden_tram']['rail_status'];
+          if ($m['ok'] && $s['ok']) {
+              echo json_encode(traffic_rail_jr_report_classification($m['body'],$s['body']),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+              foreach (traffic_rail_jr_lines($s['body']) as $id=>$e) {
+                  echo json_encode(['route_id'=>$id,'label'=>traffic_rail_candidate_text($e->status??null,100),
+                      'section_nonempty'=>($e->section??null) instanceof stdClass
+                          && trim(traffic_rail_candidate_text($e->section->from??null)??'')!=='' && trim(traffic_rail_candidate_text($e->section->to??null)??'')!==''],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+              }
+          }
+          if ($h['ok']) {
+              echo json_encode(traffic_rail_hiroden_report_classification($h['body']),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+              foreach (traffic_rail_hiroden_candidates($h['body'])['notice_candidates'] as $n) {
+                  echo json_encode(['heading_labels'=>$n['heading_labels'],'bulletin_updated_at'=>$n['updated_at_candidate'],'field_keys'=>array_keys($n['fields'])],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+              }
+          }
+          if (!$m['ok'] || !$s['ok'] || !$h['ok']) { exit(2); }
+          PHP

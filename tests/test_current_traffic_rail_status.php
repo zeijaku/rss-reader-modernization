@@ -78,4 +78,12 @@ foreach (['終日運転取り止め'=>'cancellation_reported','一部列車遅�
         && $s['routes'][0]['status']==='unknown' && !isset($s['routes'][1]['rail_report'])
         && traffic_voice_snapshot($s)['routes'][0]['status']==='unknown','publication only for '.$label);
 }
+$s=traffic_rail_candidate_snapshot('jr_west',$selection,array_replace($actualShape,['body'=>'{"lines":{},"express":{}}']),$now,$m);
+rail_status_check(($s['routes'][0]['rail_report']['status']??null)==='not_listed'
+    && $s['routes'][0]['status']==='unknown' && !isset($s['routes'][1]['rail_report'])
+    && traffic_voice_snapshot($s)['routes'][0]['status']==='unknown','absent publication replaces old positive report but never establishes normal operation');
+foreach (['refresh_failed','backoff','busy','cache_error'] as $state) {
+    $s=traffic_rail_candidate_snapshot('jr_west',$selection,array_replace($actualShape,['state'=>$state,'body'=>'{"lines":{},"express":{}}']),$now,$m);
+    rail_status_check(!isset($s['routes'][0]['rail_report']),'failed/limited acquisition is not absence '.$state);
+}
 echo "PASS: rail status and voice projection (synthetic only)\n";

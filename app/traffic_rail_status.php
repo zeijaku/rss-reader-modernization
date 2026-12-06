@@ -123,8 +123,12 @@ function traffic_rail_candidate_snapshot(string $provider, array $selections, ar
         $report = $reports[$route['route_id']] ?? [];
         $label = $report['reported_status'] ?? 'unknown';
         $stamp = $report['bulletin_updated_at'] ?? null;
+        if ($provider === 'jr_west' && ($report['publication_state'] ?? null) === 'not_listed'
+            && ($report['mapping_verified'] ?? false) === true) {
+            $label = 'not_listed';
+        }
         if (($provider === 'jr_west' && ($report['mapping_verified'] ?? false) === true
-                && in_array($label,['partial_cancellation','cancellation_reported','delayed','suspended'],true))
+                && in_array($label,['partial_cancellation','cancellation_reported','delayed','suspended','not_listed'],true))
             || ($provider === 'hiroden_tram' && ($report['scope_verified'] ?? false) === true && $label === 'delayed'
                 && is_int($stamp) && $stamp > 0 && $stamp <= $cached)) {
             $route['rail_report'] = ['status'=>$label,'retrieved_at'=>$cached,

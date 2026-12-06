@@ -103,12 +103,14 @@ try {
     $created=$call('widget.traffic.create',7,$railInput);
     rt_check($created['status']===201,'fixed rail routes selectable without I/O');
     $railReq=['widget_id'=>$created['body']['data']['widget_id'],'include_voice'=>'1'];
-    $railCalls=0;
-    $railFetch=static function($provider,$kind) use (&$railCalls): array {
+    $railCalls=0; $railPhase='incident';
+    $railFetch=static function($provider,$kind) use (&$railCalls,&$railPhase): array {
         $railCalls++;
+        if ($railPhase==='failed' && $kind==='rail_status') { return ['ok'=>false,'status'=>503]; }
         $body=match ([$provider,$kind]) {
             ['jr_west','rail_master']=>'{"lines":{"kure":{"name":"呉線","range":"三原～広島"}}}',
-            ['jr_west','rail_status']=>'{"lines":{"kure":{"status":"一部列車運休","section":{"from":"A","to":"B"}}}}',
+            ['jr_west','rail_status']=>$railPhase==='cleared' ? '{"lines":{},"express":{}}'
+                : '{"lines":{"kure":{"status":"一部列車運休","section":{"from":"A","to":"B"}}},"express":{}}',
             ['hiroden_tram','rail_status']=>'<table><tr><th>電車運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr></table>',
             default=>throw new RuntimeException('Unexpected feed'),
         };
@@ -132,6 +134,21 @@ try {
         && !isset($disabled['body']['data']['routes'][0]['rail_report']),'verified publication exposed only by internal candidate API and only to matching route');
     $railCall(7,$railReq+['force'=>'1'],true);
     rt_check($railCalls===3,'candidate force and voice reuse shared cache');
+    $railPhase='cleared';
+    $now+=899;
+    $still=$railCall(7,$railReq+['force'=>'1'],true)['body']['data'];
+    rt_check($railCalls===3 && $still['routes'][0]['rail_report']['status']==='partial_cancellation','force does not bypass 900-second shared refresh');
+    $now++;
+    $clear=$railCall(7,$railReq,true)['body']['data'];
+    rt_check($railCalls===5 && ($clear['routes'][0]['rail_report']['status']??null)==='not_listed'
+        && $clear['routes'][0]['status']==='unknown' && !isset($clear['routes'][2]['rail_report'])
+        && $clear['voice']['routes'][0]['status']==='unknown','successful replacement removes incident and exposes literal absence only');
+    $railPhase='failed'; $now+=900;
+    $failed=$railCall(7,$railReq,true)['body']['data'];
+    rt_check($railCalls===7 && !isset($failed['routes'][0]['rail_report'])
+        && $failed['routes'][0]['status']==='unknown','refresh failure does not preserve an absence claim');
+    $railCall(7,$railReq+['force'=>'1'],true);
+    rt_check($railCalls===7,'failed refresh honors shared retry gate');
     echo "PASS: Traffic API owner boundary and cache integration\n";
 } finally {
     foreach (glob($dir.'/*') ?: [] as $f) { unlink($f); }

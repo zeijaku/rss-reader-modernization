@@ -13,6 +13,14 @@ function traffic_rail_jr_report_classification(string $masterBody,string $status
 {
     $master = traffic_rail_jr_lines($masterBody);
     $status = traffic_rail_jr_lines($statusBody);
+    // Absence means only that the downloaded lines object has no entry.
+    // Require the observed whole root shape and no uncatalogued line IDs.
+    // Express reports are not used to assert route-wide normality.
+    $root = json_decode(traffic_rail_candidate_body($statusBody),false,32,JSON_THROW_ON_ERROR);
+    $rootKeys = array_keys(get_object_vars($root));
+    sort($rootKeys,SORT_STRING);
+    $absenceVerifiable = $rootKeys === ['express','lines'] && ($root->express ?? null) instanceof stdClass
+        && array_diff_key($status,$master) === [];
     $mapping = [
         'sanyo_hiroshima'=>['sanyo2','山陽線','糸崎～南岩国'],
         'kure'=>['kure','呉線','三原～広島'],
@@ -42,7 +50,9 @@ function traffic_rail_jr_report_classification(string $masterBody,string $status
         }
         $rows[$route] = ['upstream_id'=>$id,'mapping_verified'=>$verified,
             'reported_status'=>$reported,'current_status'=>'unknown',
-            'observed_at'=>null,'report_present'=>$r !== null];
+            'observed_at'=>null,'report_present'=>$r !== null,
+            'publication_state'=>$verified && $r === null && $absenceVerifiable ? 'not_listed'
+                : ($reported !== 'unknown' ? 'reported' : 'unknown')];
     }
     return ['provider_id'=>'jr_west','diagnostic_only'=>true,'routes'=>$rows];
 }
