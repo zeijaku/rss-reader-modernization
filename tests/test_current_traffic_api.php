@@ -128,7 +128,7 @@ try {
         && $railData['voice']['valid_until']===null,'rail retrieval metadata only and voice unknown');
     rt_check(($railData['routes'][0]['rail_report']['status']??null)==='partial_cancellation'
         && $railData['routes'][0]['rail_report']['current_verified']===false
-        && !isset($railData['routes'][1]['rail_report'],$railData['routes'][2]['rail_report'])
+        && !isset($railData['routes'][1]['rail_report']) && !isset($railData['routes'][2]['rail_report'])
         && !isset($disabled['body']['data']['routes'][0]['rail_report']),'verified publication exposed only by internal candidate API and only to matching route');
     $railCall(7,$railReq+['force'=>'1'],true);
     rt_check($railCalls===3,'candidate force and voice reuse shared cache');

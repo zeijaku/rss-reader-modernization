@@ -25,13 +25,21 @@ function traffic_rail_jr_report_classification(string $masterBody,string $status
         $verified = $m instanceof stdClass && ($m->name ?? null) === $name
             && is_string($m->range ?? null) && str_replace('〜','～',$m->range) === $range;
         $r = $verified ? ($status[$id] ?? null) : null;
-        // Only the exact label observed in the actual status feed is verified
-        // here. Other report labels require separate source evidence.
-        $reported = $r instanceof stdClass && ($r->status ?? null) === '一部列車運休'
-            && ($r->section ?? null) instanceof stdClass
+        // Exact positive labels only. The two cancellation labels were
+        // observed in live JSON; other explicit labels are fixture-tested
+        // candidates until a matching live report is obtained.
+        $reported = 'unknown';
+        if ($r instanceof stdClass && ($r->section ?? null) instanceof stdClass
             && trim(traffic_rail_candidate_text($r->section->from ?? null) ?? '') !== ''
-            && trim(traffic_rail_candidate_text($r->section->to ?? null) ?? '') !== ''
-            ? 'partial_cancellation' : 'unknown';
+            && trim(traffic_rail_candidate_text($r->section->to ?? null) ?? '') !== '') {
+            $reported = match ($r->status ?? null) {
+                '一部列車運休','一部運休' => 'partial_cancellation',
+                '終日運転取り止め','運転取り止め','運休','列車運休' => 'cancellation_reported',
+                '遅延','列車遅延','一部列車遅延' => 'delayed',
+                '運転見合わせ','運転見合せ' => 'suspended',
+                default => 'unknown',
+            };
+        }
         $rows[$route] = ['upstream_id'=>$id,'mapping_verified'=>$verified,
             'reported_status'=>$reported,'current_status'=>'unknown',
             'observed_at'=>null,'report_present'=>$r !== null];

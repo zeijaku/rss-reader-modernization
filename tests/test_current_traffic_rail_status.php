@@ -71,4 +71,11 @@ $s=traffic_rail_candidate_snapshot('hiroden_tram',$tram,$h,$now);
 rail_status_check(($s['routes'][0]['rail_report']['status']??null)==='delayed'
     && $s['routes'][0]['rail_report']['bulletin_updated_at']<$now-86400 && $s['routes'][0]['status']==='unknown',
     'old bulletin remains publication, never current delay');
+foreach (['終日運転取り止め'=>'cancellation_reported','一部列車遅延'=>'delayed','運転見合わせ'=>'suspended'] as $label=>$expected) {
+    $body=json_encode(['lines'=>['kure'=>['status'=>$label,'section'=>['from'=>'A','to'=>'B']]]],JSON_THROW_ON_ERROR);
+    $s=traffic_rail_candidate_snapshot('jr_west',$selection,array_replace($actualShape,['body'=>$body]),$now,$m);
+    rail_status_check(($s['routes'][0]['rail_report']['status']??null)===$expected
+        && $s['routes'][0]['status']==='unknown' && !isset($s['routes'][1]['rail_report'])
+        && traffic_voice_snapshot($s)['routes'][0]['status']==='unknown','publication only for '.$label);
+}
 echo "PASS: rail status and voice projection (synthetic only)\n";

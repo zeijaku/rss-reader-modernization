@@ -61,4 +61,13 @@ foreach ([
     $r=traffic_rail_hiroden_report_classification($sample)['routes'];
     classification_check($r['city']['reported_status']==='unknown' && $r['miyajima']['reported_status']==='unknown','hidden/ambiguous/non-heading text cannot classify delay');
 }
+foreach (['一部列車運休'=>'partial_cancellation','終日運転取り止め'=>'cancellation_reported',
+    '遅延'=>'delayed','列車遅延'=>'delayed','一部列車遅延'=>'delayed','運転見合わせ'=>'suspended',
+    '遅延解消'=>'unknown','運転再開'=>'unknown','平常運転'=>'unknown','一部列車遅延なし'=>'unknown'] as $label=>$expected) {
+    $body=json_encode(['lines'=>['sanyo2'=>['status'=>$label,'section'=>['from'=>'A','to'=>'B']]]],JSON_THROW_ON_ERROR);
+    $r=traffic_rail_jr_report_classification($master,$body)['routes'];
+    classification_check($r['sanyo_hiroshima']['reported_status']===$expected
+        && $r['sanyo_hiroshima']['current_status']==='unknown' && $r['kure']['reported_status']==='unknown',
+        'exact JR publication label: '.$label);
+}
 echo "PASS: rail report classification (sanitized structural fixtures)\n";
