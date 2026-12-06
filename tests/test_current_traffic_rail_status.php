@@ -9,7 +9,7 @@ function rail_status_check(bool $ok,string $name): void {
     if (!$ok) { throw new RuntimeException('FAIL: '.$name); }
     echo "PASS: $name\n";
 }
-$now=1796374102;
+$now=(new DateTimeImmutable('2026-12-06 19:00:00+09:00'))->getTimestamp();
 $selection=[['provider_id'=>'jr_west','agency_id'=>'jr_west','route_id'=>'kure'],
     ['provider_id'=>'jr_west','agency_id'=>'jr_west','route_id'=>'geibi']];
 $entry=['state'=>'hit','cached_at'=>$now,'body'=>'{"lines":{"a":{"status":"遅延"}}}'];

@@ -1,0 +1,63 @@
+name: Rail classification follow-up
+on:
+  push:
+    branches: [feature/v1.59.0-rail-source-validation]
+    paths: [.github/workflows/rail-label-follow-up.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, dom, pdo_sqlite
+          coverage: none
+      - name: Fixed publication fixture tests
+        run: |
+          php tests/test_current_traffic_rail_status.php
+          php tests/test_current_traffic_api.php
+      - name: Single JR master and status schema check
+        run: |
+          php <<'PHP'
+          <?php
+          define('APP_HTTP_CONNECT_TIMEOUT_MS',3000);
+          define('APP_HTTP_USER_AGENT','RSS-Reader-Modernization/1.59.0 (one-shot diagnostic)');
+          require 'app/traffic_fetch.php';
+          foreach (['rail_master','rail_status'] as $feed) {
+              $r=traffic_fetch_rail_candidate('jr_west',$feed,'app_resolve_host_ips','app_curl_single_hop');
+              echo json_encode(['feed'=>$feed,'ok'=>$r['ok'],'http'=>$r['status'],'bytes'=>strlen($r['body']),'last_modified'=>$r['last_modified']],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+              if (!$r['ok']) { exit(2); }
+              $j=json_decode($r['body'],true,32,JSON_THROW_ON_ERROR);
+              if ($feed==='rail_master') {
+                  // Log bounded structural labels only, never raw body, URLs or incident text.
+                  foreach (['trafficInfo','delayText','noUpdateAlert'] as $k) {
+                      $v=$j[$k]??null;
+                      $found=[];
+                      $walk=function($node,$depth=0) use (&$walk,&$found) {
+                          if ($depth>5 || count($found)>=30) return;
+                          if (is_array($node)) {
+                              foreach ($node as $key=>$item) {
+                                  if (is_string($key) && preg_match('/\A[[:alnum:]_-]{1,40}\z/u',$key)) $found[]=['key'=>$key,'type'=>get_debug_type($item)];
+                                  if (count($found)>=30) break;
+                                  $walk($item,$depth+1);
+                              }
+                          } elseif (is_string($node) && preg_match('/\A(?:一部)?(?:列車)?(?:遅延|運休|運転見合わせ|運転再開|平常運転|平常運行|運行変更)\z/u',$node)) {
+                              $found[]=['label'=>$node];
+                          }
+                      };
+                      $walk($v);
+                      echo json_encode(['master_field'=>$k,'type'=>get_debug_type($v),'evidence'=>$found],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+                  }
+              } else {
+                  foreach ($j['lines']??[] as $id=>$row) {
+                      echo json_encode(['route_id'=>$id,'label'=>traffic_rail_candidate_text($row['status']??null,100),'mark_type'=>get_debug_type($row['mark']??null)],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+                  }
+              }
+          }
+          PHP
