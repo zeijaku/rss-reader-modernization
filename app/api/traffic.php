@@ -88,7 +88,8 @@ function api_traffic_status_data(array $routes, TrafficFeedCache $cache, callabl
             if ($valid !== []) {
                 $master = $id === 'jr_west' ? $cache->getRailCandidate($id,'rail_master') : null;
                 $entry = $cache->getRailCandidate($id,'rail_status');
-                $snapshot = traffic_rail_candidate_snapshot($id,$valid,$entry,traffic_trip_time($clock()),$master['body'] ?? null);
+                $masterBody = $master !== null && in_array($master['state'],['hit','refreshed'],true) ? $master['body'] : null;
+                $snapshot = traffic_rail_candidate_snapshot($id,$valid,$entry,traffic_trip_time($clock()),$masterBody);
                 $meta = $snapshot['providers'][0];
                 if ($master !== null) { $meta['cache']['rail_master'] = api_traffic_cache_meta($master); }
                 foreach ($snapshot['routes'] as $route) { $out[api_traffic_route_key($route)] = $route; }

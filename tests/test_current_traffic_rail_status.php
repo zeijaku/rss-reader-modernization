@@ -53,4 +53,22 @@ rail_status_check($s['routes'][0]['status']==='unknown' && traffic_voice_snapsho
 $bad=$selection; $bad[0]['agency_id']='other';
 try { traffic_rail_status_snapshot('jr_west',$bad,$entry,$now); throw new LogicException('bad route accepted'); }
 catch (InvalidArgumentException) { rail_status_check(true,'cross-agency selection denied'); }
+$m='{"lines":{"kure":{"name":"呉線","range":"三原～広島"}}}';
+$b='{"lines":{"kure":{"status":"一部列車運休","section":{"from":"A","to":"B"}}}}';
+$actualShape=['state'=>'refreshed','cached_at'=>$now,'body'=>$b];
+$s=traffic_rail_candidate_snapshot('jr_west',$selection,$actualShape,$now,$m);
+rail_status_check(($s['routes'][0]['rail_report']['status']??null)==='partial_cancellation'
+    && $s['routes'][0]['rail_report']['current_verified']===false && $s['routes'][0]['status']==='unknown'
+    && !isset($s['routes'][1]['rail_report']),'published JR report is separate from current service and route scoped');
+rail_status_check(traffic_voice_snapshot($s)['routes'][0]['status']==='unknown','published report cannot become current voice status');
+foreach (['refresh_failed','backoff','busy','cache_error'] as $state) {
+    $s=traffic_rail_candidate_snapshot('jr_west',$selection,array_replace($actualShape,['state'=>$state]),$now,$m);
+    rail_status_check(!isset($s['routes'][0]['rail_report']),'no publication on cache failure or contention '.$state);
+}
+rail_status_check(!isset(traffic_rail_candidate_snapshot('jr_west',$selection,$actualShape,$now+901,$m)['routes'][0]['rail_report']),'retrieval age expiry suppresses publication');
+$h=['state'=>'hit','cached_at'=>$now,'body'=>'<table><tr><th>2026/12/4 8:00 更新 遅延電車運行案内</th></tr><tr><td>路線番号</td><td>2 3</td></tr><tr><td>区間</td><td>全区間</td></tr></table>'];
+$s=traffic_rail_candidate_snapshot('hiroden_tram',$tram,$h,$now);
+rail_status_check(($s['routes'][0]['rail_report']['status']??null)==='delayed'
+    && $s['routes'][0]['rail_report']['bulletin_updated_at']<$now-86400 && $s['routes'][0]['status']==='unknown',
+    'old bulletin remains publication, never current delay');
 echo "PASS: rail status and voice projection (synthetic only)\n";

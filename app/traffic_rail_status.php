@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/traffic_status.php';
 require_once __DIR__.'/traffic_rail_source.php';
+require_once __DIR__.'/traffic_rail_classification.php';
 
 const TRAFFIC_RAIL_FRESH_SECONDS = 900;
 const TRAFFIC_RAIL_RETAIN_SECONDS = 3600;
@@ -98,21 +99,37 @@ function traffic_rail_status_snapshot(string $provider, array $selections, array
         'routes'=>$rows];
 }
 
-/** Current provisional adapters: inspect only, never emit verified evidence. */
+/** Candidate-only publication projection. Do not promote published reports to current state. */
 function traffic_rail_candidate_snapshot(string $provider, array $selections, array $cacheEntry,
     int $now, ?string $masterBody = null): array
 {
     $body = $cacheEntry['body'] ?? null;
-    if (is_string($body)) {
+    $cached = $cacheEntry['cached_at'] ?? null;
+    $reports = [];
+    if (is_string($body) && in_array($cacheEntry['state'] ?? '', ['hit','refreshed'],true)
+        && is_int($cached) && $cached > 0 && $cached <= $now && $now-$cached <= TRAFFIC_RAIL_FRESH_SECONDS) {
         try {
             if ($provider === 'jr_west' && $masterBody !== null) {
-                traffic_rail_jr_candidates($masterBody,$body);
+                $reports = traffic_rail_jr_report_classification($masterBody,$body)['routes'];
             } elseif ($provider === 'hiroden_tram') {
-                traffic_rail_hiroden_candidates($body);
+                $reports = traffic_rail_hiroden_report_classification($body)['routes'];
             }
         } catch (RuntimeException | InvalidArgumentException) {
             $cacheEntry['state'] = 'cache_error';
         }
     }
-    return traffic_rail_status_snapshot($provider,$selections,$cacheEntry,$now);
+    $snapshot = traffic_rail_status_snapshot($provider,$selections,$cacheEntry,$now);
+    foreach ($snapshot['routes'] as &$route) {
+        $report = $reports[$route['route_id']] ?? [];
+        $label = $report['reported_status'] ?? 'unknown';
+        $stamp = $report['bulletin_updated_at'] ?? null;
+        if (($provider === 'jr_west' && ($report['mapping_verified'] ?? false) === true && $label === 'partial_cancellation')
+            || ($provider === 'hiroden_tram' && ($report['scope_verified'] ?? false) === true && $label === 'delayed'
+                && is_int($stamp) && $stamp > 0 && $stamp <= $cached)) {
+            $route['rail_report'] = ['status'=>$label,'retrieved_at'=>$cached,
+                'bulletin_updated_at'=>$stamp,'current_verified'=>false];
+        }
+    }
+    unset($route);
+    return $snapshot;
 }

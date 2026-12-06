@@ -2370,7 +2370,26 @@
             $heading.append($('<span>').addClass('flex-grow-1 fw-semibold text-break').text(r.label || saved.label || saved.route_id));
             $heading.append($('<span>').addClass('badge text-bg-'+state[1]).text(state[0])); $row.append($heading);
             if (!compact) { line($row,saved.provider_name || saved.provider_id); if(r.agency_name && r.agency_name !== saved.provider_name){line($row,String(r.agency_name));} }
-            line($row,own(dataStates,ds)?dataStates[ds]:'情報不明');
+            // Published rail reports are not observations of current service.
+            // They expire with retrieval age independently of source freshness.
+            var report=rail && r.rail_report, publicationLeft=0;
+            var published=report && report.current_verified===false && r.status==='unknown'
+                && ['partial_cancellation','delayed'].includes(report.status)
+                && ((saved.provider_id==='jr_west' && report.status==='partial_cancellation' && report.bulletin_updated_at===null)
+                    || (saved.provider_id==='hiroden_tram' && report.status==='delayed'
+                        && Number.isSafeInteger(report.bulletin_updated_at) && report.bulletin_updated_at>0 && report.bulletin_updated_at<=report.retrieved_at))
+                && Number.isSafeInteger(report.retrieved_at) && report.retrieved_at>0 && report.retrieved_at<=data.evaluated_at
+                && p.cache && p.cache.rail_status && ['hit','refreshed'].includes(p.cache.rail_status.state)
+                && report.retrieved_at===p.cache.rail_status.cached_at;
+            if(published){publicationLeft=(901-(data.evaluated_at-report.retrieved_at))*1000-elapsed;}
+            if(published && publicationLeft>0){
+                next=Math.min(next,publicationLeft);
+                line($row,'公式掲載：'+statuses[report.status][0]+'の報告（現在未確認）','small fw-semibold text-break');
+                if(report.bulletin_updated_at!==null){line($row,'掲載更新：'+timestamp(report.bulletin_updated_at));}
+                line($row,'現在の運行状態は未確認');
+            }else{
+                line($row,published?'掲載情報の取得期限切れ':own(dataStates,ds)?dataStates[ds]:'情報不明');
+            }
             if (r.status === 'no_abnormal_reports' && state === statuses.no_abnormal_reports) { line($row,'取得範囲内の判定・平常運行の保証ではありません'); }
             if (usable) {
                 if (!rail && Number.isSafeInteger(r.max_delay_seconds) && r.max_delay_seconds > 0) { line($row,'最大遅延：'+Math.ceil(r.max_delay_seconds/60)+'分','small fw-semibold text-break'); }

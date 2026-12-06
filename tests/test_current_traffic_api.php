@@ -107,8 +107,8 @@ try {
     $railFetch=static function($provider,$kind) use (&$railCalls): array {
         $railCalls++;
         $body=match ([$provider,$kind]) {
-            ['jr_west','rail_master']=>'{"lines":{"sample":{"name":"呉線"}}}',
-            ['jr_west','rail_status']=>'{"lines":{"sample":{"status":"遅延"}}}',
+            ['jr_west','rail_master']=>'{"lines":{"kure":{"name":"呉線","range":"三原～広島"}}}',
+            ['jr_west','rail_status']=>'{"lines":{"kure":{"status":"一部列車運休","section":{"from":"A","to":"B"}}}}',
             ['hiroden_tram','rail_status']=>'<table><tr><th>電車運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr></table>',
             default=>throw new RuntimeException('Unexpected feed'),
         };
@@ -126,6 +126,10 @@ try {
         && $railData['providers'][0]['cache']['rail_status']['cached_at']===$now
         && !str_contains(json_encode($railData,JSON_THROW_ON_ERROR),'body')
         && $railData['voice']['valid_until']===null,'rail retrieval metadata only and voice unknown');
+    rt_check(($railData['routes'][0]['rail_report']['status']??null)==='partial_cancellation'
+        && $railData['routes'][0]['rail_report']['current_verified']===false
+        && !isset($railData['routes'][1]['rail_report'],$railData['routes'][2]['rail_report'])
+        && !isset($disabled['body']['data']['routes'][0]['rail_report']),'verified publication exposed only by internal candidate API and only to matching route');
     $railCall(7,$railReq+['force'=>'1'],true);
     rt_check($railCalls===3,'candidate force and voice reuse shared cache');
     echo "PASS: Traffic API owner boundary and cache integration\n";
