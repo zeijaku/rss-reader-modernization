@@ -31,6 +31,17 @@ php tools/healthcheck.php
 
 Production serverでLocal変更がある場合は、その内容を確認するまで更新を進めません。
 
+## V1.59.0 正式版へ更新
+
+1. PHP 8.3以上、現在VersionとMigration状況を確認。V1.58.1から追加SQL・必須Config・依存関係変更なし。
+2. Code、vendor、private config、鍵、DB、利用者ファイル、永続varを整合する復旧点として保存し、SHA-256・復元を確認。
+3. 正式Runtime ZIPとSHA-256を照合。V1.58.1からの差分反映はapp/・public/・tools/、dev.3反映済みならapp/・public/で足ります。説明書・設定サンプルは必要に応じて更新し、既存private config・DB・鍵・永続varを上書きしないでください。Bundle配置後にapp/version.phpを切り替えます。
+4. `php tools/traffic_rail_preflight.php --check` で環境診断。鉄道の2設定は未記載時false。事業者の利用許諾が確認できるまでfalseを維持し、許諾後のみ `--authorized jr_west` または `--authorized hiroden_tram` で単発通信確認。CLIとWeb SAPIの差にも注意し、事業者別に有効化・実環境確認を行います。
+5. フッター/Asset Revision 1.59.0、対象路線、公式掲載バッジ、情報経過、取得日時、公式リンク、手動/自動更新、既存バス、Weather、PC/Mobileを確認。失敗・期限切れを平常運行とみなさず、異常時は当該設定をfalseに戻します。稼働中のCache/Lockを削除しないでください。
+6. healthcheck、DB verify、既存機能を確認。異常時は整合した復旧点へ戻します。
+
+[Release Notes](../RELEASE_NOTES.md)、[検証記録](v1.59.0-rail-source-validation.md)参照。
+
 ## V1.58.1 正式版へ更新
 
 1. PHP 8.3以上、現在VersionとMigration状況を確認。V1.58.0から追加SQL・必須Config・依存関係変更なし。

@@ -1,3 +1,12 @@
+## 1.59.0 - 2026-12-07
+
+- Add opt-in JR West Hiroshima-area and Hiroden tram official publication adapters with fixed HTTPS endpoints, bounded parsing and route mapping, independent server-side flags defaulting to false; Astram Line remains link-only.
+- Share private provider-level publication cache (900-second status and daily JR master), bounded retry/backoff, nonblocking locks, atomic writes and existing outbound security checks; manual refresh does not bypass the shared cache.
+- Display classified official cancellation, delay, suspension, recovery and validated route-report absence directly in the Traffic Widget, distinguish old bulletins (24 hours), missing/expired/failed evidence and actual observed-current state. Do not infer normal service from absence.
+- Add offline deployment preflight and permission-gated single-source diagnostic; retain existing bus GTFS, Weather, owner-scoped settings and independent voice current-state contract.
+- Extend classification, activation, HTTP, concurrency and desktop/mobile regression checks across eight themes. Live acquisition and user dev.3 display verified; source authorization and live examples of every incident type are not established.
+- Set application and asset revision to 1.59.0. No new migration, mandatory configuration or dependency changes; PHP 8.3 minimum for distributed Runtime.
+
 ## 1.58.1 - 2026-12-05
 
 - Update existing Traffic Widget settings in place without full Dashboard reload; preserve status snapshots for display-only edits and invalidate obsolete reads when routes change.
