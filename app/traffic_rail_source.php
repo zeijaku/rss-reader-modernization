@@ -18,7 +18,7 @@ function traffic_rail_candidate_source(mixed $provider, mixed $feed): ?array
                 'format'=>'json','refresh_seconds'=>900,'retain_seconds'=>3600],
         ],
         'hiroden_tram' => [
-            'rail_status' => ['url'=>'https://www.hiroden.co.jp/traffic/info/',
+            'rail_status' => ['url'=>'https://www.hiroden.co.jp/traffic/info/index.html',
                 'format'=>'html','refresh_seconds'=>900,'retain_seconds'=>3600],
         ],
     ];

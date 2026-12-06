@@ -1,0 +1,61 @@
+name: Rail one-shot PHP live classification
+on:
+  push:
+    branches: [feature/v1.59.0-rail-source-validation]
+    paths: [.github/workflows/rail-php-live-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, dom
+          coverage: none
+      - name: Actual application transport and report classifiers (one GET per endpoint)
+        shell: bash
+        run: |
+          php <<'PHP'
+          <?php
+          declare(strict_types=1);
+          define('APP_HTTP_CONNECT_TIMEOUT_MS',3000);
+          define('APP_HTTP_USER_AGENT','RSS-Reader-Modernization/1.59.0 (one-shot diagnostic)');
+          require 'app/traffic_fetch.php';
+          require 'app/traffic_rail_classification.php';
+          function output(array $v): void {
+              echo json_encode($v,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+          }
+          $responses=[];
+          foreach ([['jr_west','rail_master'],['jr_west','rail_status'],['hiroden_tram','rail_status']] as [$id,$kind]) {
+              $res=traffic_fetch_rail_candidate($id,$kind,'app_resolve_host_ips','app_curl_single_hop');
+              $responses[$id][$kind]=$res;
+              output(['provider'=>$id,'feed'=>$kind,'ok'=>$res['ok'],'http'=>$res['status'],'bytes'=>strlen($res['body']),
+                  'error'=>$res['error_code'],'last_modified'=>$res['last_modified'],'retrieved_at'=>gmdate('c')]);
+          }
+          $m=$responses['jr_west']['rail_master'];$s=$responses['jr_west']['rail_status'];$h=$responses['hiroden_tram']['rail_status'];
+          if ($m['ok'] && $s['ok']) {
+              $r=traffic_rail_jr_report_classification($m['body'],$s['body']);
+              output(['classification'=>$r]);
+              foreach (traffic_rail_jr_lines($s['body']) as $id=>$entry) {
+                  $label=traffic_rail_candidate_text($entry->status??null,100);
+                  output(['jr_report_id'=>$id,'label'=>$label,'section_valid'=>($entry->section??null) instanceof stdClass,
+                      'count_type'=>get_debug_type($entry->count??null)]);
+              }
+          }
+          if ($h['ok']) {
+              $r=traffic_rail_hiroden_report_classification($h['body']);
+              output(['classification'=>$r]);
+              foreach (traffic_rail_hiroden_candidates($h['body'])['notice_candidates'] as $n) {
+                  output(['tram_bulletin'=>['date'=>$n['updated_at_candidate'],'field_keys'=>array_keys($n['fields']),
+                      'delayed_heading'=>str_contains($n['heading'],'遅延電車運行案内')]]);
+              }
+          }
+          // Successful execution is not successful acquisition; explicit gate.
+          if (!$m['ok'] || !$s['ok'] || !$h['ok']) { exit(2); }
+          PHP
