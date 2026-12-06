@@ -111,7 +111,9 @@ try {
             ['jr_west','rail_master']=>'{"lines":{"kure":{"name":"呉線","range":"三原～広島"}}}',
             ['jr_west','rail_status']=>$railPhase==='cleared' ? '{"lines":{},"express":{}}'
                 : '{"lines":{"kure":{"status":"一部列車運休","section":{"from":"A","to":"B"}}},"express":{}}',
-            ['hiroden_tram','rail_status']=>'<table><tr><th>電車運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr></table>',
+            ['hiroden_tram','rail_status']=>traffic_rail_publication_enabled('hiroden_tram')
+                ? '<table><tr><th>2026/12/3 8:00 更新 遅延電車運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr><tr><td>区間</td><td>全区間</td></tr></table>'
+                : '<table><tr><th>電車運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr></table>',
             default=>throw new RuntimeException('Unexpected feed'),
         };
         return ['ok'=>true,'body'=>$body];
@@ -151,26 +153,31 @@ try {
     rt_check($railCalls===7,'failed refresh honors shared retry gate');
     // Other current regression scripts include this file as a fixture.
     // Only the dedicated activation test process may change constants.
-    if (defined('TRAFFIC_TEST_ACTIVATION') && TRAFFIC_TEST_ACTIVATION === true) {
+    if (defined('TRAFFIC_TEST_ACTIVATION') && in_array(TRAFFIC_TEST_ACTIVATION,['jr_west','hiroden_tram'],true)) {
         // Explicit server opt-in, never an HTTP field. This process uses a
         // temporary directory and injected transport; no live requests occur.
-        define('APP_TRAFFIC_JR_PUBLICATION_ENABLED',true);
-        define('APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED',false);
+        $jrEnabled=TRAFFIC_TEST_ACTIVATION==='jr_west';
+        define('APP_TRAFFIC_JR_PUBLICATION_ENABLED',$jrEnabled);
+        define('APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED',!$jrEnabled);
         $railPhase='incident';
         $before=$railCalls;
         $pub=$call('traffic.providers',7,[])['body']['data']['providers'];
         $kinds=array_column($pub,'kind','provider_id');
-        rt_check($kinds['jr_west']==='rail_publication' && $kinds['hiroden_tram']==='link_only'
+        rt_check($kinds['jr_west']===($jrEnabled?'rail_publication':'link_only') && $kinds['hiroden_tram']===($jrEnabled?'link_only':'rail_publication')
             && $kinds['hiroden']==='gtfs' && $kinds['astram']==='link_only','server opt-in advertises only authorized operator');
         rt_check($railCall(8,$railReq)['status']===404 && $railCalls===$before,'foreign owner still cannot fetch authorized publication');
         $live=$railCall(7,$railReq)['body']['data'];
-        rt_check($railCalls===$before+2 && ($live['routes'][0]['rail_report']['status']??null)==='partial_cancellation'
-            && $live['routes'][1]['data_status']==='not_provided' && !isset($live['routes'][2]['rail_report'])
-            && $live['voice']['routes'][0]['status']==='unknown','authorized production path uses separate shared cache and no disabled provider');
+        $expectedCalls=$jrEnabled?2:1;
+        rt_check($railCalls===$before+$expectedCalls && !isset($live['routes'][2]['rail_report'])
+            && $live['voice']['routes'][0]['status']==='unknown'
+            && ($jrEnabled
+                ? (($live['routes'][0]['rail_report']['status']??null)==='partial_cancellation' && $live['routes'][1]['data_status']==='not_provided')
+                : ($live['routes'][0]['data_status']==='not_provided' && ($live['routes'][1]['rail_report']['status']??null)==='delayed')),
+            'authorized production path uses separate shared cache and no disabled provider');
         $railCall(7,$railReq+['force'=>'1']);
-        rt_check($railCalls===$before+2,'authorized manual refresh reuses shared cache');
-        rt_check(count(glob($dir.'/publication-jr_west-*.bin'))===2
-            && count(glob($dir.'/publication-hiroden_tram-*'))===0,'publication cache namespace independent from candidate and disabled provider');
+        rt_check($railCalls===$before+$expectedCalls,'authorized manual refresh reuses shared cache');
+        rt_check(count(glob($dir.'/publication-jr_west-*.bin'))===($jrEnabled?2:0)
+            && count(glob($dir.'/publication-hiroden_tram-*.bin'))===($jrEnabled?0:1),'publication cache namespace independent from candidate and disabled provider');
     }
     echo "PASS: Traffic API owner boundary and cache integration\n";
 } finally {

@@ -555,5 +555,6 @@ php "$SCRIPT_DIR/test_current_traffic_rail_io.php"
 php "$SCRIPT_DIR/test_current_traffic_rail_status.php"
 php "$SCRIPT_DIR/test_current_traffic_api.php"
 php "$SCRIPT_DIR/test_current_traffic_rail_classification.php"
-php "$SCRIPT_DIR/test_current_traffic_rail_activation.php"
+php "$SCRIPT_DIR/test_current_traffic_rail_activation.php" jr_west
+php "$SCRIPT_DIR/test_current_traffic_rail_activation.php" hiroden_tram
 php "$SCRIPT_DIR/test_current_traffic_rail_preflight.php"
