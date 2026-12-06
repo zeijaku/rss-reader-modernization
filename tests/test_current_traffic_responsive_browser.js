@@ -276,7 +276,7 @@ function card(id,kind='traffic') {
                     }]);
                 });
             },{publicationRoutes,publicationSnapshot});
-            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route').eq(4).text().includes('公式掲載：遅延の報告'));
+            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route').eq(4).text().includes('公式掲載：遅延報告'));
             for (const viewport of viewports) {
                 await page.setViewportSize(viewport);
                 await settle();
@@ -292,14 +292,14 @@ function card(id,kind='traffic') {
                     });
                 });
                 for(const r of publications){
-                    assert.ok(r.count===10 && r.badges.every(b=>b==='判定不明') && r.noOverflow && r.retrieval && r.escaped
-                        && r.texts[0].includes('公式掲載：遅延の報告（現在未確認）') && r.texts[0].includes('掲載更新：')
+                    assert.ok(r.count===10 && r.badges.join(',')==='情報経過,情報経過,異常報告なし,運転見合わせ,遅延報告,運休報告' && r.noOverflow && r.retrieval && r.escaped
+                        && r.texts[0].includes('公式掲載：遅延報告') && r.texts[0].includes('掲載更新：')
                         && r.texts[0].includes('一部区間に関する掲載') && r.texts[0].includes('掲載から24時間以上経過')
                         && r.texts[1].includes('掲載更新：') && r.texts[1].includes('掲載から24時間以上経過')
-                        && !r.texts[1].includes('一部区間に関する掲載') && r.texts[2].includes('路線別の報告記載なし')
+                        && !r.texts[1].includes('一部区間に関する掲載') && r.texts[2].includes('対象路線の報告記載なし')
                         && r.texts[2].includes('平常運行の保証ではありません')
-                        && r.texts[3].includes('公式掲載：運転見合わせの報告') && r.texts[4].includes('公式掲載：遅延の報告')
-                        && r.texts[5].includes('公式掲載：運休の報告')
+                        && r.texts[3].includes('公式掲載：運転見合わせ') && r.texts[4].includes('公式掲載：遅延報告')
+                        && r.texts[5].includes('公式掲載：運休報告')
                         && r.links.slice(0,2).every(l=>l==='https://www.hiroden.co.jp/traffic/info/')
                         && r.links.slice(2).every(l=>l==='https://trafficinfo.westjr.co.jp/'),
                         theme+'/'+viewport.width+' publication '+JSON.stringify(r));
