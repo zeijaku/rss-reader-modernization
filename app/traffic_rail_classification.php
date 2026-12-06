@@ -29,7 +29,8 @@ function traffic_rail_jr_report_classification(string $masterBody,string $status
         // here. Other report labels require separate source evidence.
         $reported = $r instanceof stdClass && ($r->status ?? null) === '一部列車運休'
             && ($r->section ?? null) instanceof stdClass
-            && is_string($r->section->from ?? null) && is_string($r->section->to ?? null)
+            && trim(traffic_rail_candidate_text($r->section->from ?? null) ?? '') !== ''
+            && trim(traffic_rail_candidate_text($r->section->to ?? null) ?? '') !== ''
             ? 'partial_cancellation' : 'unknown';
         $rows[$route] = ['upstream_id'=>$id,'mapping_verified'=>$verified,
             'reported_status'=>$reported,'current_status'=>'unknown',
@@ -54,10 +55,9 @@ function traffic_rail_hiroden_report_classification(string $body): array
     }
     foreach ($source['notice_candidates'] as $notice) {
         $fields = $notice['fields'];
-        $heading = $notice['heading'];
         $routeText = $fields['路線番号'] ?? '';
         $stamp = $notice['updated_at_candidate'];
-        if (!str_contains($heading,'遅延電車運行案内')
+        if ($notice['heading_labels'] !== ['遅延電車運行案内']
             || ($fields['区間'] ?? null) !== '全区間'
             || !is_int($stamp)
             || !preg_match('/\A[23](?:[ \t]+[23])*\z/D',$routeText)) { continue; }

@@ -40,11 +40,42 @@ function traffic_rail_candidate_body(string $body): string
     return $body;
 }
 
-/** Native JSON parsing is diagnostic only; the live schema is not verified. */
+/** Reject duplicate decoded object keys, including equivalent escaped keys.
+ * Native json_decode validates syntax and depth before this structural scan.
+ */
+function traffic_rail_reject_duplicate_json_keys(string $body): void
+{
+    $pattern = <<<'REGEX'
+~"(?:[^"\\]++|\\.)*+"|[{}\[\]]~s
+REGEX;
+    $stack = []; $offset = 0; $keys = 0;
+    while (($matched=preg_match($pattern,$body,$m,PREG_OFFSET_CAPTURE,$offset)) === 1) {
+        [$token,$start] = $m[0];
+        $offset = $start+strlen($token);
+        if ($token === '{' || $token === '[') {
+            $stack[] = $token === '{' ? [] : null;
+        } elseif ($token === '}' || $token === ']') {
+            array_pop($stack);
+        } elseif ($stack !== [] && is_array($stack[count($stack)-1])
+            && ($body[$offset+strspn($body," \t\r\n",$offset)] ?? '') === ':') {
+            $key = json_decode($token,true,2,JSON_THROW_ON_ERROR);
+            $i = count($stack)-1;
+            if (isset($stack[$i][$key]) || ++$keys > 50000) {
+                throw new RuntimeException('Duplicate or excessive rail JSON keys.');
+            }
+            $stack[$i][$key] = true;
+        }
+    }
+    if ($matched === false || $stack !== []) { throw new RuntimeException('Rail JSON key scan failed.'); }
+}
+
+/** Bounded JSON parsing with unambiguous object keys. */
 function traffic_rail_jr_lines(string $body): array
 {
     try {
-        $decoded = json_decode(traffic_rail_candidate_body($body), false, 32, JSON_THROW_ON_ERROR);
+        $body = traffic_rail_candidate_body($body);
+        $decoded = json_decode($body, false, 32, JSON_THROW_ON_ERROR);
+        traffic_rail_reject_duplicate_json_keys($body);
     } catch (JsonException) {
         throw new RuntimeException('Invalid rail JSON.');
     }
@@ -138,16 +169,19 @@ function traffic_rail_hiroden_candidates(string $body): array
         libxml_use_internal_errors($old);
     }
     $xp = new DOMXPath($dom);
-    $tables = $xp->query('//table[not(ancestor::table)]');
+    $visible = "not(ancestor-or-self::*[@hidden or @aria-hidden='true' or self::template or self::noscript])";
+    $tables = $xp->query('//table[not(ancestor::table) and '.$visible.']');
     if ($tables === false || $tables->length > 128) { throw new RuntimeException('Rail HTML table limit.'); }
     $reports = [];
     foreach ($tables as $table) {
         $rows = $xp->query('./tr | ./thead/tr | ./tbody/tr | ./tfoot/tr',$table);
         if ($rows === false || $rows->length > 256) { throw new RuntimeException('Rail HTML row limit.'); }
         $heading = '';
+        $headingLabels = [];
         $timestampRows = [];
         $fields = [];
         foreach ($rows as $row) {
+            if ($xp->evaluate('boolean('.$visible.')',$row) !== true) { continue; }
             $cells = $xp->query('./th | ./td',$row);
             if ($cells === false || $cells->length > 32) { throw new RuntimeException('Rail HTML column limit.'); }
             $values = [];
@@ -157,9 +191,13 @@ function traffic_rail_hiroden_candidates(string $body): array
             // Do not extract dates from free-text detail fields.
             if (count($values) !== 2 || !in_array($values[0],['路線番号','区間','事由','詳細・備考'],true)) {
                 $timestampRows[] = $joined;
-            }
-            if (str_contains($joined,'電車運行案内') || str_contains($joined,'バス運行案内')) {
-                $heading .= ' ' . $joined;
+                if (str_contains($joined,'電車運行案内') || str_contains($joined,'バス運行案内')) {
+                    $heading .= ' ' . $joined;
+                }
+                foreach ($values as $value) {
+                    $label = trim(preg_replace('/\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}\s*更新/u','',$value) ?? '');
+                    if (preg_match('/\A(?:遅延)?(?:電車|バス)運行案内\z/u',$label)) { $headingLabels[$label] = true; }
+                }
             }
             if (count($values) === 2 && in_array($values[0],['路線番号','区間','事由','詳細・備考'],true)) {
                 if (array_key_exists($values[0],$fields)) { throw new RuntimeException('Duplicate rail notice field.'); }
@@ -178,7 +216,7 @@ function traffic_rail_hiroden_candidates(string $body): array
             }
         }
         $reports[] = ['updated_at_candidate'=>$stamp,'fields'=>$fields,'status'=>'unknown',
-            'heading'=>trim($heading)];
+            'heading'=>trim($heading),'heading_labels'=>array_keys($headingLabels)];
     }
     return ['provider_id'=>'hiroden_tram','diagnostic_only'=>true,'status'=>'unknown',
         'mapping_verified'=>false,'notice_candidates'=>$reports];

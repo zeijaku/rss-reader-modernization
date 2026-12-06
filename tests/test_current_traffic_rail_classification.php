@@ -38,4 +38,27 @@ foreach ([tram_fixture('2','部分区間'),tram_fixture('2 9'),tram_fixture('2',
     $r=traffic_rail_hiroden_report_classification($sample)['routes'];
     classification_check($r['city']['reported_status']==='unknown' && $r['miyajima']['reported_status']==='unknown','unverified scope or markup '.$i);
 }
+foreach ([
+    '{"lines":{"sanyo2":{"status":"一部列車運休","section":{"from":"","to":"B"}}}}',
+    '{"lines":{"sanyo2":{"status":"一部列車運休","section":{"from":"A","to":" "}}}}'
+] as $sample) {
+    classification_check(traffic_rail_jr_report_classification($master,$sample)['routes']['sanyo_hiroshima']['reported_status']==='unknown','empty section cannot verify report');
+}
+foreach ([
+    '{"lines":{},"lines":{}}',
+    '{"lines":{"sanyo2":{"status":"x","st\u0061tus":"一部列車運休"}}}',
+    '{"lines":{"sanyo2":{},"sanyo\u0032":{}}}'
+] as $sample) {
+    try { traffic_rail_jr_report_classification($master,$sample); throw new LogicException('duplicate accepted'); }
+    catch (RuntimeException) { classification_check(true,'duplicate JSON key rejected'); }
+}
+foreach ([
+    '<div hidden>'.tram_fixture().'</div>',
+    '<div aria-hidden="true">'.tram_fixture().'</div>',
+    tram_fixture('2','全区間','遅延電車運行案内ではありません'),
+    '<table><tr><th>電車運行案内</th></tr><tr><td>2026/12/4 8:00 更新</td></tr><tr><td>路線番号</td><td>2</td></tr><tr><td>区間</td><td>全区間</td></tr><tr><td>詳細・備考</td><td>遅延電車運行案内</td></tr></table>'
+] as $sample) {
+    $r=traffic_rail_hiroden_report_classification($sample)['routes'];
+    classification_check($r['city']['reported_status']==='unknown' && $r['miyajima']['reported_status']==='unknown','hidden/ambiguous/non-heading text cannot classify delay');
+}
 echo "PASS: rail report classification (sanitized structural fixtures)\n";
