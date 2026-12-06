@@ -63,7 +63,7 @@ foreach ([
 }
 foreach (['一部列車運休'=>'partial_cancellation','終日運転取り止め'=>'cancellation_reported',
     '遅延'=>'delayed','列車遅延'=>'delayed','一部列車遅延'=>'delayed','運転見合わせ'=>'suspended',
-    '遅延解消'=>'unknown','運転再開'=>'unknown','平常運転'=>'unknown','一部列車遅延なし'=>'unknown'] as $label=>$expected) {
+    '遅延あり'=>'delayed','遅延解消'=>'recovery_reported','運転再開'=>'recovery_reported','運行再開'=>'recovery_reported','平常運転'=>'unknown','一部列車遅延なし'=>'unknown'] as $label=>$expected) {
     $body=json_encode(['lines'=>['sanyo2'=>['status'=>$label,'section'=>['from'=>'A','to'=>'B']]]],JSON_THROW_ON_ERROR);
     $r=traffic_rail_jr_report_classification($master,$body)['routes'];
     classification_check($r['sanyo_hiroshima']['reported_status']===$expected
@@ -111,7 +111,19 @@ foreach ([
     ['2 3','広電西広島～広電宮島口',[]],
     ['2','広島駅～広電西広島～広電宮島口',[]],
     ['3','広島駅～観音町',[]],
-    ['1','広島駅～広島港',[]],
+    ['1','広島駅～広島港',['city']],
+    ['5','松川町～広島港',['city']],
+    ['6','広島駅～江波',['city']],
+    ['7','横川駅～広島港',['city']],
+    ['8','横川駅～江波',['city']],
+    ['9','江波～白島',['city']],
+    ['L','広電本社前～的場町',['city']],
+    ['1 5','皆実町六丁目～広島港',['city']],
+    ['6 8','土橋～江波',['city']],
+    ['1','松川町～広島港',[]],
+    ['5','広島駅～銀山町',[]],
+    ['9','広島駅～白島',[]],
+    ['L','広島駅～広電本社前',[]],
 ] as [$systems,$section,$expected]) {
     $r=traffic_rail_hiroden_report_classification(tram_fixture($systems,$section))['routes'];
     foreach (['city','miyajima'] as $id) {

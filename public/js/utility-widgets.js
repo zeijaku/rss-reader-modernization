@@ -2375,7 +2375,7 @@
             // They expire with retrieval age independently of source freshness.
             var report=rail && r.rail_report, publicationLeft=0;
             var published=report && report.current_verified===false && r.status==='unknown'
-                && ((saved.provider_id==='jr_west' && ['partial_cancellation','cancellation_reported','delayed','suspended','not_listed'].includes(report.status) && report.bulletin_updated_at===null)
+                && ((saved.provider_id==='jr_west' && ['partial_cancellation','cancellation_reported','delayed','suspended','not_listed','recovery_reported'].includes(report.status) && report.bulletin_updated_at===null)
                     || (saved.provider_id==='hiroden_tram' && report.status==='delayed'
                         && Number.isSafeInteger(report.bulletin_updated_at) && report.bulletin_updated_at>0 && report.bulletin_updated_at<=report.retrieved_at))
                 && Number.isSafeInteger(report.retrieved_at) && report.retrieved_at>0 && report.retrieved_at<=data.evaluated_at
@@ -2386,6 +2386,8 @@
                 next=Math.min(next,publicationLeft);
                 if(report.status==='not_listed'){
                     line($row,'取得JSON：路線別の報告記載なし','small text-break');
+                }else if(report.status==='recovery_reported'){
+                    line($row,'公式掲載：運転再開・遅延解消の報告','small fw-semibold text-break');
                 }else{
                     line($row,'公式掲載：'+(report.status==='cancellation_reported'?'運休':statuses[report.status][0])+'の報告（現在未確認）','small fw-semibold text-break');
                 }
@@ -2396,7 +2398,7 @@
                         line($row,'掲載から24時間以上経過（現在未確認）');
                     }
                 }
-                line($row,report.status==='not_listed'?'平常運行の保証ではありません':'現在の運行状態は未確認');
+                line($row,['not_listed','recovery_reported'].includes(report.status)?'平常運行の保証ではありません':'現在の運行状態は未確認');
             }else{
                 line($row,published?'掲載情報の取得期限切れ':own(dataStates,ds)?dataStates[ds]:'情報不明');
             }

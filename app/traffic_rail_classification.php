@@ -6,7 +6,7 @@ require_once __DIR__.'/traffic_rail_source.php';
 
 /**
  * Classify published report content, NOT current service. Derived from
- * 2026-12-06 hosted acquisition evidence. Never called from runtime API.
+ * 2026-12-06 hosted acquisition evidence. Used by opt-in publication API.
  * No implicit normal status, no mark-code inference, no use of upstream URLs.
  */
 function traffic_rail_jr_report_classification(string $masterBody,string $statusBody): array
@@ -43,8 +43,9 @@ function traffic_rail_jr_report_classification(string $masterBody,string $status
             $reported = match ($r->status ?? null) {
                 '一部列車運休','一部運休' => 'partial_cancellation',
                 '終日運転取り止め','運転取り止め','運休','列車運休' => 'cancellation_reported',
-                '遅延','列車遅延','一部列車遅延' => 'delayed',
+                '遅延','遅延あり','列車遅延','一部列車遅延' => 'delayed',
                 '運転見合わせ','運転見合せ' => 'suspended',
+                '運転再開','遅延解消','運行再開' => 'recovery_reported',
                 default => 'unknown',
             };
         }
@@ -59,8 +60,8 @@ function traffic_rail_jr_report_classification(string $masterBody,string $status
 
 /**
  * Conservative section mapping, using factual stop membership from the
- * official stop guide. Only explicit two-endpoint sections for systems 2
- * and 3 are supported initially. No inference from cause/detail text.
+ * official stop guide. Explicit two-endpoint sections for regular systems.
+ * No inference from cause/detail text.
  * https://www.hiroden.co.jp/train/route-guide/stop-guide/search-route.html
  */
 function traffic_rail_hiroden_section_targets(array $systems,string $section): array
@@ -68,7 +69,7 @@ function traffic_rail_hiroden_section_targets(array $systems,string $section): a
     if ($section === '全区間') {
         return in_array('2',$systems,true) ? ['city','miyajima'] : ['city'];
     }
-    if (array_diff($systems,['2','3']) !== []
+    if ($systems === [] || array_diff($systems,['1','2','3','5','6','7','8','9','L']) !== []
         || preg_match('/\A([^～〜]+)[～〜]([^～〜]+)\z/u',$section,$m) !== 1) { return []; }
     $from=trim($m[1]); $to=trim($m[2]);
     if ($from===$to) { return []; }
@@ -80,9 +81,26 @@ function traffic_rail_hiroden_section_targets(array $systems,string $section): a
     $miyajima=['広電西広島','東高須','高須','古江','草津','草津南','商工センター入口','井口',
         '修大協創中高前','広電五日市','佐伯区役所前','楽々園','山陽女学園前','広電廿日市',
         '廿日市市役所前（平良）','宮内','JA広島病院前','地御前','阿品東','広電阿品','広電宮島口'];
+    $east=['広島駅','稲荷町','銀山町','胡町','八丁堀','立町','紙屋町東'];
+    $central=['紙屋町西','原爆ドーム前','本川町','十日市町','土橋'];
+    $south=['本通','袋町','中電前','市役所前','鷹野橋','日赤病院前','広電本社前'];
+    $port=['皆実町六丁目','広大附属学校前','県病院前','宇品二丁目','宇品三丁目','宇品四丁目','宇品五丁目','海岸通','元宇品口','広島港'];
+    $yokogawa=['横川駅','横川一丁目','別院前','寺町','十日市町'];
+    $eba=['土橋','舟入町','舟入本町','舟入幸町','舟入川口町','舟入南','江波'];
+    $hijiyama=['比治山下','比治山橋','南区役所前','皆実町二丁目'];
+    $cityStops=[
+        '1'=>array_merge($east,$south,['御幸橋'],$port),
+        '2'=>$city2,'3'=>$city3,
+        '5'=>array_merge(['広島駅','稲荷町','松川町'],$hijiyama,$port),
+        '6'=>array_merge($east,$central,$eba),
+        '7'=>array_merge($yokogawa,['本川町','原爆ドーム前','紙屋町西'],$south,['御幸橋'],$port),
+        '8'=>array_merge($yokogawa,$eba),
+        '9'=>array_merge($eba,$central,['紙屋町東','立町','八丁堀','女学院前','縮景園前','家庭裁判所前','白島']),
+        'L'=>array_merge(['御幸橋','皆実町六丁目','段原一丁目','的場町','稲荷町','銀山町','胡町','八丁堀','立町','紙屋町東'],$south,$hijiyama),
+    ];
     $targets=[];
     foreach ($systems as $system) {
-        $city=$system==='2'?$city2:$city3;
+        $city=$cityStops[$system];
         $stops=$system==='2'?array_merge($city,$miyajima):$city;
         if (!in_array($from,$stops,true) || !in_array($to,$stops,true)) { return []; }
         if (in_array($from,$city,true) && in_array($to,$city,true)) { $targets['city']=true; }

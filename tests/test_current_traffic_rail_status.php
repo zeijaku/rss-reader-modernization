@@ -99,4 +99,11 @@ rail_status_check(!isset($s['routes'][0]['rail_report'])
     && ($s['routes'][1]['rail_report']['scope']??null)==='section'
     && $s['routes'][1]['rail_report']['status']==='delayed'
     && $s['routes'][1]['status']==='unknown','partial publication projects only verified physical line');
+foreach (['運転再開','遅延解消','運行再開'] as $label) {
+    $body=json_encode(['lines'=>['kure'=>['status'=>$label,'section'=>['from'=>'A','to'=>'B']]]],JSON_THROW_ON_ERROR);
+    $s=traffic_rail_candidate_snapshot('jr_west',$selection,array_replace($actualShape,['body'=>$body]),$now,$m);
+    rail_status_check(($s['routes'][0]['rail_report']['status']??null)==='recovery_reported'
+        && $s['routes'][0]['status']==='unknown'
+        && traffic_voice_snapshot($s)['routes'][0]['status']==='unknown','explicit recovery label remains publication only '.$label);
+}
 echo "PASS: rail status and voice projection (synthetic only)\n";
