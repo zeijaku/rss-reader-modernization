@@ -548,3 +548,13 @@ if [ -n "${GAME_TEST_CHROME:-}" ]; then
 fi
 node --check "$ROOT/tests/test_current_calendar_deadline_browser.js"
 node --check "$ROOT/tests/test_current_calendar_deadline_repeat_browser.js"
+
+echo '== Current feature contracts: Rail candidate source validation =='
+php "$SCRIPT_DIR/test_current_traffic_rail_source.php"
+php "$SCRIPT_DIR/test_current_traffic_rail_io.php"
+php "$SCRIPT_DIR/test_current_traffic_rail_status.php"
+php "$SCRIPT_DIR/test_current_traffic_api.php"
+php "$SCRIPT_DIR/test_current_traffic_rail_classification.php"
+php "$SCRIPT_DIR/test_current_traffic_rail_activation.php" jr_west
+php "$SCRIPT_DIR/test_current_traffic_rail_activation.php" hiroden_tram
+php "$SCRIPT_DIR/test_current_traffic_rail_preflight.php"

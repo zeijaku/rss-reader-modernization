@@ -125,6 +125,63 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
                 $('.traffic-card').trigger('traffic:settings-changed',[c]);
             });
             assert.ok(await page.evaluate(n=>calls.length===n&&$('.traffic-route').eq(0).text().includes('42分')&&$('.traffic-card-body a').length===3,stable));
+            // Rail fixture projection: independent of GTFS's 90/600-second expiry.
+            await page.clock.runFor(30100);
+            await page.evaluate(()=>{
+                const d=structuredClone(original);
+                d.providers[1]={provider_id:'jr_west',sources:{rail_status:{state:'fresh',observed_at:d.evaluated_at}},cache:{rail_status:{state:'hit',cached_at:d.evaluated_at}}};
+                d.routes[2].status='delayed';d.routes[2].data_status='partial';
+                refresh();reply(d);
+            });
+            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('遅延')&&$('.traffic-card-body').text().includes('運行情報 取得：')&&$('.traffic-route').eq(2).find('a').length===1));
+            await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=601000;$(document).trigger('visibilitychange');});
+            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('遅延')&&$('.traffic-route').eq(0).text().includes('情報期限切れ')));
+            await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=301000;$(document).trigger('visibilitychange');});
+            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('情報期限切れ')&&!$('.traffic-route').eq(2).text().includes('遅延')));
+            await page.clock.runFor(30100);
+            await page.evaluate(()=>{
+                const d=structuredClone(original);
+                d.providers[1]={provider_id:'jr_west',sources:{rail_status:{state:'missing_timestamp',observed_at:null}},cache:{rail_status:{state:'hit',cached_at:d.evaluated_at}}};
+                d.routes[2].status='unknown';d.routes[2].data_status='error';
+                d.routes[2].rail_report={status:'partial_cancellation',retrieved_at:d.evaluated_at,bulletin_updated_at:null,current_verified:false};
+                refresh();reply(d);
+            });
+            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('公式掲載：一部運休')&&$('.traffic-route').eq(2).find('.badge').text()==='一部運休'&&$('.traffic-route').eq(2).find('.badge').hasClass('text-bg-danger')));
+            // Literal report absence is a green publication badge, not a
+            // claim of normal operation. A failed refresh must remove it.
+            await page.clock.runFor(30100);
+            await page.evaluate(()=>{
+                const d=structuredClone(original);
+                d.providers[1]={provider_id:'jr_west',sources:{rail_status:{state:'missing_timestamp',observed_at:null}},cache:{rail_status:{state:'refreshed',cached_at:d.evaluated_at}}};
+                d.routes[2].status='unknown';d.routes[2].data_status='error';
+                d.routes[2].rail_report={status:'not_listed',retrieved_at:d.evaluated_at,bulletin_updated_at:null,current_verified:false};
+                refresh();reply(d);
+            });
+            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('対象路線の報告記載なし')&&$('.traffic-route').eq(2).text().includes('平常運行の保証ではありません')&&!$('.traffic-route').eq(2).text().includes('一部運休')&&$('.traffic-route').eq(2).find('.badge').text()==='異常報告なし'&&$('.traffic-route').eq(2).find('.badge').hasClass('text-bg-success')));
+            await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=902000;$(document).trigger('visibilitychange');});
+            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('掲載情報の取得期限切れ')&&!$('.traffic-route').eq(2).text().includes('対象路線の報告記載なし')&&$('.traffic-route').eq(2).find('.badge').text()==='判定不明'));
+            // Verify all explicit JR labels and the failed-cache guard with
+            // no observation timestamp. A report in a failed response is ignored.
+            for(const [status,label,color,cacheState] of [
+                ['cancellation_reported','運休報告','danger','hit'],
+                ['delayed','遅延報告','warning','hit'],
+                ['suspended','運転見合わせ','danger','hit'],
+                ['recovery_reported','再開・解消報告','info','hit'],
+                ['not_listed','判定不明','secondary','refresh_failed'],
+                ['unexpected','判定不明','secondary','hit']
+            ]){
+                await page.clock.runFor(30100);
+                await page.evaluate(({status,cacheState})=>{
+                    const d=structuredClone(original);
+                    d.providers[1]={provider_id:'jr_west',sources:{rail_status:{state:cacheState==='hit'?'missing_timestamp':'fetch_failed',observed_at:null}},cache:{rail_status:{state:cacheState,cached_at:d.evaluated_at}}};
+                    d.routes[2].status='unknown';d.routes[2].data_status='error';
+                    d.routes[2].rail_report={status,retrieved_at:d.evaluated_at,bulletin_updated_at:null,current_verified:false};
+                    refresh();reply(d);
+                },{status,cacheState});
+                assert.ok(await page.evaluate(({label,color})=>$('.traffic-route').eq(2).find('.badge').text()===label
+                    && $('.traffic-route').eq(2).find('.badge').hasClass('text-bg-'+color),{label,color}),status+' '+cacheState);
+            }
+            console.log('PASS: Traffic rail '+width+'px separate freshness and retrieval timestamp');
             console.log('PASS: Traffic refresh '+width+'px 120s cadence, 30s manual gate, expiry, hidden pause, resume and cancellation races');
             assert.deepEqual(errors,[]);
             console.log('PASS: Traffic card '+width+'px status, links, safe text, refresh, expiry, compact and failure behavior');

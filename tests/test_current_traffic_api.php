@@ -94,6 +94,91 @@ try {
         rt_check(api_rate_limit_is_network_action($action),'network bucket: '.$action);
     }
     rt_check(!api_rate_limit_is_network_action('widget.traffic.delete') && !api_rate_limit_is_network_action('widget.traffic.get'),'local actions use total bucket only');
+    // Fixture-only rail path uses the same owner-scoped dispatcher and cache.
+    $railCfg=['schema'=>1,'title'=>'鉄道','routes'=>[
+        ['provider_id'=>'jr_west','agency_id'=>'jr_west','route_id'=>'kure'],
+        ['provider_id'=>'hiroden_tram','agency_id'=>'hiroden_tram','route_id'=>'city'],
+        ['provider_id'=>'jr_west','agency_id'=>'jr_west','route_id'=>'geibi']]];
+    $railInput=array_replace($input,['traffic_config'=>json_encode($railCfg,JSON_THROW_ON_ERROR)]);
+    $created=$call('widget.traffic.create',7,$railInput);
+    rt_check($created['status']===201,'fixed rail routes selectable without I/O');
+    $railReq=['widget_id'=>$created['body']['data']['widget_id'],'include_voice'=>'1'];
+    $railCalls=0; $railPhase='incident';
+    $railFetch=static function($provider,$kind) use (&$railCalls,&$railPhase): array {
+        $railCalls++;
+        if ($railPhase==='failed' && $kind==='rail_status') { return ['ok'=>false,'status'=>503]; }
+        $body=match ([$provider,$kind]) {
+            ['jr_west','rail_master']=>'{"lines":{"kure":{"name":"呉線","range":"三原～広島"}}}',
+            ['jr_west','rail_status']=>$railPhase==='cleared' ? '{"lines":{},"express":{}}'
+                : '{"lines":{"kure":{"status":"一部列車運休","section":{"from":"A","to":"B"}}},"express":{}}',
+            ['hiroden_tram','rail_status']=>traffic_rail_publication_enabled('hiroden_tram')
+                ? '<table><tr><th>2026/12/3 8:00 更新 遅延電車運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr><tr><td>区間</td><td>全区間</td></tr></table>'
+                : '<table><tr><th>電車運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr></table>',
+            default=>throw new RuntimeException('Unexpected feed'),
+        };
+        return ['ok'=>true,'body'=>$body];
+    };
+    $railCache=new TrafficFeedCache($dir,$clock,$railFetch);
+    $railCall=static fn($owner,$request,$enabled=false)=>api_traffic_dispatch('traffic.status',$owner,$request,$railCache,$clock,$enabled);
+    $disabled=$railCall(7,$railReq+['railCandidateTest'=>true,'force'=>'1']);
+    rt_check($disabled['status']===200 && $railCalls===0 && $disabled['body']['data']['routes'][0]['data_status']==='not_provided','request cannot enable candidate mode');
+    rt_check($railCall(8,$railReq,true)['status']===404 && $railCalls===0,'candidate path respects owner boundary');
+    $railData=$railCall(7,$railReq,true)['body']['data'];
+    rt_check($railCalls===3 && array_column($railData['routes'],'route_id')===['kure','city','geibi']
+        && array_unique(array_column($railData['routes'],'status'))===['unknown'],'fixture rail groups fetched once and selection order retained');
+    rt_check($railData['providers'][0]['sources']['rail_status']['state']==='missing_timestamp'
+        && $railData['providers'][0]['cache']['rail_status']['cached_at']===$now
+        && !str_contains(json_encode($railData,JSON_THROW_ON_ERROR),'body')
+        && $railData['voice']['valid_until']===null,'rail retrieval metadata only and voice unknown');
+    rt_check(($railData['routes'][0]['rail_report']['status']??null)==='partial_cancellation'
+        && $railData['routes'][0]['rail_report']['current_verified']===false
+        && !isset($railData['routes'][1]['rail_report']) && !isset($railData['routes'][2]['rail_report'])
+        && !isset($disabled['body']['data']['routes'][0]['rail_report']),'verified publication exposed only by internal candidate API and only to matching route');
+    $railCall(7,$railReq+['force'=>'1'],true);
+    rt_check($railCalls===3,'candidate force and voice reuse shared cache');
+    $railPhase='cleared';
+    $now+=899;
+    $still=$railCall(7,$railReq+['force'=>'1'],true)['body']['data'];
+    rt_check($railCalls===3 && $still['routes'][0]['rail_report']['status']==='partial_cancellation','force does not bypass 900-second shared refresh');
+    $now++;
+    $clear=$railCall(7,$railReq,true)['body']['data'];
+    rt_check($railCalls===5 && ($clear['routes'][0]['rail_report']['status']??null)==='not_listed'
+        && $clear['routes'][0]['status']==='unknown' && !isset($clear['routes'][2]['rail_report'])
+        && $clear['voice']['routes'][0]['status']==='unknown','successful replacement removes incident and exposes literal absence only');
+    $railPhase='failed'; $now+=900;
+    $failed=$railCall(7,$railReq,true)['body']['data'];
+    rt_check($railCalls===7 && !isset($failed['routes'][0]['rail_report'])
+        && $failed['routes'][0]['status']==='unknown','refresh failure does not preserve an absence claim');
+    $railCall(7,$railReq+['force'=>'1'],true);
+    rt_check($railCalls===7,'failed refresh honors shared retry gate');
+    // Other current regression scripts include this file as a fixture.
+    // Only the dedicated activation test process may change constants.
+    if (defined('TRAFFIC_TEST_ACTIVATION') && in_array(TRAFFIC_TEST_ACTIVATION,['jr_west','hiroden_tram'],true)) {
+        // Explicit server opt-in, never an HTTP field. This process uses a
+        // temporary directory and injected transport; no live requests occur.
+        $jrEnabled=TRAFFIC_TEST_ACTIVATION==='jr_west';
+        define('APP_TRAFFIC_JR_PUBLICATION_ENABLED',$jrEnabled);
+        define('APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED',!$jrEnabled);
+        $railPhase='incident';
+        $before=$railCalls;
+        $pub=$call('traffic.providers',7,[])['body']['data']['providers'];
+        $kinds=array_column($pub,'kind','provider_id');
+        rt_check($kinds['jr_west']===($jrEnabled?'rail_publication':'link_only') && $kinds['hiroden_tram']===($jrEnabled?'link_only':'rail_publication')
+            && $kinds['hiroden']==='gtfs' && $kinds['astram']==='link_only','server opt-in advertises only authorized operator');
+        rt_check($railCall(8,$railReq)['status']===404 && $railCalls===$before,'foreign owner still cannot fetch authorized publication');
+        $live=$railCall(7,$railReq)['body']['data'];
+        $expectedCalls=$jrEnabled?2:1;
+        rt_check($railCalls===$before+$expectedCalls && !isset($live['routes'][2]['rail_report'])
+            && $live['voice']['routes'][0]['status']==='unknown'
+            && ($jrEnabled
+                ? (($live['routes'][0]['rail_report']['status']??null)==='partial_cancellation' && $live['routes'][1]['data_status']==='not_provided')
+                : ($live['routes'][0]['data_status']==='not_provided' && ($live['routes'][1]['rail_report']['status']??null)==='delayed')),
+            'authorized production path uses separate shared cache and no disabled provider');
+        $railCall(7,$railReq+['force'=>'1']);
+        rt_check($railCalls===$before+$expectedCalls,'authorized manual refresh reuses shared cache');
+        rt_check(count(glob($dir.'/publication-jr_west-*.bin'))===($jrEnabled?2:0)
+            && count(glob($dir.'/publication-hiroden_tram-*.bin'))===($jrEnabled?0:1),'publication cache namespace independent from candidate and disabled provider');
+    }
     echo "PASS: Traffic API owner boundary and cache integration\n";
 } finally {
     foreach (glob($dir.'/*') ?: [] as $f) { unlink($f); }

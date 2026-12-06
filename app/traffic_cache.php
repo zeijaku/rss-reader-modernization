@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/traffic_status.php';
+require_once __DIR__ . '/traffic_rail_source.php';
 require_once __DIR__ . '/feed/feed_cache_lock.php';
 require_once __DIR__ . '/feed/feed_retry.php';
 
@@ -17,13 +18,18 @@ final class TrafficFeedCache
     private string $dir;
     private Closure $clock;
     private Closure $fetch;
+    private bool $injectedFetch;
 
     public function __construct(?string $directory = null, ?callable $clock = null, ?callable $fetch = null)
     {
         $this->dir = rtrim($directory ?? dirname(__DIR__) . '/var/cache/traffic', '/');
         $this->clock = Closure::fromCallable($clock ?? 'time');
+        $this->injectedFetch = $fetch !== null;
         $this->fetch = Closure::fromCallable($fetch ?? static function ($provider, $kind): array {
             require_once __DIR__ . '/traffic_fetch.php';
+            if (in_array($kind,['rail_master','rail_status'],true) && traffic_rail_publication_enabled($provider)) {
+                return traffic_fetch_rail_candidate($provider,$kind,'app_resolve_host_ips','app_curl_single_hop');
+            }
             return traffic_fetch_feed($provider, $kind);
         });
     }
@@ -59,7 +65,7 @@ final class TrafficFeedCache
         return $h;
     }
 
-    private function read(string $path, string $provider, string $kind, int $now): ?array
+    private function read(string $path, string $provider, string $kind, int $now, array $policy): ?array
     {
         $h = $this->openRead($path);
         if ($h === null) { return null; }
@@ -69,13 +75,13 @@ final class TrafficFeedCache
             $m = json_decode($line, true, 8);
             if (!is_array($m) || ($m['schema'] ?? null) !== 1 || ($m['provider'] ?? null) !== $provider || ($m['kind'] ?? null) !== $kind
                 || !is_int($m['cached_at'] ?? null) || $m['cached_at'] < 1 || $m['cached_at'] > $now
-                || !is_int($m['size'] ?? null) || $m['size'] < 1 || $m['size'] > self::POLICY[$kind][2]
+                || !is_int($m['size'] ?? null) || $m['size'] < 1 || $m['size'] > $policy[2]
                 || !is_string($m['sha256'] ?? null) || preg_match('/\A[0-9a-f]{64}\z/D', $m['sha256']) !== 1
                 || !array_key_exists('observed_at', $m)) { return null; }
             $observed = $m['observed_at'];
-            if ($kind === 'static' ? $observed !== null : (!is_int($observed) || $observed < 1 || $observed > $m['cached_at'])) { return null; }
+            if (in_array($kind,['static','rail_master','rail_status'],true) ? $observed !== null : (!is_int($observed) || $observed < 1 || $observed > $m['cached_at'])) { return null; }
             $age = $now - ($observed ?? $m['cached_at']);
-            if ($age > self::POLICY[$kind][1]) { return null; }
+            if ($age > $policy[1]) { return null; }
             $stat = fstat($h);
             if ($stat === false || $stat['size'] !== strlen($line) + $m['size']) { return null; }
             $body = stream_get_contents($h, $m['size'] + 1);
@@ -166,35 +172,71 @@ final class TrafficFeedCache
     {
         if (traffic_provider_feed_url($provider, $kind) === null || !isset(self::POLICY[$kind])
             || ($kind !== 'static' && ($catalog === null || $catalog->feedInfo()['provider_id'] !== $provider))) { return $this->result('unsupported'); }
+        return $this->getRegistered($provider,$kind,$catalog,self::POLICY[$kind],300,null);
+    }
+
+    /**
+     * Offline/mocked candidate cache only. An explicit injected fetcher is
+     * required; runtime get() still rejects all candidate rail feed kinds.
+     * Separate candidate namespace prevents future production cache reuse.
+     */
+    public function getRailCandidate(mixed $provider, mixed $kind): array
+    {
+        $source = traffic_rail_candidate_source($provider,$kind);
+        if (!$this->injectedFetch || $source === null) { return $this->result('unsupported'); }
+        return $this->getRegistered($provider,$kind,null,
+            [$source['refresh_seconds'],$source['retain_seconds'],$source['max_bytes']],
+            $source['retry_min_seconds'],$source['format']);
+    }
+
+    /** Authorized production publications only. Test fixture cache remains separate. */
+    public function getRailPublication(mixed $provider, mixed $kind): array
+    {
+        $source = traffic_rail_candidate_source($provider,$kind);
+        if ($source === null || !traffic_rail_publication_enabled($provider)) { return $this->result('unsupported'); }
+        return $this->getRegistered($provider,$kind,null,
+            [$source['refresh_seconds'],$source['retain_seconds'],$source['max_bytes']],
+            $source['retry_min_seconds'],$source['format'],'publication-');
+    }
+
+    private function getRegistered(string $provider, string $kind, ?TrafficGtfsCatalog $catalog, array $policy, int $retryMin, ?string $railFormat, string $railPrefix = 'candidate-'): array
+    {
         if (!$this->directory()) { return $this->result('cache_error'); }
-        $base = $this->dir.'/'.$provider.'-'.$kind;
+        $base = $this->dir.'/'.($railFormat !== null ? $railPrefix : '').$provider.'-'.$kind;
         $path = $base.'.bin'; $statePath = $base.'.state';
         $now = $this->now();
-        $entry = $this->read($path, $provider, $kind, $now);
+        $entry = $this->read($path, $provider, $kind, $now, $policy);
         $state = $this->state($statePath, $now);
         if ($state === null) { return $this->result('cache_error', $entry); }
         if ($state['retry_at'] > $now) { return $this->result('backoff', $entry, $state['retry_at']); }
-        if ($entry !== null && $now - $entry['cached_at'] < self::POLICY[$kind][0]) { return $this->result('hit', $entry); }
+        if ($entry !== null && $now - $entry['cached_at'] < $policy[0]) { return $this->result('hit', $entry); }
         $lock = $this->lock($base.'.lock');
         if ($lock === null) { return $this->result('busy', $entry); }
         try {
             unset($entry);
             $now = $this->now();
-            $entry = $this->read($path, $provider, $kind, $now);
+            $entry = $this->read($path, $provider, $kind, $now, $policy);
             $state = $this->state($statePath, $now);
             if ($state === null) { return $this->result('cache_error', $entry); }
             if ($state['retry_at'] > $now) { return $this->result('backoff', $entry, $state['retry_at']); }
-            if ($entry !== null && $now - $entry['cached_at'] < self::POLICY[$kind][0]) { return $this->result('hit', $entry); }
+            if ($entry !== null && $now - $entry['cached_at'] < $policy[0]) { return $this->result('hit', $entry); }
             $previousStamp = $entry['observed_at'] ?? null;
             unset($entry); // Do not retain a second large ZIP/body during fetch and validation.
-            if (!$this->saveState($statePath, $now + 300)) { return $this->result('cache_error', $this->read($path,$provider,$kind,$now)); }
+            if (!$this->saveState($statePath, $now + $retryMin)) { return $this->result('cache_error', $this->read($path,$provider,$kind,$now,$policy)); }
             $response = [];
             try {
                 $response = ($this->fetch)($provider, $kind);
                 $now = $this->now();
                 if (($response['ok'] ?? false) !== true || !is_string($response['body'] ?? null)) { throw new RuntimeException('Feed unavailable.'); }
                 $body = $response['body'];
-                $observed = $this->validate($body, $provider, $kind, $catalog, $now);
+                if ($railFormat !== null) {
+                    if (strlen($body) > $policy[2]) { throw new RuntimeException('Invalid cache body size.'); }
+                    traffic_rail_validate_candidate_body($railFormat,$body);
+                    // Retrieval time is NOT source observation time.
+                    $observed = null;
+                } else {
+                    $observed = $this->validate($body, $provider, $kind, $catalog, $now);
+                }
                 if ($previousStamp !== null && $observed < $previousStamp) { throw new RuntimeException('Feed timestamp regressed.'); }
                 $meta = ['schema'=>1,'provider'=>$provider,'kind'=>$kind,'cached_at'=>$now,'observed_at'=>$observed,'size'=>strlen($body),'sha256'=>hash('sha256',$body)];
                 if (!$this->atomic($path, json_encode($meta, JSON_THROW_ON_ERROR)."\n", $body)) { throw new RuntimeException('Cache write failed.'); }
@@ -203,10 +245,10 @@ final class TrafficFeedCache
             } catch (RuntimeException | InvalidArgumentException) {
                 $now = $this->now();
                 $delay = in_array($response['status'] ?? null, [429,503], true) ? feed_retry_after_seconds($response['retry_after'] ?? null,$now,86400) : null;
-                $retry = $now + max(300,$delay ?? 0);
+                $retry = $now + max($retryMin,$delay ?? 0);
                 unset($body,$response);
                 $saved = $this->saveState($statePath,$retry);
-                return $this->result($saved ? 'refresh_failed' : 'cache_error',$this->read($path,$provider,$kind,$now),$retry);
+                return $this->result($saved ? 'refresh_failed' : 'cache_error',$this->read($path,$provider,$kind,$now,$policy),$retry);
             }
         } finally { $lock->release(); }
     }

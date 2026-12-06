@@ -221,3 +221,33 @@ Shared hosting等で環境変数が使いにくい場合は `config/local.php` �
 - Private state under var/security/openai-usage is required even when limits are disabled; preserve it with the existing usage state during update and restore. The monthly ledger begins with this implementation, not historical provider charges. Enable at a known billing boundary or leave room for earlier usage. UI credit baseline edits cannot reset monthly accounting.
 - Local reservations use conservative estimates, not provider invoices or a guaranteed global billing ceiling. Image/PDF requests reserve the built-in model context maximum and may be denied even if actual usage would be smaller. Unknown models are allowed only with both limits disabled. Configure a provider-side hard spend limit independently; no new API key or Admin API permission is required here.
 - Existing API timeouts and output limits remain. Only one provider call at a time across widgets/articles for the installation. A pending/unknown charge retains its reservation; settlement or operator reconciliation remains necessary. Do not delete the ledger to retry. Never enable automatic replay of an uncertain request.
+
+## V1.59 鉄道の公式掲載情報（事業者別の任意有効化）
+
+- `APP_TRAFFIC_JR_PUBLICATION_ENABLED`（既定 false）：JR西日本・広島地区の公式掲載JSON。
+- `APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED`（既定 false）：広島電鉄の電車運行案内HTML。
+
+利用許諾と実環境からのPHP取得を確認するまでは false のままにします。有効化は private なサーバー設定のみ。利用者のWidget設定やHTTPパラメーターでは変更できません。事業者別に独立して有効化・停止可能です。設定の優先順位は既存の環境変数 > config/local.php > 既定値に従います。固定URL、TLS検証、公開IPのDNS pinning、本文2MiB上限、通信5秒、事業者・feed単位の共有ロックを利用します。外部通信は閲覧に伴う遅延取得方式であり、cronは不要です。運行情報は900秒間隔、JR路線マスターは86400秒間隔、失敗時は900秒以上の再試行制限（429/503のRetry-Afterを尊重）。手動更新でも制限を突破できません。
+
+公式掲載情報は実際の現在の運行を保証しません。未掲載・取得失敗・古い情報を平常運行と断定しません。広電の正常化時HTMLとJRの一部状態名の実データ検証は別途必要です。停止時は公式リンクのみとなります。既存GTFS、アストラムラインには影響しません。キャッシュは `var/cache/traffic` の private な publication- 名前空間（診断用candidate-とは分離）に保存します。
+
+### 利用許諾後の単発接続診断（定期取得はまだ無効）
+
+サーバーのプロジェクトルートから以下のうち許諾済み事業者のみを1回実行します。
+
+```sh
+php tools/traffic_rail_preflight.php --authorized jr_west
+php tools/traffic_rail_preflight.php --authorized hiroden_tram
+```
+
+設定を有効にする必要はありません。HTTPステータス、取得サイズ、取得日時、Last-Modified、正規化した路線別判定を出力します。生データ保存、DB操作、キャッシュ更新、設定変更は行いません。HTTP経由では実行できません。終了コード2は取得または解析の失敗、64は引数不正です。CLIのPHPとWebサーバーのPHP実行環境が異なる場合、Web側の通信・拡張モジュール確認も必要です。診断成功だけで運行状態や正常化の保証、許諾成立を意味しません。
+
+### 許諾確認前に実施可能なオフライン事前診断
+
+```sh
+php tools/traffic_rail_preflight.php --check
+```
+
+外部通信を行わず、PHPバージョン、cURL・DOM・mbstring等の拡張、DNS関数・ファイルロック、共有キャッシュパスのシンボリックリンクと書き込み可能性、事業者別の有効設定を確認します。絶対パスや秘密情報を出力しません。DB・ファイルへの書き込みは行いません。終了コード0は検査項目が揃っていること、2は不足を示します。実際の通信・キャッシュ書き込み・Web SAPIでの実行可否は別の確認です。
+
+9号線については公式運行系統一覧と電停ガイドの掲載範囲に差があるため、部分区間の自動判定は両方に共通する八丁堀～白島に限定します。全区間の告知は従来どおり市内線に反映します。

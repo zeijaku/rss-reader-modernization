@@ -2154,6 +2154,7 @@
             if (catalogFailed) { summary += '（一覧取得失敗・再取得してください）'; }
             if (matches.length > 100) { summary += '（先頭100件表示・検索で絞り込み）'; }
             if (providerInfo[$provider.val()] && providerInfo[$provider.val()].kind === 'link_only') { summary += '｜運行情報の自動取得未対応・公式リンクのみ利用可能'; }
+            if (providerInfo[$provider.val()] && providerInfo[$provider.val()].kind === 'rail_publication') { summary += '｜公式掲載情報を取得（現在の運行状態は未確認）'; }
             $('#trafficCatalogState').text(summary);
             $('#trafficCatalogRetry').prop('hidden',!catalogFailed);
         }
@@ -2200,7 +2201,7 @@
                     if (p && typeof p.provider_id === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(p.provider_id) && !Object.prototype.hasOwnProperty.call(providers,p.provider_id)) {
                         providers[p.provider_id] = String(p.name || p.provider_id);
                         providerInfo[p.provider_id] = p;
-                        $provider.append($('<option>').val(p.provider_id).text(providers[p.provider_id] + (p.kind === 'link_only' ? '（自動取得未対応）' : '')));
+                        $provider.append($('<option>').val(p.provider_id).text(providers[p.provider_id] + (p.kind === 'link_only' ? '（自動取得未対応）' : p.kind === 'rail_publication' ? '（公式掲載情報）' : '')));
                     }
                 });
                 ready = true; render();
@@ -2292,6 +2293,11 @@
     'use strict';
     var common = window.iGuguruInformationWidgetCommon;
     var statuses = {suspended:['運転見合わせ','danger'],partial_cancellation:['一部運休','danger'],reduced_service:['減便','warning'],cancellation_reported:['運休報告あり','warning'],delayed:['遅延','warning'],modified_service:['運行変更','warning'],change_reported:['停車省略等の報告','warning'],notice:['お知らせ','info'],no_abnormal_reports:['異常報告なし','success'],unknown:['判定不明','secondary']};
+    // Display official publication classification independently of the
+    // observation-based status contract used by GTFS and voice.
+    var railPublicationBadges = {partial_cancellation:['一部運休','danger'],cancellation_reported:['運休報告','danger'],
+        delayed:['遅延報告','warning'],suspended:['運転見合わせ','danger'],
+        recovery_reported:['再開・解消報告','info'],not_listed:['異常報告なし','success']};
     var dataStates = {fresh:'取得範囲内の情報',partial:'一部情報のみ',stale:'情報が古い',expired:'情報期限切れ',error:'情報取得・検証失敗',no_data:'情報なし',not_provided:'公式リンクのみ利用可能',catalog_out_of_date:'路線情報期限切れ',catalog_unavailable:'路線情報取得失敗',route_unavailable:'登録路線を照合出来ません'};
     var sourceStates = {fresh:'有効',stale:'古い情報',expired:'期限切れ',fetch_failed:'取得失敗',invalid_data:'データ異常',future_timestamp:'時刻異常',missing_timestamp:'時刻不明',no_data:'情報なし'};
     var cacheStates = {refresh_failed:'更新失敗',backoff:'再取得制限中',busy:'他の取得処理中',cache_error:'Cache異常',unsupported:'取得対象外'};
@@ -2329,9 +2335,15 @@
             line($row,r.provider_kind === 'link_only' ? '自動取得未対応（公式リンクのみ利用可能）' : '判定不明'); official($row,r,cfg); $body.append($row);
         });
     }
-    function freshRemaining(p, evaluated, elapsed) {
+    function railSource(p) {
+        return p && (p.provider_id === 'jr_west' || p.provider_id === 'hiroden_tram') && p.sources && own(p.sources,'rail_status');
+    }
+    function sourcePairs(p) {
+        return railSource(p) ? [['rail_status',900]] : [['trip_updates',90],['alerts',600]];
+    }
+    function freshRemaining(p, evaluated, elapsed, pairs) {
         var left = Infinity;
-        [['trip_updates',90],['alerts',600]].forEach(function (pair) {
+        (pairs || sourcePairs(p)).forEach(function (pair) {
             var s = p && p.sources && p.sources[pair[0]];
             if (s && s.state === 'fresh') {
                 var age = evaluated - s.observed_at;
@@ -2348,25 +2360,68 @@
         $card.attr('aria-busy','false').toggleClass('traffic-compact',compact);
         data.routes.forEach(function (r,i) {
             var saved = cfg.routes[i], p = pmap[saved.provider_id], left = freshRemaining(p,data.evaluated_at,elapsed);
-            var hasFresh = p && p.sources && ['trip_updates','alerts'].some(function(k){return p.sources[k] && p.sources[k].state==='fresh';});
+            var pairs=sourcePairs(p), rail=railSource(p);
+            var hasFresh = p && p.sources && pairs.some(function(pair){var k=pair[0];return p.sources[k] && p.sources[k].state==='fresh';});
             var aged = left <= 0, ds = aged ? 'expired' : r.data_status;
             var usable = !aged && hasFresh && ['fresh','partial'].includes(ds);
-            ['trip_updates','alerts'].forEach(function(k){
-                var remaining=freshRemaining({sources:{[k]:p && p.sources && p.sources[k]}},data.evaluated_at,elapsed);
+            pairs.forEach(function(pair){
+                var k=pair[0], remaining=freshRemaining({sources:{[k]:p && p.sources && p.sources[k]}},data.evaluated_at,elapsed,[pair]);
                 if(remaining>0){next=Math.min(next,remaining);}
             });
             var state = !usable || !own(statuses,r.status) || !own(dataStates,ds) ? statuses.unknown : statuses[r.status];
-            if (r.status === 'no_abnormal_reports' && (ds !== 'fresh' || !p || !p.sources || !p.sources.trip_updates || p.sources.trip_updates.state !== 'fresh' || !p.sources.alerts || p.sources.alerts.state !== 'fresh')) { state = statuses.unknown; }
-            if (ds === 'not_provided' && (saved.provider_kind === 'link_only' || saved.provider_kind === undefined)) { state = ['自動取得未対応','secondary']; }
+            if (r.status === 'no_abnormal_reports' && (ds !== 'fresh' || !p || !p.sources || !pairs.every(function(pair){return p.sources[pair[0]] && p.sources[pair[0]].state==='fresh';}))) { state = statuses.unknown; }
+            if (ds === 'not_provided') { state = ['自動取得未対応','secondary']; }
+            // Published rail reports are not observations of current service.
+            // They expire with retrieval age independently of source freshness.
+            var report=rail && r.rail_report, publicationLeft=0;
+            var published=report && report.current_verified===false && r.status==='unknown'
+                && ((saved.provider_id==='jr_west' && ['partial_cancellation','cancellation_reported','delayed','suspended','not_listed','recovery_reported'].includes(report.status) && report.bulletin_updated_at===null)
+                    || (saved.provider_id==='hiroden_tram' && report.status==='delayed'
+                        && Number.isSafeInteger(report.bulletin_updated_at) && report.bulletin_updated_at>0 && report.bulletin_updated_at<=report.retrieved_at))
+                && Number.isSafeInteger(report.retrieved_at) && report.retrieved_at>0 && report.retrieved_at<=data.evaluated_at
+                && p.cache && p.cache.rail_status && ['hit','refreshed'].includes(p.cache.rail_status.state)
+                && report.retrieved_at===p.cache.rail_status.cached_at;
+            if(published){publicationLeft=(901-(data.evaluated_at-report.retrieved_at))*1000-elapsed;}
+            // A classified official publication is itself the Widget's result.
+            // Do not require a separate observation timestamp or current verification.
+            var publicationUsable=!!(published && publicationLeft>0);
+            var bulletinAge=publicationUsable && report.bulletin_updated_at!==null
+                ?(data.evaluated_at-report.bulletin_updated_at)*1000+elapsed:null;
+            var oldBulletin=bulletinAge!==null && bulletinAge>=86400000;
+            if(publicationUsable){
+                next=Math.min(next,publicationLeft);
+                if(bulletinAge!==null && !oldBulletin){next=Math.min(next,86400000-bulletinAge);}
+                state=oldBulletin?['情報経過','warning']:railPublicationBadges[report.status];
+            }
             var $row = $('<div>').addClass('traffic-route border-bottom py-2');
             var $heading = $('<div>').addClass('d-flex flex-wrap align-items-start gap-1');
             $heading.append($('<span>').addClass('flex-grow-1 fw-semibold text-break').text(r.label || saved.label || saved.route_id));
             $heading.append($('<span>').addClass('badge text-bg-'+state[1]).text(state[0])); $row.append($heading);
             if (!compact) { line($row,saved.provider_name || saved.provider_id); if(r.agency_name && r.agency_name !== saved.provider_name){line($row,String(r.agency_name));} }
-            line($row,own(dataStates,ds)?dataStates[ds]:'情報不明');
+            if (publicationUsable) {
+                if(report.status==='not_listed'){
+                    line($row,'公式JSON：対象路線の報告記載なし');
+                    line($row,'平常運行の保証ではありません');
+                }else{
+                    line($row,'公式掲載：'+railPublicationBadges[report.status][0], 'small text-break');
+                    if(report.bulletin_updated_at!==null){
+                        line($row,'掲載更新：'+timestamp(report.bulletin_updated_at));
+                        if(report.scope==='section'){line($row,'一部区間に関する掲載');}
+                        if(oldBulletin){line($row,'掲載から24時間以上経過');}
+                    }
+                    line($row,'公式掲載情報に基づく判定');
+                    if(report.status==='recovery_reported'){line($row,'平常運行の保証ではありません');}
+                }
+            }else{
+                line($row,published?'掲載情報の取得期限切れ':
+                    rail && ds==='error' && p.sources.rail_status.state==='missing_timestamp'
+                        && p.cache && p.cache.rail_status && ['hit','refreshed'].includes(p.cache.rail_status.state)
+                        ?'対象路線の掲載内容を判定できません'
+                        :own(dataStates,ds)?dataStates[ds]:'情報不明');
+            }
             if (r.status === 'no_abnormal_reports' && state === statuses.no_abnormal_reports) { line($row,'取得範囲内の判定・平常運行の保証ではありません'); }
             if (usable) {
-                if (Number.isSafeInteger(r.max_delay_seconds) && r.max_delay_seconds > 0) { line($row,'最大遅延：'+Math.ceil(r.max_delay_seconds/60)+'分','small fw-semibold text-break'); }
+                if (!rail && Number.isSafeInteger(r.max_delay_seconds) && r.max_delay_seconds > 0) { line($row,'最大遅延：'+Math.ceil(r.max_delay_seconds/60)+'分','small fw-semibold text-break'); }
                 if (Number.isSafeInteger(r.cancellation_reports) && r.cancellation_reports > 0) { line($row,'運休報告：'+r.cancellation_reports+'便（現在の運休範囲は未確定）'); }
                 var notices = Array.isArray(r.notices) ? r.notices.slice(0,8) : [];
                 if (notices.length) {
@@ -2393,10 +2448,14 @@
             if (!saved) { return; }
             var $meta=$('<div>').addClass('small text-break border-bottom py-1');
             var parts=[];
-            ['static','trip_updates','alerts'].forEach(function(k){
-                var c=p.cache && p.cache[k], s=p.sources && p.sources[k], name=k==='static'?'路線情報':k==='trip_updates'?'運行情報':'お知らせ';
+            var rail=railSource(p);
+            (rail?['rail_master','rail_status']:['static','trip_updates','alerts']).forEach(function(k){
+                var c=p.cache && p.cache[k], s=p.sources && p.sources[k], name=(k==='static'||k==='rail_master')?'路線情報':(k==='trip_updates'||k==='rail_status')?'運行情報':'お知らせ';
                 if (c && own(cacheStates,c.state)) { parts.push(name+'：'+cacheStates[c.state]); }
-                if (s) { parts.push(name+'：'+(freshRemaining({sources:{[k]:s}},data.evaluated_at,elapsed)<=0?'期限切れ':own(sourceStates,s.state)?sourceStates[s.state]:'不明')+(cfg.display.show_updated_at?'（観測 '+timestamp(s.observed_at)+'）':'')); }
+                if (rail && cfg.display.show_updated_at && c && Number.isSafeInteger(c.cached_at) && c.cached_at>0) { parts.push(name+' 取得：'+timestamp(c.cached_at)); }
+                // Retrieval timestamp is sufficient for official publications.
+                // Do not describe an absent observation timestamp as a failed fetch.
+                if (s && !(rail && k==='rail_status' && s.state==='missing_timestamp')) { parts.push(name+'：'+(freshRemaining({sources:{[k]:s}},data.evaluated_at,elapsed,sourcePairs(p).filter(function(pair){return pair[0]===k;}))<=0?'期限切れ':own(sourceStates,s.state)?sourceStates[s.state]:'不明')+(cfg.display.show_updated_at?'（観測 '+timestamp(s.observed_at)+'）':'')); }
             });
             if (parts.length) { line($meta,saved.provider_name || id,'fw-semibold'); parts.forEach(function(t){line($meta,t);}); $body.append($meta); }
         });

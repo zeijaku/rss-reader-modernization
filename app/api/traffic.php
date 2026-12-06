@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/traffic_cache.php';
+require_once dirname(__DIR__) . '/traffic_rail_status.php';
 
 /** API metadata only. Never return raw feed bytes, paths or upstream errors. */
 function api_traffic_cache_meta(array $entry): array
@@ -31,7 +32,7 @@ function api_traffic_catalog(string $provider, TrafficFeedCache $cache, callable
 
 function api_traffic_provider_public(array $p): array
 {
-    return ['provider_id'=>$p['id'],'name'=>$p['name'],'mode'=>$p['mode'],'kind'=>$p['kind'],
+    return ['provider_id'=>$p['id'],'name'=>$p['name'],'mode'=>$p['mode'],'kind'=>traffic_provider_public_kind($p),
         'timezone'=>$p['timezone'],'official_url'=>$p['official_url']];
 }
 
@@ -69,13 +70,36 @@ function api_traffic_unknown(array $selection, string $reason): array
 }
 
 /** Preserve selection order, bound response notices and never widen unknown selections. */
-function api_traffic_status_data(array $routes, TrafficFeedCache $cache, callable $clock): array
+function api_traffic_status_data(array $routes, TrafficFeedCache $cache, callable $clock, bool $railCandidateTest = false): array
 {
     $out = []; $providers = []; $noticeBudget = 256*1024;
     foreach (api_traffic_group($routes) as $id=>$selected) {
         $p = traffic_provider($id);
         $meta = ['provider_id'=>$id,'cache'=>[],'sources'=>[],'catalog_valid'=>false,'evaluated_at'=>null];
-        if ($p === null || $p['kind'] === 'link_only') {
+        // Only private server configuration enables live publication access.
+        // The internal test seam uses a distinct cache namespace and never
+        // derives its flag from request data.
+        $liveRail = traffic_rail_publication_enabled($id);
+        if (($railCandidateTest || $liveRail) && $p !== null && $p['kind'] === 'link_only'
+            && traffic_rail_candidate_source($id,'rail_status') !== null) {
+            $valid = [];
+            foreach ($selected as $r) {
+                $out[api_traffic_route_key($r)] = api_traffic_unknown($r,'route_unavailable');
+                if (traffic_provider_accepts_route($r)) { $valid[] = $r; }
+            }
+            if ($valid !== []) {
+                $readRail = static fn(string $kind): array => $railCandidateTest
+                    ? $cache->getRailCandidate($id,$kind) : $cache->getRailPublication($id,$kind);
+                $master = $id === 'jr_west' ? $readRail('rail_master') : null;
+                $entry = $readRail('rail_status');
+                $masterBody = $master !== null && in_array($master['state'],['hit','refreshed'],true) ? $master['body'] : null;
+                $snapshot = traffic_rail_candidate_snapshot($id,$valid,$entry,traffic_trip_time($clock()),$masterBody);
+                $meta = $snapshot['providers'][0];
+                if ($master !== null) { $meta['cache']['rail_master'] = api_traffic_cache_meta($master); }
+                foreach ($snapshot['routes'] as $route) { $out[api_traffic_route_key($route)] = $route; }
+                unset($snapshot,$entry,$master);
+            }
+        } elseif ($p === null || $p['kind'] === 'link_only') {
             foreach ($selected as $r) {
                 $out[api_traffic_route_key($r)] = (traffic_status_link_only($r) ?? api_traffic_unknown($r,'not_provided')) + ['notices_truncated'=>false];
             }
@@ -126,7 +150,7 @@ function api_traffic_status_data(array $routes, TrafficFeedCache $cache, callabl
 }
 
 /** Shared dispatcher. Test seams are internal PHP arguments, never request values. */
-function api_traffic_dispatch(string $action, int $owner, array $input, ?TrafficFeedCache $cache = null, ?callable $clock = null): array
+function api_traffic_dispatch(string $action, int $owner, array $input, ?TrafficFeedCache $cache = null, ?callable $clock = null, bool $railCandidateTest = false): array
 {
     if ($owner <= 0) { return api_error('unauthenticated','Authentication is required.',401); }
     $clock ??= 'time';
@@ -174,7 +198,7 @@ function api_traffic_dispatch(string $action, int $owner, array $input, ?Traffic
             // Force never bypasses the shared cache or retry gate. Stored selection only.
             $includeVoice = dashboard_widget_validate_boolean($input['include_voice'] ?? false);
             if ($includeVoice === null) { return api_validation_error('Invalid voice request.'); }
-            $data = api_traffic_status_data($config['routes'],$cache,$clock);
+            $data = api_traffic_status_data($config['routes'],$cache,$clock,$railCandidateTest);
             if ($includeVoice) {
                 require_once dirname(__DIR__).'/traffic_voice.php';
                 $data['voice'] = traffic_voice_snapshot($data);

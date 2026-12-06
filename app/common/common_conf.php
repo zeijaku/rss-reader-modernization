@@ -192,6 +192,13 @@ if (!defined('APP_HTTP_MAX_REDIRECTS')) {
 if (!defined('APP_HTTP_MAX_BYTES')) {
     define('APP_HTTP_MAX_BYTES', max(65536, min(8388608, (int) app_env('APP_HTTP_MAX_BYTES', '2097152'))));
 }
+// Rail sources are opt-in after operator authorization and deployment checks.
+if (!defined('APP_TRAFFIC_JR_PUBLICATION_ENABLED')) {
+    define('APP_TRAFFIC_JR_PUBLICATION_ENABLED', app_env_bool('APP_TRAFFIC_JR_PUBLICATION_ENABLED', false));
+}
+if (!defined('APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED')) {
+    define('APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED', app_env_bool('APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED', false));
+}
 if (!defined('APP_HTTP_USER_AGENT')) {
     define('APP_HTTP_USER_AGENT', app_env('APP_HTTP_USER_AGENT', 'iGuguru-RSS/1.0 (+Secure-Baseline)'));
 }
