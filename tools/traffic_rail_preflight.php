@@ -8,8 +8,9 @@ if (PHP_SAPI !== 'cli') {
 }
 ini_set('display_errors','0');
 ini_set('log_errors','0');
-if ($argc !== 3 || $argv[1] !== '--authorized' || !in_array($argv[2],['jr_west','hiroden_tram'],true)) {
-    fwrite(STDERR,"Usage: php tools/traffic_rail_preflight.php --authorized jr_west|hiroden_tram\n");
+$offline = $argc === 2 && $argv[1] === '--check';
+if (!$offline && ($argc !== 3 || $argv[1] !== '--authorized' || !in_array($argv[2],['jr_west','hiroden_tram'],true))) {
+    fwrite(STDERR,"Usage: php tools/traffic_rail_preflight.php --check | --authorized jr_west|hiroden_tram\n");
     fwrite(STDERR,"Run only after the selected operator permits this request; no recurring polling.\n");
     exit(64);
 }
@@ -17,6 +18,40 @@ try {
     require_once dirname(__DIR__).'/app/common/common_conf.php';
     require_once dirname(__DIR__).'/app/traffic_fetch.php';
     require_once dirname(__DIR__).'/app/traffic_rail_classification.php';
+    if ($offline) {
+        // No outbound access, filesystem writes, credentials, or absolute
+        // paths. Check the same symlink-free cache path expected at runtime.
+        $dir=dirname(__DIR__).'/var/cache/traffic';
+        $part='';$pathOk=str_starts_with($dir,'/');$parentWritable=false;
+        foreach (explode('/',ltrim($dir,'/')) as $name) {
+            if ($name==='' || is_link($part.'/'.$name)) { $pathOk=false; break; }
+            $part.='/'.$name;
+            if (file_exists($part) && !is_dir($part)) { $pathOk=false; break; }
+            if (!is_dir($part)) {
+                $parentWritable=is_writable(dirname($part));
+                break;
+            }
+            $parentWritable=is_writable($part);
+        }
+        $checks=[
+            'php_8_1_or_later'=>PHP_VERSION_ID>=80100,
+            'curl'=>function_exists('curl_init'),
+            'dom'=>class_exists(DOMDocument::class) && class_exists(DOMXPath::class),
+            'libxml'=>function_exists('libxml_use_internal_errors'),
+            'json'=>function_exists('json_decode'),
+            'mbstring'=>function_exists('mb_check_encoding'),
+            'dns_functions'=>function_exists('dns_get_record') && function_exists('gethostbynamel'),
+            'file_lock'=>function_exists('flock'),
+            'cache_path_no_symlink'=>$pathOk,
+            'cache_parent_or_directory_writable'=>$pathOk && $parentWritable,
+        ];
+        echo json_encode(['mode'=>'offline','php_version'=>PHP_VERSION,'sapi'=>PHP_SAPI,'checks'=>$checks,
+            'publication_enabled'=>['jr_west'=>traffic_rail_publication_enabled('jr_west'),
+                'hiroden_tram'=>traffic_rail_publication_enabled('hiroden_tram')],
+            'network_checked'=>false,'cache_write_checked'=>false],
+            JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+        exit(in_array(false,$checks,true)?2:0);
+    }
     $provider=$argv[2];
     $responses=[];
     foreach ($provider==='jr_west'?['rail_master','rail_status']:['rail_status'] as $feed) {

@@ -66,11 +66,11 @@ function traffic_rail_jr_report_classification(string $masterBody,string $status
  */
 function traffic_rail_hiroden_section_targets(array $systems,string $section): array
 {
+    if ($systems === [] || array_diff($systems,['1','2','3','5','6','7','8','9','L']) !== []) { return []; }
     if ($section === '全区間') {
         return in_array('2',$systems,true) ? ['city','miyajima'] : ['city'];
     }
-    if ($systems === [] || array_diff($systems,['1','2','3','5','6','7','8','9','L']) !== []
-        || preg_match('/\A([^～〜]+)[～〜]([^～〜]+)\z/u',$section,$m) !== 1) { return []; }
+    if (preg_match('/\A([^～〜]+)[～〜]([^～〜]+)\z/u',$section,$m) !== 1) { return []; }
     $from=trim($m[1]); $to=trim($m[2]);
     if ($from===$to) { return []; }
     // Shared boundary stop belongs to both physical lines; a section
@@ -95,7 +95,9 @@ function traffic_rail_hiroden_section_targets(array $systems,string $section): a
         '6'=>array_merge($east,$central,$eba),
         '7'=>array_merge($yokogawa,['本川町','原爆ドーム前','紙屋町西'],$south,['御幸橋'],$port),
         '8'=>array_merge($yokogawa,$eba),
-        '9'=>array_merge($eba,$central,['紙屋町東','立町','八丁堀','女学院前','縮景園前','家庭裁判所前','白島']),
+        // Official route overview says Hatchobori–Hakushima, whereas stop
+        // guide includes Eba through service. Use only their intersection.
+        '9'=>['八丁堀','女学院前','縮景園前','家庭裁判所前','白島'],
         'L'=>array_merge(['御幸橋','皆実町六丁目','段原一丁目','的場町','稲荷町','銀山町','胡町','八丁堀','立町','紙屋町東'],$south,$hijiyama),
     ];
     $targets=[];

@@ -1,0 +1,68 @@
+name: Rail deployment readiness one-shot
+on:
+  push:
+    branches: [feature/v1.59.0-rail-source-validation]
+    paths: [.github/workflows/rail-deployment-readiness.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, dom, pdo_sqlite
+          coverage: none
+      - name: Offline and scope regression
+        run: |
+          php tests/test_current_traffic_rail_classification.php
+          php tests/test_current_traffic_rail_preflight.php
+          php tools/traffic_rail_preflight.php --check
+      - name: One-shot post-midnight source observation
+        run: |
+          php <<'PHP'
+          <?php
+          define('APP_HTTP_CONNECT_TIMEOUT_MS',3000);
+          define('APP_HTTP_USER_AGENT','RSS-Reader-Modernization/1.59.0 (one-shot diagnostic)');
+          require 'app/traffic_fetch.php';
+          require 'app/traffic_rail_classification.php';
+          $r=[];
+          foreach ([['jr_west','rail_master'],['jr_west','rail_status'],['hiroden_tram','rail_status']] as [$p,$k]) {
+              $x=traffic_fetch_rail_candidate($p,$k,'app_resolve_host_ips',static function($req) use ($p) {
+                  $x=app_curl_single_hop($req);
+                  if ($p==='hiroden_tram' && ($x['ok']??false) && ($x['status']??null)===200 && is_string($x['body']??null)) {
+                      try {
+                          $body=traffic_rail_candidate_body($x['body']);
+                          $h=traffic_rail_hiroden_candidates($body);
+                          $dom=new DOMDocument();
+                          $dom->loadHTML('<?xml encoding="UTF-8">'.$body,LIBXML_NONET|LIBXML_NOERROR|LIBXML_NOWARNING);
+                          $xp=new DOMXPath($dom);
+                          $title=$dom->getElementsByTagName('title')->item(0)?->textContent??'';
+                          $headings=[];
+                          foreach ($xp->query('//h1|//h2|//h3|//h4') as $n) {
+                              $s=trim(preg_replace('/\s+/u',' ',$n->textContent)??'');
+                              if (in_array($s,['現在の運行情報','路線バス','電車','運行情報の詳細は以下の通りです。'],true)) $headings[]=$s;
+                          }
+                          echo json_encode(['hiroden_structure'=>['title_matches'=>str_contains($title,'電車・バス運行情報'),
+                              'headings'=>$headings,'tram_candidates'=>count($h['notice_candidates']),
+                              'tables'=>$dom->getElementsByTagName('table')->length]],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+                      } catch (Throwable) { echo "Unrecognized Hiroden structure\n"; }
+                  }
+                  return $x;
+              });
+              $r[$p][$k]=$x;
+              echo json_encode(['provider'=>$p,'feed'=>$k,'http'=>$x['status'],'ok'=>$x['ok'],'bytes'=>strlen($x['body']),
+                  'error'=>$x['error_code'],'last_modified'=>$x['last_modified'],'retrieved_at'=>gmdate('c')],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+          }
+          if ($r['jr_west']['rail_master']['ok'] && $r['jr_west']['rail_status']['ok']) {
+              echo json_encode(traffic_rail_jr_report_classification($r['jr_west']['rail_master']['body'],$r['jr_west']['rail_status']['body']),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+          }
+          if ($r['hiroden_tram']['rail_status']['ok']) {
+              echo json_encode(traffic_rail_hiroden_report_classification($r['hiroden_tram']['rail_status']['body']),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+          }
+          PHP

@@ -116,7 +116,8 @@ foreach ([
     ['6','広島駅～江波',['city']],
     ['7','横川駅～広島港',['city']],
     ['8','横川駅～江波',['city']],
-    ['9','江波～白島',['city']],
+    ['9','八丁堀～白島',['city']],
+    ['9','江波～白島',[]],
     ['L','広電本社前～的場町',['city']],
     ['1 5','皆実町六丁目～広島港',['city']],
     ['6 8','土橋～江波',['city']],
@@ -133,4 +134,6 @@ foreach ([
             'conservative section '.$systems.' '.$section.' '.$id);
     }
 }
+classification_check(traffic_rail_hiroden_section_targets([],'全区間')===[] &&
+    traffic_rail_hiroden_section_targets(['2','unknown'],'全区間')===[],'invalid direct system list fails closed even for full scope');
 echo "PASS: rail report classification (sanitized structural fixtures)\n";
