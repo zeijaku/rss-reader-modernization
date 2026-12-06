@@ -178,6 +178,7 @@ def main():
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]
         env = {**os.environ, 'APP_ENV': 'testing', 'APP_DEBUG': 'false',
+               'APP_TRAFFIC_JR_PUBLICATION_ENABLED': 'false', 'APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED': 'false',
                'APP_HASH_KEY': '0123456789abcdef' * 4, 'DB_DRIVER': 'sqlite',
                'DB_SQLITE_PATH': str(db)}
         with open(Path(tmp) / 'server.log', 'w+', encoding='utf-8') as log:

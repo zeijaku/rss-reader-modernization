@@ -56,6 +56,9 @@ try {
     $b=new TrafficFeedCache($dir,$clock,$fetch);
     rail_io_check((new TrafficFeedCache($dir,$clock))->getRailCandidate('jr_west','rail_status')['state']==='unsupported'
         && $a->get('jr_west','rail_status')['state']==='unsupported' && $fetches===0,'no runtime or default candidate fetch');
+    rail_io_check($a->getRailPublication('jr_west','rail_status')['state']==='unsupported'
+        && $a->getRailPublication('hiroden_tram','rail_status')['state']==='unsupported' && $fetches===0,
+        'publication disabled by default even with injected transport');
     $first=$a->getRailCandidate('jr_west','rail_status');
     rail_io_check($first['state']==='refreshed' && $first['observed_at']===null && $first['cached_at']===$now,'retrieval does not imply source freshness');
     $now+=899;

@@ -149,6 +149,25 @@ try {
         && $failed['routes'][0]['status']==='unknown','refresh failure does not preserve an absence claim');
     $railCall(7,$railReq+['force'=>'1'],true);
     rt_check($railCalls===7,'failed refresh honors shared retry gate');
+    // Explicit server opt-in, never an HTTP field. This process uses a
+    // temporary directory and injected transport; no live requests occur.
+    define('APP_TRAFFIC_JR_PUBLICATION_ENABLED',true);
+    define('APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED',false);
+    $railPhase='incident';
+    $before=$railCalls;
+    $pub=$call('traffic.providers',7,[])['body']['data']['providers'];
+    $kinds=array_column($pub,'kind','provider_id');
+    rt_check($kinds['jr_west']==='rail_publication' && $kinds['hiroden_tram']==='link_only'
+        && $kinds['hiroden']==='gtfs' && $kinds['astram']==='link_only','server opt-in advertises only authorized operator');
+    rt_check($railCall(8,$railReq)['status']===404 && $railCalls===$before,'foreign owner still cannot fetch authorized publication');
+    $live=$railCall(7,$railReq)['body']['data'];
+    rt_check($railCalls===$before+2 && ($live['routes'][0]['rail_report']['status']??null)==='partial_cancellation'
+        && $live['routes'][1]['data_status']==='not_provided' && !isset($live['routes'][2]['rail_report'])
+        && $live['voice']['routes'][0]['status']==='unknown','authorized production path uses separate shared cache and no disabled provider');
+    $railCall(7,$railReq+['force'=>'1']);
+    rt_check($railCalls===$before+2,'authorized manual refresh reuses shared cache');
+    rt_check(count(glob($dir.'/publication-jr_west-*.bin'))===2
+        && count(glob($dir.'/publication-hiroden_tram-*'))===0,'publication cache namespace independent from candidate and disabled provider');
     echo "PASS: Traffic API owner boundary and cache integration\n";
 } finally {
     foreach (glob($dir.'/*') ?: [] as $f) { unlink($f); }

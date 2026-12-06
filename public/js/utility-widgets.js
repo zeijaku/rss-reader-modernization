@@ -2154,6 +2154,7 @@
             if (catalogFailed) { summary += '（一覧取得失敗・再取得してください）'; }
             if (matches.length > 100) { summary += '（先頭100件表示・検索で絞り込み）'; }
             if (providerInfo[$provider.val()] && providerInfo[$provider.val()].kind === 'link_only') { summary += '｜運行情報の自動取得未対応・公式リンクのみ利用可能'; }
+            if (providerInfo[$provider.val()] && providerInfo[$provider.val()].kind === 'rail_publication') { summary += '｜公式掲載情報を取得（現在の運行状態は未確認）'; }
             $('#trafficCatalogState').text(summary);
             $('#trafficCatalogRetry').prop('hidden',!catalogFailed);
         }
@@ -2200,7 +2201,7 @@
                     if (p && typeof p.provider_id === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(p.provider_id) && !Object.prototype.hasOwnProperty.call(providers,p.provider_id)) {
                         providers[p.provider_id] = String(p.name || p.provider_id);
                         providerInfo[p.provider_id] = p;
-                        $provider.append($('<option>').val(p.provider_id).text(providers[p.provider_id] + (p.kind === 'link_only' ? '（自動取得未対応）' : '')));
+                        $provider.append($('<option>').val(p.provider_id).text(providers[p.provider_id] + (p.kind === 'link_only' ? '（自動取得未対応）' : p.kind === 'rail_publication' ? '（公式掲載情報）' : '')));
                     }
                 });
                 ready = true; render();

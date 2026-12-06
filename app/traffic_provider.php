@@ -85,3 +85,20 @@ function traffic_provider_accepts_route(array $route): bool
     return $route['agency_id'] === $provider['fixed_agency_id']
         && array_key_exists($route['route_id'], $provider['fixed_routes']);
 }
+
+/** Private server opt-in. Missing/non-boolean flags fail closed. */
+function traffic_rail_publication_enabled(mixed $provider): bool
+{
+    return match ($provider) {
+        'jr_west' => defined('APP_TRAFFIC_JR_PUBLICATION_ENABLED') && APP_TRAFFIC_JR_PUBLICATION_ENABLED === true,
+        'hiroden_tram' => defined('APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED') && APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED === true,
+        default => false,
+    };
+}
+
+/** Keep fixed-route registry validation separate from public availability. */
+function traffic_provider_public_kind(array $provider): string
+{
+    return traffic_rail_publication_enabled($provider['id'] ?? null) && ($provider['kind'] ?? null) === 'link_only'
+        ? 'rail_publication' : $provider['kind'];
+}

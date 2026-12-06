@@ -32,7 +32,7 @@ function api_traffic_catalog(string $provider, TrafficFeedCache $cache, callable
 
 function api_traffic_provider_public(array $p): array
 {
-    return ['provider_id'=>$p['id'],'name'=>$p['name'],'mode'=>$p['mode'],'kind'=>$p['kind'],
+    return ['provider_id'=>$p['id'],'name'=>$p['name'],'mode'=>$p['mode'],'kind'=>traffic_provider_public_kind($p),
         'timezone'=>$p['timezone'],'official_url'=>$p['official_url']];
 }
 
@@ -76,9 +76,11 @@ function api_traffic_status_data(array $routes, TrafficFeedCache $cache, callabl
     foreach (api_traffic_group($routes) as $id=>$selected) {
         $p = traffic_provider($id);
         $meta = ['provider_id'=>$id,'cache'=>[],'sources'=>[],'catalog_valid'=>false,'evaluated_at'=>null];
-        // Internal fixture-only path. Public dispatch defaults to false and
-        // never derives this flag from request data. Default cache cannot fetch candidates.
-        if ($railCandidateTest && $p !== null && $p['kind'] === 'link_only'
+        // Only private server configuration enables live publication access.
+        // The internal test seam uses a distinct cache namespace and never
+        // derives its flag from request data.
+        $liveRail = traffic_rail_publication_enabled($id);
+        if (($railCandidateTest || $liveRail) && $p !== null && $p['kind'] === 'link_only'
             && traffic_rail_candidate_source($id,'rail_status') !== null) {
             $valid = [];
             foreach ($selected as $r) {
@@ -86,8 +88,10 @@ function api_traffic_status_data(array $routes, TrafficFeedCache $cache, callabl
                 if (traffic_provider_accepts_route($r)) { $valid[] = $r; }
             }
             if ($valid !== []) {
-                $master = $id === 'jr_west' ? $cache->getRailCandidate($id,'rail_master') : null;
-                $entry = $cache->getRailCandidate($id,'rail_status');
+                $readRail = static fn(string $kind): array => $railCandidateTest
+                    ? $cache->getRailCandidate($id,$kind) : $cache->getRailPublication($id,$kind);
+                $master = $id === 'jr_west' ? $readRail('rail_master') : null;
+                $entry = $readRail('rail_status');
                 $masterBody = $master !== null && in_array($master['state'],['hit','refreshed'],true) ? $master['body'] : null;
                 $snapshot = traffic_rail_candidate_snapshot($id,$valid,$entry,traffic_trip_time($clock()),$masterBody);
                 $meta = $snapshot['providers'][0];

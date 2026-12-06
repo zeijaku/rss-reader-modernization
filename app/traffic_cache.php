@@ -27,6 +27,9 @@ final class TrafficFeedCache
         $this->injectedFetch = $fetch !== null;
         $this->fetch = Closure::fromCallable($fetch ?? static function ($provider, $kind): array {
             require_once __DIR__ . '/traffic_fetch.php';
+            if (in_array($kind,['rail_master','rail_status'],true) && traffic_rail_publication_enabled($provider)) {
+                return traffic_fetch_rail_candidate($provider,$kind,'app_resolve_host_ips','app_curl_single_hop');
+            }
             return traffic_fetch_feed($provider, $kind);
         });
     }
@@ -186,10 +189,20 @@ final class TrafficFeedCache
             $source['retry_min_seconds'],$source['format']);
     }
 
-    private function getRegistered(string $provider, string $kind, ?TrafficGtfsCatalog $catalog, array $policy, int $retryMin, ?string $railFormat): array
+    /** Authorized production publications only. Test fixture cache remains separate. */
+    public function getRailPublication(mixed $provider, mixed $kind): array
+    {
+        $source = traffic_rail_candidate_source($provider,$kind);
+        if ($source === null || !traffic_rail_publication_enabled($provider)) { return $this->result('unsupported'); }
+        return $this->getRegistered($provider,$kind,null,
+            [$source['refresh_seconds'],$source['retain_seconds'],$source['max_bytes']],
+            $source['retry_min_seconds'],$source['format'],'publication-');
+    }
+
+    private function getRegistered(string $provider, string $kind, ?TrafficGtfsCatalog $catalog, array $policy, int $retryMin, ?string $railFormat, string $railPrefix = 'candidate-'): array
     {
         if (!$this->directory()) { return $this->result('cache_error'); }
-        $base = $this->dir.'/'.($railFormat !== null ? 'candidate-' : '').$provider.'-'.$kind;
+        $base = $this->dir.'/'.($railFormat !== null ? $railPrefix : '').$provider.'-'.$kind;
         $path = $base.'.bin'; $statePath = $base.'.state';
         $now = $this->now();
         $entry = $this->read($path, $provider, $kind, $now, $policy);

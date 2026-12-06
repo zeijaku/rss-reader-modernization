@@ -48,6 +48,11 @@ return [
     'REGISTRATION_RATE_BLOCK_SECONDS' => '900',
     'APP_API_MAX_REQUEST_BYTES' => '1048576',
 
+    // V1.59 rail publication opt-in: keep false until source authorization
+    // and deployment network checks have passed, independently per operator.
+    'APP_TRAFFIC_JR_PUBLICATION_ENABLED' => false,
+    'APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED' => false,
+
     // Optional safe outbound RSS fetch tuning (SB-09 defaults shown).
     'APP_HTTP_CONNECT_TIMEOUT_MS' => '3000',
     'APP_HTTP_TIMEOUT_MS' => '8000',
