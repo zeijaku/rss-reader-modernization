@@ -217,3 +217,68 @@ function disaster_extra_reduce(array $reports,int $now): array
     usort($out,static fn($a,$b)=>[$b['region_match']!=='unconfirmed',$b['reported_at'],$b['source_url']]<=>[$a['region_match']!=='unconfirmed',$a['reported_at'],$a['source_url']]);
     return ['reports'=>$out,'partial'=>$partial];
 }
+
+/** Separate quotas keep urgent categories from being displaced by routine ash forecasts.
+ * Feed retention is not a durable warning registry; all returned reports are dated evidence.
+ */
+function disaster_extra_bucket(string $code): string
+{
+    if(str_starts_with($code,'VPTW'))return 'typhoon';
+    if(in_array($code,['VFVO50','VFVO56'],true))return 'volcano_warning';
+    if(str_starts_with($code,'VFVO'))return 'volcano_detail';
+    if(in_array($code,['VYSE50','VYSE51','VYSE60'],true))return 'earthquake_advisory';
+    if($code==='VYSE52')return 'earthquake_explanation';
+    if(in_array($code,['VPBS50','VPHW50','VPHW51','VPOA50'],true))return 'weather_bulletin';
+    return 'weather_explanation';
+}
+
+function disaster_extra_snapshot(array $cfg,?DisasterSource $source=null,?callable $clock=null): array
+{
+    $source??=new DisasterSource();$clock??='time';$now=(int)$clock();$start=microtime(true);
+    $cats=array_values(array_intersect($cfg['categories'],['typhoon','volcano','other']));
+    if($cats===[])return ['data_status'=>'not_configured','categories'=>[],'reports'=>[],'sources'=>[],'complete'=>false,'limited'=>false];
+    $entries=[];$feeds=[];$partial=false;$limited=false;$attempts=0;
+    $types=disaster_extra_types();
+    $load=static function($name)use($source,$types,$cats,&$entries,&$feeds,&$partial){
+        $f=$source->feed($name);$feeds[$name]=array_diff_key($f,['entries'=>true]);
+        if($f['data_status']!=='retrieved'||!is_array($f['entries']))$partial=true;
+        foreach($f['entries']??[] as $e)if(in_array($types[$e['code']]??'', $cats,true))$entries[$e['url']]=$e;
+    };
+    if(in_array('volcano',$cats,true)||in_array('other',$cats,true))$load('eqvol.xml');
+    if(in_array('typhoon',$cats,true)||in_array('other',$cats,true))$load('extra.xml');
+    if(in_array('other',$cats,true))$load('regular.xml');
+    // Retain a bounded history even if an urgent telegram has left the high-frequency feed.
+    foreach(['eqvol.xml'=>'eqvol_l.xml','extra.xml'=>'extra_l.xml','regular.xml'=>'regular_l.xml'] as $high=>$long){
+        if(!isset($feeds[$high]))continue;
+        if(microtime(true)-$start>=6||!$source->timeAvailable()){$partial=true;$limited=true;continue;}
+        $load($long);
+    }
+    $buckets=[];$quotas=['typhoon'=>6,'volcano_warning'=>4,'earthquake_advisory'=>4,'weather_bulletin'=>4,'volcano_detail'=>4,'earthquake_explanation'=>1,'weather_explanation'=>2];
+    $context=disaster_seismic_region_context($cfg['regions']);$map=disaster_seismic_region_map();$offices=['010000'=>true];
+    foreach($cfg['regions'] as $r)if($r['scope']==='office')$offices[$r['code']]=true;
+    foreach($context['cities'] as $city=>$matched)if(isset($map[$city]))$offices[$map[$city][3]]=true;
+    foreach($entries as $e)$buckets[disaster_extra_bucket($e['code'])][]=$e;
+    foreach($buckets as $bucket=>&$list){
+        $preferLocal=in_array($bucket,['weather_bulletin','weather_explanation'],true);
+        usort($list,static fn($a,$b)=>[$preferLocal&&isset($offices[$b['office_code']]),$b['updated_at'],$b['url']]<=>[$preferLocal&&isset($offices[$a['office_code']]),$a['updated_at'],$a['url']]);
+        if(count($list)>$quotas[$bucket]){$limited=true;$list=array_slice($list,0,$quotas[$bucket]);}
+    }unset($list);
+    $queue=[];
+    // Round robin with priority order: do not allow one routine product family to use every slot.
+    for($i=0;$i<6;$i++)foreach($quotas as $bucket=>$limit)if(isset($buckets[$bucket][$i]))$queue[]=$buckets[$bucket][$i];
+    $reports=[];
+    foreach($queue as $e){
+        if(microtime(true)-$start>=10||!$source->timeAvailable()||$attempts>=16){$limited=true;$partial=true;break;}
+        $attempts++;$d=$source->detail($e['url']);
+        if($d['data_status']!=='retrieved'||!is_string($d['xml']))$partial=true;
+        if(!is_string($d['xml']))continue;
+        try{
+            $r=disaster_extra_report($d['xml'],$e['url'],$cfg['regions']);
+            if($r!==null){$r['data_status']=$d['data_status'];$r['fetched_at']=$d['fetched_at'];$reports[]=$r;}
+        }catch(RuntimeException|InvalidArgumentException){$partial=true;}
+        unset($d);
+    }
+    $reduced=disaster_extra_reduce($reports,$now);
+    return ['data_status'=>($partial||$limited||$reduced['partial'])?'partial':'retrieved','categories'=>$cats,
+        'reports'=>$reduced['reports'],'sources'=>$feeds,'complete'=>false,'limited'=>$limited,'attempted_details'=>$attempts,'evaluated_at'=>$now];
+}

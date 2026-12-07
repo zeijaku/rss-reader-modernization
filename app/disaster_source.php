@@ -11,7 +11,11 @@ final class DisasterSource
     private JmaXmlCache $cache;
     private array $published=[];
 
-    public function __construct(?JmaXmlCache $cache=null) { $this->cache=$cache??new JmaXmlCache(); }
+    public function __construct(?JmaXmlCache $cache=null,private ?float $deadline=null) { $this->cache=$cache??new JmaXmlCache(); }
+    public function timeAvailable(): bool { return $this->deadline===null||microtime(true)<$this->deadline; }
+    private function budgetMetadata(): array {
+        return ['state'=>'budget_exhausted','data_status'=>'unknown','fetched_at'=>null,'source_updated_at'=>null,'retry_at'=>0,'error_code'=>'request_time_limit'];
+    }
 
     private function metadata(array $r): array
     {
@@ -25,6 +29,7 @@ final class DisasterSource
     public function feed(string $name): array
     {
         if (!in_array($name,jma_feed_names(),true)) { throw new InvalidArgumentException('Unknown JMA feed.'); }
+        if(!$this->timeAvailable())return $this->budgetMetadata()+['entries'=>null];
         $url=JMA_XML_BASE.'feed/'.$name;
         $r=$this->cache->get($url);$meta=$this->metadata($r);
         if (!is_string($r['body'])) { return $meta+['entries'=>null]; }
@@ -47,6 +52,7 @@ final class DisasterSource
     public function detail(string $url): array
     {
         if (!isset($this->published[$url])) { throw new InvalidArgumentException('JMA detail was not discovered in a feed.'); }
+        if(!$this->timeAvailable())return $this->budgetMetadata()+['xml'=>null,'control_status'=>null];
         $r=$this->cache->get($url);$meta=$this->metadata($r);
         if (!is_string($r['body'])) { return $meta+['xml'=>null,'control_status'=>null]; }
         try {

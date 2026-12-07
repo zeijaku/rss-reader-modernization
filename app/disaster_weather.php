@@ -291,10 +291,12 @@ function disaster_weather_snapshot(array $cfg,?DisasterSource $source=null,?call
 
 function disaster_combined_snapshot(array $cfg): array
 {
-    $source=new DisasterSource();
-    // Prioritize warning acquisition; the seismic snapshot preserves its own bounded limits.
+    require_once __DIR__.'/disaster_extra.php';
+    // Shared overall deadline; each transfer is still bounded by the common HTTP timeout.
+    $source=new DisasterSource(null,microtime(true)+22);
     $weather=disaster_weather_snapshot($cfg,$source);
     $seismic=disaster_seismic_snapshot($cfg,$source);
     $seismic['weather']=$weather;
+    $seismic['extra']=disaster_extra_snapshot($cfg,$source);
     return $seismic;
 }
