@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 89987da75f1c5215f93f6a2d29750bcaa2e70a6a
+          ref: 17fa22d954826c332fa854775d1b94ac440fbc70
           persist-credentials: false
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 89987da75f1c5215f93f6a2d29750bcaa2e70a6a
+          ref: 17fa22d954826c332fa854775d1b94ac440fbc70
           persist-credentials: false
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
@@ -84,7 +84,7 @@ jobs:
               $s=disaster_weather_snapshot(['categories'=>['weather','landslide','flood'],'regions'=>[['scope'=>'municipality','code'=>'3410100'],['scope'=>'office','code'=>'340000'],['scope'=>'office','code'=>'011000']]],new DisasterSource($cache));
               echo 'LIVE_WEATHER '.json_encode(array_diff_key($s,['sources'=>true]),JSON_UNESCAPED_UNICODE).PHP_EOL;
               echo 'LIVE_METRICS calls='.$calls.' memory='.memory_get_peak_usage(true).PHP_EOL;
-              if($s['catalog_count']<2000||count($s['regions'])!==3||$s['aggregate_at']===null)throw new RuntimeException('live aggregate missing');
+              if($s['catalog_count']<2000||count($s['regions'])!==3||$s['aggregate_at']===null||$s['catalog_published']!==true||disaster_runtime_catalog_read($dir)===null)throw new RuntimeException('live aggregate missing');
               $source=new DisasterSource($cache);$feed=$source->feed('extra_l.xml');$done=0;
               foreach($feed['entries']??[] as $e){
                   if(!preg_match('/^VXKO[5-8][0-9]$/D',$e['code']))continue;
@@ -96,3 +96,25 @@ jobs:
               echo 'LIVE_FLOOD_COUNT '.$done.PHP_EOL;
           }finally{foreach(glob($dir.'/*')?:[] as $p)@unlink($p);@rmdir($dir);}
           PHP
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 17fa22d954826c332fa854775d1b94ac440fbc70
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+      - run: |
+          set -eu
+          test_dir="$RUNNER_TEMP/rss-disaster-browser"
+          npm install --prefix "$test_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CODEX_PRIMARY_RUNTIME_NODE_MODULES="$test_dir/node_modules"
+          if command -v google-chrome >/dev/null 2>&1; then
+            export GAME_TEST_CHROME="$(command -v google-chrome)"
+          else
+            "$test_dir/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          node tests/test_current_disaster_status_browser.js
