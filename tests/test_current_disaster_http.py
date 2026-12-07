@@ -69,6 +69,8 @@ with tempfile.TemporaryDirectory(prefix='rss-disaster-http-') as tmp:
             check(call(fields={'action':'disaster.regions','csrf_token':'0'*64})[0]==403,'CSRF boundary')
             status,r=api('disaster.regions')
             check(status==200 and len(r['data']['regions'])>=2000,'authenticated packaged region catalog')
+            h=r['data']['hierarchy'];keys=[k for p in h['prefectures'] for k in p['keys']]+h['unmapped']
+            check(len(h['prefectures'])==47 and len(keys)==len(set(keys))==len(r['data']['regions']),'packaged tree covers catalog exactly')
             cfg={'schema':1,'title':'D8 fixture','regions':[{'scope':'municipality','code':'3410100'}],'categories':['earthquake']}
             fields=dict(widget_location=0,widget_width=2,widget_height=1,widget_style='info',disaster_config=json.dumps(cfg))
             status,r=api('widget.disaster.create',**fields)

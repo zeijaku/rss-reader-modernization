@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
                      'tests/test_current_traffic_http.py', 'tests/traffic_http_router.php',
                      'tests/test_current_traffic_load.php', 'tests/test_current_traffic_concurrency.py']
     disaster_runtime = sorted(p.relative_to(root).as_posix() for p in (root/'app').glob('disaster*.php'))
-    disaster_runtime += ['app/jma_xml.php','app/jma_xml_cache.php','app/api/disaster.php','app/data/disaster_jma_regions.json','app/data/disaster_jma_seismic_regions.json','public/js/disaster-status.js','public/js/disaster-widget.js']
+    disaster_runtime += ['app/jma_xml.php','app/jma_xml_cache.php','app/api/disaster.php','app/data/disaster_jma_regions.json','app/data/disaster_jma_seismic_regions.json','app/data/disaster_jma_prefectures.json','public/js/disaster-status.js','public/js/disaster-widget.js']
     disaster_tests = ['tests/test_current_disaster_http.py','tests/fixtures/disaster_http_seed.php','tests/test_current_disaster_voice.php']
     for kind in ('runtime', 'complete'):
         complete = kind == 'complete'

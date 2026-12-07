@@ -64,13 +64,18 @@
                 var grouped=new Map();
                 towns.forEach(function(r){
                     var city=Object.prototype.hasOwnProperty.call(cities,key(r))&&typeof cities[key(r)]==='string'?cities[key(r)]:null;
-                    if(!city){regionOption($parent,r);return;}
+                    if(!city)return;
                     if(!grouped.has(city))grouped.set(city,[]);
                     grouped.get(city).push(r);
                 });
-                grouped.forEach(function(rows,city){
+                // Render city groups at their first catalog position rather than after every municipality.
+                var displayed=new Set();
+                towns.forEach(function(r){
+                    var city=Object.prototype.hasOwnProperty.call(cities,key(r))&&typeof cities[key(r)]==='string'?cities[key(r)]:null;
+                    if(!city){regionOption($parent,r);return;}
+                    if(displayed.has(city))return;displayed.add(city);
                     var bid='city:'+prefId+':'+city,$city=branch($parent,city,bid,!!q||opened.has(bid));
-                    rows.forEach(function(r){regionOption($city,r);});
+                    grouped.get(city).forEach(function(a){regionOption($city,a);});
                 });
                 ['primary','group'].forEach(function(s){
                     var list=rows.filter(function(r){return r.scope===s;});if(!list.length)return;

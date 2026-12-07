@@ -169,6 +169,7 @@ jobs:
           node tests/test_current_disaster_widget_browser.js
           node tests/test_current_disaster_status_browser.js
           node tests/test_current_disaster_display_browser.js
+          node tests/test_current_disaster_region_tree_browser.js
           node tests/test_current_traffic_responsive_browser.js
           node tests/test_current_secondary_dashboard_browser.js
           node tests/test_current_account_tabs_browser.js
