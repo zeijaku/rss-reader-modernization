@@ -89,7 +89,9 @@ function disaster_parse_seismic(string $xml,string $url): ?array
         'title'=>disaster_seismic_text($h->Title),'headline'=>disaster_seismic_text($h->Headline->children(DISASTER_HEAD_NS)->Text,4096),
         'source_url'=>$url,'expires_at'=>jma_timestamp((string)$h->ValidDateTime),
         'occurred_at'=>null,'hypocenter'=>null,'magnitude'=>null,'depth_km'=>null,'depth_text'=>null,
-        'max_intensity'=>null,'cities'=>[],'intensity_areas'=>[],'tsunami_areas'=>[],'tsunami_comment'=>null];
+        'max_intensity'=>null,'cities'=>[],'intensity_areas'=>[],'tsunami_areas'=>[],'tsunami_observations'=>[],'tsunami_comment'=>null,
+        'body_text'=>disaster_seismic_text($one('/r:Report/s:Body/s:Text'),4096),
+        'event_ids'=>preg_split('/\s+/',trim($event),-1,PREG_SPLIT_NO_EMPTY)];
     if ($type==='取消') return $out; // A cancellation is not a warning lift or a safety statement.
     $b=$body->children(DISASTER_SEISMIC_NS);
     $quake=$one('/r:Report/s:Body/s:Earthquake');
@@ -144,6 +146,27 @@ function disaster_parse_seismic(string $xml,string $url): ?array
             if(count($out['tsunami_areas'])>100) throw new RuntimeException('Too many tsunami areas.');
         }
         if ($category==='tsunami'&&$out['tsunami_areas']===[]) throw new RuntimeException('Missing tsunami forecast areas.');
+        if ($category==='tsunami_observation') {
+            foreach ($x->xpath('/r:Report/s:Body/s:Tsunami/s:Observation/s:Item')?:[] as $item) {
+                $item->registerXPathNamespace('s',DISASTER_SEISMIC_NS);
+                $areaName=disaster_seismic_text(($item->xpath('s:Area/s:Name')?:[])[0]??null);
+                foreach ($item->xpath('s:Station')?:[] as $station) {
+                    $station->registerXPathNamespace('s',DISASTER_SEISMIC_NS);
+                    $station->registerXPathNamespace('e',DISASTER_ELEMENT_NS);
+                    $get=static fn(string $p)=>($station->xpath($p)?:[])[0]??null;
+                    $name=disaster_seismic_text($get('s:Name'),512);
+                    if ($name===null) continue;
+                    $height=$get('s:MaxHeight/e:TsunamiHeight');
+                    $out['tsunami_observations'][]=['area_name'=>$areaName,'station_name'=>$name,
+                        'observed_at'=>jma_timestamp((string)$get('s:MaxHeight/s:DateTime')),
+                        'first_arrival_at'=>jma_timestamp((string)$get('s:FirstHeight/s:ArrivalTime')),
+                        'height_m'=>$height!==null?disaster_seismic_number($height,0,100):null,
+                        'height_description'=>$height!==null?disaster_seismic_text($height->attributes()['description']):null,
+                        'condition'=>disaster_seismic_text($get('s:MaxHeight/s:Condition'))];
+                    if(count($out['tsunami_observations'])>300) throw new RuntimeException('Too many tsunami stations.');
+                }
+            }
+        }
     }
     return $out;
 }
@@ -156,15 +179,30 @@ function disaster_seismic_reduce(array $reports,array $regions): array
 {
     $latest=[];$conflict=false;
     $priority=['発表'=>0,'訂正'=>1,'取消'=>2];
+    $unique=[];
+    foreach ($reports as $r) if ($r!==null) $unique[$r['source_url']]=$r;
+    $reports=array_values($unique);
+    $order=static fn($r)=>[$r['reported_at'],$r['published_at'],$r['serial']??0,$priority[$r['info_type']]];
+    usort($reports,static fn($a,$b)=>[$order($a),$a['source_url']]<=>[$order($b),$b['source_url']]);
     foreach ($reports as $r) {
-        if ($r===null) continue;
-        $key=$r['code'].':'.$r['event_id'];
-        $old=$latest[$key]??null;
-        if ($old!==null&&$old['source_url']===$r['source_url']) continue;
-        $a=[$r['reported_at'],$r['published_at'],$r['serial']??0,$priority[$r['info_type']]];
-        $b=$old===null?null:[$old['reported_at'],$old['published_at'],$old['serial']??0,$priority[$old['info_type']]];
-        if ($b!==null&&$a===$b) { $conflict=true; if(strcmp($r['source_url'],$old['source_url'])<=0) continue; }
-        if ($b===null||$a>=$b) $latest[$key]=$r;
+        $ids=$r['event_ids'];$prior=[];
+        // A new tsunami telegram may explicitly list more than one event ID.
+        // Match only identical IDs in the same telegram family, not nearby times.
+        foreach ($latest as $key=>$old) {
+            if ($old['code']!==$r['code']||array_intersect($old['event_ids'],$ids)===[]) continue;
+            $ids=array_values(array_unique(array_merge($ids,$old['event_ids'])));
+            if ($order($r)===$order($old)) $conflict=true;
+            if ($r['category']==='tsunami'&&$r['info_type']!=='取消'&&$old['info_type']!=='取消') {
+                foreach (array_merge($old['prior_tsunami_areas']??[],$old['tsunami_areas']) as $a) {
+                    $prior[$a['code']]=$a+['last_reported_at'=>$old['reported_at']];
+                }
+            }
+            unset($latest[$key]);
+        }
+        sort($ids,SORT_STRING);$r['event_ids']=$ids;
+        foreach ($r['tsunami_areas'] as $a) unset($prior[$a['code']]);
+        $r['prior_tsunami_areas']=array_values(array_filter($prior,static fn($a)=>in_array($a['status'],['major_warning','warning','advisory'],true)));
+        $latest[$r['code'].':'.implode(' ',$ids)]=$r;
     }
     $events=array_values($latest);
     usort($events,static fn($a,$b)=>[$b['reported_at'],$b['published_at'],$b['source_url']]<=>[$a['reported_at'],$a['published_at'],$a['source_url']]);
@@ -172,6 +210,7 @@ function disaster_seismic_reduce(array $reports,array $regions): array
         $r['matched_regions']=disaster_seismic_matches($regions,$r['cities']);
         $r['local_observations']=array_values(array_filter($r['cities'],static fn($c)=>in_array(['scope'=>'municipality','code'=>$c['code']],$r['matched_regions'],true)));
         $r['region_match']=$r['matched_regions']!==[]?'exact_municipality':'unconfirmed';
+        // A displayed warning describes the latest acquired report, never a live safety guarantee.
         unset($r['cities']); // no national municipality payload; keep regional measurements and official regional summaries.
     }
     unset($r);
