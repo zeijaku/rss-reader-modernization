@@ -28,6 +28,12 @@ jobs:
           php tests/test_current_disaster_widget.php
           php tests/test_current_disaster_voice.php
           php tests/test_current_disaster_display.php
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('tests/test_current_disaster_http.py')
+          s=p.read_text().replace("check(call('GET',path=path)[0]==404,'private path unavailable '+path)","status, headers, raw=call('GET',path=path); print('PRIVATE_PATH_DIAG',path,status,headers.get('Content-Type'),repr(raw[:200])); check(status==404,'private path unavailable '+path)")
+          p.write_text(s)
+          PY
           python3 tests/test_current_disaster_http.py
           python3 tests/test_current_package_private_state.py
   official:
