@@ -56,7 +56,7 @@ const catalog={regions:data.regions.map(([scope,code,name])=>({scope,code,name})
             assert.equal(create.payload.widget_location,'2');
             assert.deepEqual(JSON.parse(create.payload.disaster_config).regions,[{scope:'municipality',code:'3410100'},{scope:'office',code:'340000'}]);
             assert.equal(await page.locator('#disasterSettingsForm [type=submit]').isDisabled(),true);
-            await page.evaluate(()=>rejectRequest());
+            await page.evaluate(()=>{rejectRequest();});
             assert.match(await page.locator('#disasterSettingsError').innerText(),/通信失敗/);
             await page.evaluate(()=>hideModal());
             await page.waitForFunction(()=>!$('#registerDisasterWidget').hasClass('show')&&!document.body.classList.contains('modal-open'));
