@@ -770,14 +770,14 @@
 .disaster-card .information-widget-inner { min-width: 0; }
 .disaster-card .information-widget-body { min-width: 0; overflow-wrap: anywhere; }
 #main-content .dashboard-grid > .disaster-card > .information-widget-inner {
-    height: var(--dashboard-card-height, 24rem);
+    height: 320px;
     min-height: 0;
     max-height: 70vh;
     display: flex;
     flex-direction: column;
 }
 #main-content .dashboard-grid > .disaster-card[data-widget-height="2"] > .information-widget-inner {
-    height: calc(2 * var(--dashboard-card-height, 24rem));
+    height: 648px !important;
     max-height: 85vh;
 }
 #main-content .disaster-card .information-widget-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }

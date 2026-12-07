@@ -201,6 +201,7 @@
             var tone=r.state==='unconfirmed'||r.stale?'unknown':historyState(r)?'history':r.priority>=4?'high':r.priority===3?'warning':r.priority===2?'attention':'info';
             var $labels=$('<div>').addClass('disaster-entry-labels').appendTo($row);
             $('<span>').addClass('disaster-pill disaster-tone-'+tone).text(stateNames[r.state]).appendTo($labels);
+            if(r.priority>=3&&!historyState(r))$('<span>').addClass('disaster-pill disaster-tone-'+(r.priority>=4?'high':'warning')).text(r.priority>=4?'優先度：最優先':'優先度：高').appendTo($labels);
             $('<span>').addClass('small').text(categoryNames[r.category]).appendTo($labels);
             if(r.region_rank===2)$('<span>').addClass('disaster-pill disaster-tone-local').text('登録地域一致').appendTo($labels);
             else if(r.region_rank===1)$('<span>').addClass('disaster-pill disaster-tone-local').text('地域関連').appendTo($labels);
@@ -222,7 +223,7 @@
         function render($card,d){
             if(!d||!d.presentation||d.presentation.schema!==1){renderLegacy($card,d);return;}
             var s=states.get($card[0]);if(!s)return;
-            var p=d.presentation,h=p.history||{},items=validRows(p.items),prior=validRows(h.unconfirmed),history=validRows(h.records);
+            var p=d.presentation,h=p.history||{},superseded=new Set(h.superseded||[]),items=validRows(p.items).filter(function(r){return !superseded.has(r.revision);}),prior=validRows(h.unconfirmed),history=validRows(h.records);
             s.display=s.display||{category:'all',region:'all',tab:'current'};
             var view=s.display,$body=$card.find('.disaster-seismic-status');
             var openKeys=new Set($body.find('.disaster-entry-details[open]').map(function(){return $(this).closest('.disaster-entry').attr('data-disaster-revision');}).get());
@@ -235,6 +236,7 @@
             var incomplete=Object.keys(health).some(function(k){return health[k].status!=='retrieved'||health[k].limited;});
             line($status,'最終確認した電文（現在の安全を示すものではありません）','fw-semibold');
             line($status,'確認時刻：'+time(d.evaluated_at),'text-muted');
+            if(s.failed)line($status,'更新失敗：表示中の情報は最新ではありません。公式情報を確認してください。','fw-semibold');
             if(incomplete)line($status,'一部未確認・取得失敗・取得上限あり。公式情報を確認してください。','fw-semibold');
             if(h.storage_status!=='stored')line($status,'履歴保存：'+(h.storage_status==='busy'?'他の更新処理中':h.storage_status==='rebuilt'?'破損した履歴を再生成':'利用不可')+'。過去情報が欠ける可能性があります。','fw-semibold');
             if(h.truncated)line($status,'履歴の保存上限に達しています。','text-muted');
@@ -307,10 +309,11 @@
             req.done(function(response){
                 if(epoch!==s.epoch||!el.isConnected)return;
                 var d=common.responseData(response);
-                if(!d||String(d.widget_id)!==id){render($card,null);return;}
-                render($card,d);
+                if(!d||String(d.widget_id)!==id){s.failed=true;if(s.snapshot)render($card,s.snapshot);else render($card,null);return;}
+                s.failed=false;s.snapshot=d;render($card,d);
             }).fail(function(xhr,status){
                 if(epoch!==s.epoch||!el.isConnected||status==='abort')return;
+                s.failed=true;
                 $body.find('.disaster-refresh-note').remove();
                 line($body,'更新失敗：表示中の情報は最新ではありません。公式情報を確認してください。','small fw-semibold text-warning disaster-refresh-note');
             }).always(function(){
@@ -331,7 +334,7 @@
         $(document).on('click.disasterStatus','.disaster-refresh-trigger',function(){var el=$(this).closest('.disaster-card')[0],s=states.get(el);if(s)load(el,s,true);});
         $(document).on('disaster:settings-changed.disasterStatus','.disaster-card',function(){
             var s=states.get(this);if(!s)return;
-            stop(this,s);s.next=0;s.auto=0;s.display=null;
+            stop(this,s);s.next=0;s.auto=0;s.display=null;s.snapshot=null;s.failed=false;
             $(this).find('.disaster-seismic-status').empty().text('設定変更後の情報は未取得です。');load(this,s,false);
         });
         $(document).on('visibilitychange.disasterStatus',function(){

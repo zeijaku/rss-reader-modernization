@@ -126,7 +126,7 @@ function disaster_display_index(array $snapshot,array $cfg): array
         }
         if(($r['info_type']??'')==='取消'){$state='cancelled';$rank=1;}
         elseif(($r['validity']??'')==='expired')$state='expired';
-        elseif($rank>=3)$state='warning_reported';
+        elseif($rank>=3||($r['category']==='volcano'&&($r['code']??'')==='VFVO50'&&$rank>=2))$state='warning_reported';
         $key=($r['category']==='typhoon'?'typhoon':($r['code']??'')).':'.($r['office_code']??'').':'.($r['identity']??$r['source_url']??'');
         $add(disaster_display_item($r['category'],$key,$r,$r['title']??$r['official_title']??'防災情報',$summary,$rank,disaster_display_region_rank($r['region_match']??''),$state,['kind'=>'extra','index'=>$i],$labels));
     }
@@ -183,6 +183,11 @@ function disaster_history_merge(array $old,array $items,int $now): array
     usort($ordered,static fn($a,$b)=>[$b['reported_at'],$b['state']==='cancelled',$b['state']==='lifted',$b['last_seen_at'],$b['revision']]<=>[$a['reported_at'],$a['state']==='cancelled',$a['state']==='lifted',$a['last_seen_at'],$a['revision']]);
     $latest=[];$warnings=[];
     foreach($ordered as $r){$latest[$r['key']]??=$r;if($r['state']==='warning_reported'||($r['state']==='unconfirmed'&&$r['priority']>=2))$warnings[$r['key']]??=$r;}
+    $superseded=[];
+    foreach($items as $r){
+        $l=$latest[$r['key']]??null;
+        if($l!==null&&$l['reported_at']>$r['reported_at'])$superseded[]=$r['revision'];
+    }
     $unconfirmed=[];
     foreach($warnings as $key=>$r){
         $l=$latest[$key];
@@ -199,5 +204,5 @@ function disaster_history_merge(array $old,array $items,int $now): array
     $keep=array_slice($keep,0,DISASTER_HISTORY_LIMIT,true);
     $history=array_values($keep);
     usort($history,static fn($a,$b)=>[$b['reported_at'],$b['revision']]<=>[$a['reported_at'],$a['revision']]);
-    return ['records'=>$history,'unconfirmed'=>array_slice($unconfirmed,0,DISASTER_HISTORY_LIMIT),'truncated'=>$truncated];
+    return ['records'=>$history,'unconfirmed'=>array_slice($unconfirmed,0,DISASTER_HISTORY_LIMIT),'truncated'=>$truncated,'superseded'=>array_values(array_unique($superseded))];
 }
