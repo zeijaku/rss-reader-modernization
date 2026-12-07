@@ -1,0 +1,55 @@
+name: D1 Disaster focused checks
+on:
+  push:
+    branches:
+      - test/v1.60-d1-focused
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        php: ['8.1','8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 36fd1e24af9b8a0278565bc8687869def4d1523a
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, mbstring, pdo_sqlite, simplexml
+          coverage: none
+      - name: Verify D1 API, region catalog, database and audit inventory
+        run: |
+          set -eu
+          for f in app/disaster.php app/api/disaster.php app/api.php app/bootstrap.php app/dashboard_widget.php app/information_widget.php app/view/dashboard_widgets.php app/view/dashboard_modals.php public/index.php tests/test_current_disaster_widget.php; do php -l "$f"; done
+          php tests/test_current_disaster_widget.php
+          python3 tests/test_current_authorization_inventory.py
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 36fd1e24af9b8a0278565bc8687869def4d1523a
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+      - name: Test new settings UI
+        run: |
+          set -eu
+          node --check public/js/disaster-widget.js
+          node --check public/js/utility-widgets.js
+          test_dir="$RUNNER_TEMP/rss-disaster-browser"
+          npm install --prefix "$test_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CODEX_PRIMARY_RUNTIME_NODE_MODULES="$test_dir/node_modules"
+          if command -v google-chrome >/dev/null 2>&1; then
+            export GAME_TEST_CHROME="$(command -v google-chrome)"
+          else
+            "$test_dir/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          node tests/test_current_disaster_widget_browser.js
