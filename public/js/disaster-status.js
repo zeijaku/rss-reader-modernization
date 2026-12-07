@@ -240,6 +240,7 @@
             if(incomplete)line($status,'一部未確認・取得失敗・取得上限あり。公式情報を確認してください。','fw-semibold');
             if(h.storage_status!=='stored')line($status,'履歴保存：'+(h.storage_status==='busy'?'他の更新処理中':h.storage_status==='rebuilt'?'破損した履歴を再生成':'利用不可')+'。過去情報が欠ける可能性があります。','fw-semibold');
             if(h.truncated)line($status,'履歴の保存上限に達しています。','text-muted');
+            if(h.conflict)line($status,'同じ発表順序で異なる電文が確認されました。最新の状態は公式情報で確認してください。','fw-semibold');
             var $health=$('<details>').addClass('disaster-source-health').appendTo($status);
             $('<summary>').text('情報源の取得状況').appendTo($health);
             Object.keys(groups).forEach(function(k){

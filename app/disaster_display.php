@@ -36,7 +36,8 @@ function disaster_display_item(string $category,string $identity,array $r,string
     $rev=hash('sha256',json_encode([$key,$stamp,$title,$summary,$rank,$state,$r['info_type']??'発表',
         $r['official_code']??null,$r['serial']??null,$ref['kind']==='weather'?null:$url],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
     return ['key'=>$key,'revision'=>$rev,'category'=>$category,'title'=>$title,'summary'=>$summary,
-        'priority'=>$rank,'region_rank'=>$local,'state'=>$state,'reported_at'=>$stamp,'source_url'=>$url,
+        'priority'=>$rank,'region_rank'=>$local,'state'=>$state,'reported_at'=>$stamp,'published_at'=>is_int($r['published_at']??null)?$r['published_at']:$stamp,
+        'serial'=>is_int($r['serial']??null)?$r['serial']:0,'info_type'=>in_array($r['info_type']??null,['発表','訂正','取消'],true)?$r['info_type']:'発表','source_url'=>$url,
         'region_labels'=>array_slice(array_values(array_unique(array_filter(array_map(static fn($v)=>disaster_display_text($v,100),$regions)))),0,10),
         'stale'=>($r['data_status']??'retrieved')!=='retrieved','ref'=>$ref];
 }
@@ -158,11 +159,19 @@ function disaster_history_record_valid(array $r,int $now): bool
         ||!is_int($r['region_rank']??null)||$r['region_rank']<0||$r['region_rank']>2
         ||!in_array($r['state']??null,['reported','warning_reported','unconfirmed','lifted','cancelled','expired'],true)
         ||!is_int($r['reported_at']??null)||$r['reported_at']<1||$r['reported_at']>$now+300
+        ||!is_int($r['published_at']??null)||$r['published_at']<1||$r['published_at']>$now+300
+        ||!is_int($r['serial']??null)||$r['serial']<0||$r['serial']>999999999||!in_array($r['info_type']??null,['発表','訂正','取消'],true)
         ||!is_int($r['last_seen_at']??null)||$r['last_seen_at']<1||$r['last_seen_at']>$now+300
         ||!is_bool($r['stale']??null)||!is_array($r['region_labels']??null)||count($r['region_labels'])>10
         ||(jma_xml_policy($r['source_url']??null)['kind']??null)!=='detail')return false;
     foreach($r['region_labels'] as $l)if(!is_string($l)||strlen($l)>400)return false;
     return true;
+}
+
+/** Order by official evidence, never by when the user happened to refresh. */
+function disaster_history_order(array $r): array
+{
+    return [$r['reported_at'],$r['published_at'],$r['serial'],['発表'=>0,'訂正'=>1,'取消'=>2][$r['info_type']]];
 }
 
 /** History is acquired evidence, not an authoritative active-alert database.
@@ -175,24 +184,32 @@ function disaster_history_merge(array $old,array $items,int $now): array
     foreach($items as $r){
         $current[$r['revision']]=true;$record=$r;unset($record['ref']);
         $record['last_seen_at']=$now;
-        if(disaster_history_record_valid($record,$now)&&$record['reported_at']>=$now-DISASTER_HISTORY_TTL)$records[$record['revision']]=$record;
+        if(disaster_history_record_valid($record,$now)&&$record['reported_at']>=$now-DISASTER_HISTORY_TTL){
+            $existing=$records[$record['revision']]??null;
+            if($existing===null||disaster_history_order($record)>=disaster_history_order($existing))$records[$record['revision']]=$record;
+            else $records[$record['revision']]['last_seen_at']=$now;
+        }
     }
     // Latest evidence and latest prior warning for each identity. A cancellation
     // does not imply that the warning is lifted; retain prior warning as unknown.
     $ordered=array_values($records);
-    usort($ordered,static fn($a,$b)=>[$b['reported_at'],$b['state']==='cancelled',$b['state']==='lifted',$b['last_seen_at'],$b['revision']]<=>[$a['reported_at'],$a['state']==='cancelled',$a['state']==='lifted',$a['last_seen_at'],$a['revision']]);
-    $latest=[];$warnings=[];
-    foreach($ordered as $r){$latest[$r['key']]??=$r;if($r['state']==='warning_reported'||($r['state']==='unconfirmed'&&$r['priority']>=2))$warnings[$r['key']]??=$r;}
+    usort($ordered,static fn($a,$b)=>[disaster_history_order($b),$b['revision']]<=>[disaster_history_order($a),$a['revision']]);
+    $latest=[];$warnings=[];$conflict=false;
+    foreach($ordered as $r){
+        if(isset($latest[$r['key']])&&disaster_history_order($r)===disaster_history_order($latest[$r['key']])&&$r['revision']!==$latest[$r['key']]['revision'])$conflict=true;
+        $latest[$r['key']]??=$r;
+        if($r['state']==='warning_reported'||($r['state']==='unconfirmed'&&$r['priority']>=2))$warnings[$r['key']]??=$r;
+    }
     $superseded=[];
     foreach($items as $r){
         $l=$latest[$r['key']]??null;
-        if($l!==null&&$l['reported_at']>$r['reported_at'])$superseded[]=$r['revision'];
+        if($l!==null&&disaster_history_order($l)>disaster_history_order($r))$superseded[]=$r['revision'];
     }
     $unconfirmed=[];
     foreach($warnings as $key=>$r){
         $l=$latest[$key];
         // Only a newer explicit lift or warning revision supersedes earlier warning.
-        if($l['revision']!==$r['revision']&&$l['state']==='lifted'&&$l['reported_at']>$r['reported_at'])continue;
+        if($l['revision']!==$r['revision']&&$l['state']==='lifted'&&disaster_history_order($l)>disaster_history_order($r))continue;
         if(isset($current[$r['revision']])&&$l['revision']===$r['revision'])continue;
         $r['state']='unconfirmed';$r['stale']=true;$unconfirmed[]=$r;
     }
@@ -204,5 +221,5 @@ function disaster_history_merge(array $old,array $items,int $now): array
     $keep=array_slice($keep,0,DISASTER_HISTORY_LIMIT,true);
     $history=array_values($keep);
     usort($history,static fn($a,$b)=>[$b['reported_at'],$b['revision']]<=>[$a['reported_at'],$a['revision']]);
-    return ['records'=>$history,'unconfirmed'=>array_slice($unconfirmed,0,DISASTER_HISTORY_LIMIT),'truncated'=>$truncated,'superseded'=>array_values(array_unique($superseded))];
+    return ['records'=>$history,'unconfirmed'=>array_slice($unconfirmed,0,DISASTER_HISTORY_LIMIT),'truncated'=>$truncated,'superseded'=>array_values(array_unique($superseded)),'conflict'=>$conflict];
 }

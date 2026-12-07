@@ -85,7 +85,7 @@ function disaster_weather_report(string $xml,string $url,array $regions): ?array
                     'official_code'=>$kc,'official_name'=>$kn,'official_status'=>$official,'status'=>$state,
                     'official_level'=>disaster_weather_level($kn),'previous_code'=>$prior!==''?$prior:null,
                     'reported_at'=>$reported,'source_url'=>$url,'full_status'=>disaster_seismic_text($i->FullStatus,64),
-                    'info_type'=>$type];
+                    'info_type'=>$type,'published_at'=>$pub];
                 if($state==='unknown')$uncertain=true;
             }
             if($none&&$kinds!==[])$uncertain=true;
