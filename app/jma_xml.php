@@ -120,11 +120,12 @@ function jma_parse_feed(string $body,string $url): array
     if ($updated===null || count($a->entry)>25000) { throw new RuntimeException('Invalid JMA feed metadata.'); }
     $entries=[];
     foreach ($a->entry as $entry) {
+        $entry=$entry->children(JMA_ATOM_NS);
         $stamp=jma_timestamp((string)$entry->updated);
         $title=trim((string)$entry->title);
         $link=null;
         foreach ($entry->link as $l) {
-            $candidate=(string)$l['href'];
+            $candidate=(string)$l->attributes()['href'];
             if ((jma_xml_policy($candidate)['kind']??null)==='detail') { $link=$candidate;break; }
         }
         if ($stamp===null||$title===''||strlen($title)>1024||$link===null
