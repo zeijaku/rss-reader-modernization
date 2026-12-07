@@ -28,6 +28,9 @@ $weather=array_values(array_filter($items,fn($r)=>$r['category']==='weather'))[0
 $repeat=$snapshot;$repeat['weather']['regions'][0]['warnings'][0]['source_url']=d6url('VPWS50',1);
 $repeated=array_values(array_filter(disaster_display_index($repeat,$cfg)['items'],fn($r)=>$r['category']==='weather'))[0];
 d6check($weather['revision']===$repeated['revision'],'repeated aggregate same warning is one revision');
+$newPublication=$repeated;$newPublication['published_at']=$weather['published_at']+30;
+$sameState=disaster_history_merge([],[$newPublication],$now);
+d6check(disaster_history_merge($sameState['records'],[$weather],$now+60)['superseded']===[],'same warning revision remains visible across repeated aggregate publications');
 $history=disaster_history_merge([],[$weather,$repeated],$now);
 d6check(count($history['records'])===1&&$history['unconfirmed']===[],'history deduplicates repeated evidence');
 $missing=disaster_history_merge($history['records'],[],$now+60);

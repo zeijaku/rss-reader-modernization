@@ -203,7 +203,7 @@ function disaster_history_merge(array $old,array $items,int $now): array
     $superseded=[];
     foreach($items as $r){
         $l=$latest[$r['key']]??null;
-        if($l!==null&&disaster_history_order($l)>disaster_history_order($r))$superseded[]=$r['revision'];
+        if($l!==null&&$l['revision']!==$r['revision']&&disaster_history_order($l)>disaster_history_order($r))$superseded[]=$r['revision'];
     }
     $unconfirmed=[];
     foreach($warnings as $key=>$r){
