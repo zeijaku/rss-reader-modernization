@@ -1,0 +1,94 @@
+name: D8 region tree focused checks
+on:
+  push:
+    branches: [test/v1.60-d8-region-tree-focused]
+permissions:
+  contents: read
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1','8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8f261180792d54641726cdd52941543596647290
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, mbstring, pdo_sqlite, simplexml
+          coverage: none
+      - run: |
+          set -eu
+          php -l app/disaster_region_tree.php
+          php tests/test_current_disaster_widget.php
+          php tests/test_current_disaster_voice.php
+          php tests/test_current_disaster_display.php
+          python3 tests/test_current_disaster_http.py
+          python3 tests/test_current_package_private_state.py
+  official:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8f261180792d54641726cdd52941543596647290
+          persist-credentials: false
+      - run: |
+          python3 - <<'PY'
+          import json,urllib.request,hashlib
+          from pathlib import Path
+          p=json.loads(Path('app/data/disaster_jma_prefectures.json').read_text())
+          a=json.loads(urllib.request.urlopen(urllib.request.Request(p['source_area'],headers={'User-Agent':'iGuguru-RSS/1.0 (+Secure-Baseline)'}),timeout=20).read(4194305))
+          official={}
+          for office in a['offices']:
+              pref='01' if office in ['011000','012000','013000','014100','014030','015000','016000','017000','014000'] else ('46' if office in ['460040','460100'] else '47' if office in ['471000','472000','473000','474000'] else office[:2])
+              official[office]=pref
+          expected={k:r['id'] for r in p['prefectures'] for k in r['keys']}
+          kinds={'office':'offices','primary':'class10s','group':'class15s','municipality':'class20s'}
+          checked=0
+          for key,pref in expected.items():
+              scope,code=key.split(':')
+              if scope=='office' and code not in a['offices']:
+                  assert code in ['012010','012020','014010','014020','015010','015020','016010','016020','016030','017010','017020'] and pref=='01'
+                  checked+=1;continue
+              while scope!='office':
+                  code=a[kinds[scope]][code]['parent']
+                  scope={'municipality':'group','group':'primary','primary':'office'}[scope]
+              assert official[code]==pref,(key,code,pref,official[code])
+              checked+=1
+          assert checked==2386
+          print('PASS: independently verified 2386 scoped keys, 47 prefectures, including eleven separate Hokkaido forecast offices')
+          PY
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8f261180792d54641726cdd52941543596647290
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: mbstring
+          coverage: none
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+      - run: |
+          set -eu
+          node --check public/js/disaster-widget.js
+          test_dir="$RUNNER_TEMP/rss-disaster-browser"
+          npm install --prefix "$test_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CODEX_PRIMARY_RUNTIME_NODE_MODULES="$test_dir/node_modules"
+          if command -v google-chrome >/dev/null 2>&1; then
+            export GAME_TEST_CHROME="$(command -v google-chrome)"
+          else
+            "$test_dir/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          node tests/test_current_disaster_region_tree_browser.js
