@@ -695,6 +695,7 @@ function search_feed_form_fields(string $prefix): string
 <?php else: ?>
 <!-- dashboard-bundle:utility:begin -->
 <script src="<?php echo htmlspecialchars(app_asset_url('js/utility-widgets.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<script src="<?php echo htmlspecialchars(app_asset_url('js/disaster-widget.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/connection-monitor.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <!-- dashboard-bundle:utility:end -->
 <?php endif; ?>
