@@ -1,0 +1,148 @@
+name: D5 supplementary disaster focused checks
+on:
+  push:
+    branches: [test/v1.60-d5-focused]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1','8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: aa8b8a1c184dbda05e4561b0119b4b6f1f5ae666
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, mbstring, pdo_sqlite, simplexml
+          coverage: none
+      - run: |
+          set -eu
+          php -l app/disaster_extra.php
+          php -l app/disaster_source.php
+          php tests/test_current_disaster_extra.php
+          php tests/test_current_disaster_weather.php
+          php tests/test_current_disaster_seismic.php
+          php tests/test_current_disaster_widget.php
+          php tests/test_current_jma_cache.php
+          python3 tests/test_current_authorization_inventory.py
+  samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: aa8b8a1c184dbda05e4561b0119b4b6f1f5ae666
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.1'
+          extensions: curl, mbstring, simplexml, zip
+          coverage: none
+      - run: |
+          set -eu
+          curl --fail --silent --show-error --max-time 30 --max-filesize 16777216 --user-agent 'iGuguru-RSS/1.0 (+Secure-Baseline)' https://xml.kishou.go.jp/jmaxml_20261118_Samples.zip -o "$RUNNER_TEMP/jma-samples.zip"
+          php -d memory_limit=128M <<'PHP'
+          <?php
+          require 'app/common/common_conf.php';
+          require 'app/disaster_extra.php';
+          $z=new ZipArchive();
+          if($z->open(getenv('RUNNER_TEMP').'/jma-samples.zip')!==true)throw new RuntimeException('archive failed');
+          $counts=[];$failed=[];$reports=[];$points=0;$forecasts=0;$volcano=0;$advisories=0;
+          for($i=0;$i<$z->numFiles;$i++){
+              $name=$z->getNameIndex($i);
+              if(!preg_match('/_([A-Z]{4}[0-9]{2})\.xml$/D',$name,$m)||!isset(disaster_extra_types()[$m[1]]))continue;
+              $xml=$z->getFromIndex($i,8388609);
+              $url=JMA_XML_BASE.'data/20261207000000_'.$i.'_'.$m[1].'_010000.xml';
+              try{
+                  $r=disaster_extra_report($xml,$url,[['scope'=>'office','code'=>'340000']]);
+                  $counts[$m[1]]=($counts[$m[1]]??0)+1;
+                  if($r===null){echo "EXCLUDED $name\n";continue;}
+                  $reports[]=$r;
+                  $points+=count($r['typhoon_points']);
+                  foreach($r['typhoon_points'] as $p)if(str_starts_with($p['official_type'],'予報')&&$p['latitude']!==null&&$p['forecast_radius']!==null)$forecasts++;
+                  foreach($r['volcanoes'] as $v)if($v['alert_level']!==null)$volcano++;
+                  if($r['advisory_name']!==null)$advisories++;
+                  echo 'SAMPLE_PASS '.$name.' points='.count($r['typhoon_points']).' volcanoes='.count($r['volcanoes']).' advisory='.($r['advisory_name']??'-').PHP_EOL;
+              }catch(Throwable $e){$failed[]=$name;echo 'SAMPLE_FAIL '.$name.' '.get_class($e).' '.$e->getMessage().PHP_EOL;}
+          }
+          $z->close();
+          $a=disaster_extra_reduce($reports,time());$b=disaster_extra_reduce(array_merge(array_reverse($reports),$reports),time());
+          if($a!==$b)throw new RuntimeException('order dependent');
+          echo 'SAMPLE_COUNTS '.json_encode($counts).' passed='.array_sum($counts).' failed='.count($failed).' points='.$points.' forecast_centers='.$forecasts.' volcano_levels='.$volcano.' advisory_classifications='.$advisories.PHP_EOL;
+          if($failed||array_sum($counts)<85||$forecasts===0||$volcano===0||$advisories===0)exit(1);
+          PHP
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: aa8b8a1c184dbda05e4561b0119b4b6f1f5ae666
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.1'
+          extensions: curl, mbstring, simplexml
+          coverage: none
+      - run: |
+          /usr/bin/time -v php -d memory_limit=128M <<'PHP'
+          <?php
+          require 'app/common/common_conf.php';
+          require 'app/disaster_extra.php';
+          $dir=sys_get_temp_dir().'/d5-live-'.bin2hex(random_bytes(8));
+          $calls=0;$cache=new JmaXmlCache($dir,null,static function($url)use(&$calls){$calls++;return jma_xml_fetch($url);});
+          $config=['categories'=>['typhoon','volcano','other'],'regions'=>[['scope'=>'municipality','code'=>'3410100']]];
+          try{
+              $s=disaster_extra_snapshot($config,new DisasterSource($cache));
+              $counts=[];foreach($s['reports'] as $r){$counts[$r['code']]=($counts[$r['code']]??0)+1;echo 'LIVE_REPORT '.$r['code'].' '.($r['advisory_name']??'-').' '.$r['region_match'].PHP_EOL;}
+              echo 'LIVE_SNAPSHOT '.json_encode(['counts'=>$counts,'status'=>$s['data_status'],'limited'=>$s['limited'],'attempted'=>$s['attempted_details'],'calls'=>$calls,'memory'=>memory_get_peak_usage(true)]).PHP_EOL;
+              if(!$s['reports']||$s['complete']!==false)throw new RuntimeException('invalid snapshot');
+              $first=$calls;$s2=disaster_extra_snapshot($config,new DisasterSource($cache));
+              echo 'LIVE_REUSE extra_calls='.($calls-$first).' reports='.count($s2['reports']).PHP_EOL;
+              if($calls!==$first)throw new RuntimeException('unexpected duplicate I/O');
+              // Explicitly test the distinct live product families independently of display quotas.
+              $src=new DisasterSource($cache);$seen=[];
+              foreach(['eqvol.xml','extra.xml','regular.xml','eqvol_l.xml','extra_l.xml'] as $name){
+                  $f=$src->feed($name);
+                  foreach($f['entries']??[] as $e)if(isset(disaster_extra_types()[$e['code']]))$seen[$e['code']]??=$e['url'];
+              }
+              $tested=[];foreach($seen as $code=>$url){
+                  $d=$src->detail($url);
+                  if(!is_string($d['xml']))throw new RuntimeException('failed live detail '.$code);
+                  $r=disaster_extra_report($d['xml'],$url,$config['regions']);
+                  if($r!==null){$tested[]=$code;echo 'LIVE_PASS '.$code.' '.$r['official_title'].PHP_EOL;}
+              }
+              echo 'LIVE_CODES '.json_encode($tested).PHP_EOL;
+              if(!in_array('VYSE52',$tested,true)||!in_array('VFVO53',$tested,true))throw new RuntimeException('required live products unavailable');
+          }finally{foreach(glob($dir.'/*')?:[] as $p)@unlink($p);@rmdir($dir);}
+          PHP
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: aa8b8a1c184dbda05e4561b0119b4b6f1f5ae666
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+      - run: |
+          set -eu
+          node --check public/js/disaster-status.js
+          test_dir="$RUNNER_TEMP/rss-disaster-browser"
+          npm install --prefix "$test_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CODEX_PRIMARY_RUNTIME_NODE_MODULES="$test_dir/node_modules"
+          if command -v google-chrome >/dev/null 2>&1; then
+            export GAME_TEST_CHROME="$(command -v google-chrome)"
+          else
+            "$test_dir/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          node tests/test_current_disaster_status_browser.js
