@@ -100,7 +100,7 @@
                             line($p,p.official_type+'：'+time(p.at),'small fw-semibold');
                             line($p,[p.number?'台風番号 '+p.number:'',p.name_kana||p.name,p.class,p.size,p.intensity].filter(Boolean).join(' / '),'small');
                             line($p,p.remark,'small');
-                            line($p,p.location||p.position_description,'small');
+                            line($p,p.location||p.position_description||(Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)?'中心座標：'+p.latitude+'°, '+p.longitude+'°':''),'small');
                             if(p.location&&p.position_description)line($p,p.position_description,'small');
                             if(p.direction||extraMeasure(p.speed))line($p,'進行：'+[p.direction,extraMeasure(p.speed)].filter(Boolean).join(' / '),'small');
                             [['中心気圧',p.pressure],['最大風速',p.max_wind],['最大瞬間風速',p.max_gust],['予報円半径',p.forecast_radius]].forEach(function(v){var t=extraMeasure(v[1]);if(t)line($p,v[0]+'：'+t,'small');});

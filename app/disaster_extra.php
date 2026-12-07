@@ -88,7 +88,7 @@ function disaster_typhoon_points(SimpleXMLElement $x): array
             'pressure'=>disaster_extra_measure($one($center.'e:Pressure[@unit="hPa"]'),'hPa',600,1100),
             'max_wind'=>disaster_extra_measure($one($p.'m:WindPart/e:WindSpeed[@type="最大風速"][@unit="m/s"]'),'m/s',0,200),
             'max_gust'=>disaster_extra_measure($one($p.'m:WindPart/e:WindSpeed[@type="最大瞬間風速"][@unit="m/s"]'),'m/s',0,250),
-            'forecast_radius'=>disaster_extra_measure($one($center.'m:ProbabilityCircle/e:Axis/e:Radius[@unit="km"][@type="７０パーセント確率半径"]'),'km',0,3000)];
+            'forecast_radius'=>disaster_extra_measure($one($center.'m:ProbabilityCircle/e:Axes/e:Axis/e:Radius[@unit="km"][@type="７０パーセント確率半径"]'),'km',0,3000)];
         if(count($out)>64)throw new RuntimeException('Too many typhoon points.');
     }
     return $out;
@@ -139,7 +139,7 @@ function disaster_extra_areas(SimpleXMLElement $x,array $regions): array
                         foreach(['office','primary','group'] as $s)if(isset($wanted[$s.':'.$ac])||isset($ancestors[$s.':'.$ac])){$broad=true;$contextAreas[$key]=$row;}
                         $officialAreas[$key]=$row;
                     }
-                    if(count($officialAreas)>5000||count($volcano)>100)throw new RuntimeException('Too many disaster areas.');
+                    if(count($officialAreas)>5000||count($volcano)>512)throw new RuntimeException('Too many disaster areas.');
                 }
             }
         }
