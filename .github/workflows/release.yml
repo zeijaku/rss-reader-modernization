@@ -278,6 +278,7 @@ jobs:
           composer check-platform-reqs --working-dir="$RSS_RUNTIME_TEST_ROOT" --no-dev
           php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$RSS_RUNTIME_TEST_ROOT"
           python3 tests/test_current_memo_http.py
+          python3 tests/test_current_disaster_http.py
           php tests/test_current_mail_imap_stream.php
 
       - name: Restore PHP 8.4 and verify actual ZIP HTTP
@@ -295,6 +296,7 @@ jobs:
           export RSS_RUNTIME_TEST_ROOT="${RUNNER_TEMP}/runtime-check/${RUNTIME_STEM}"
           composer check-platform-reqs --working-dir="$RSS_RUNTIME_TEST_ROOT" --no-dev
           python3 tests/test_current_memo_http.py
+          python3 tests/test_current_disaster_http.py
           php tests/test_current_mail_imap_stream.php
 
       - name: Complete Source package clean-room checks
