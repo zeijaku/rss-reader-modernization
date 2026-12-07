@@ -811,7 +811,16 @@
 #registerDisasterWidget .disaster-region-branch[open] > .disaster-region-summary::before { content: '−'; }
 #registerDisasterWidget .disaster-region-children { padding-left: .7rem; min-width: 0; border-left: 1px solid var(--bs-border-color); margin-left: .55rem; }
 #registerDisasterWidget .disaster-region-option { display: flex; gap: .55rem; align-items: center; min-height: 36px; padding: .3rem .55rem; cursor: pointer; min-width: 0; }
-#registerDisasterWidget .disaster-region-option input { flex: 0 0 auto; margin-top: 0; }
+/* Sketchy uses zero-size checkbox elements and pseudo-elements; use a real
+ * native control with a reliable hit box only in the region selector. */
+#registerDisasterWidget .disaster-region-option input[type="checkbox"] {
+    flex: 0 0 1.1rem; width: 1.1rem; height: 1.1rem; margin: 0;
+    appearance: auto; -webkit-appearance: auto; -moz-appearance: auto;
+    border: revert; background: revert; box-shadow: none; accent-color: var(--bs-primary);
+}
+#registerDisasterWidget .disaster-region-option input[type="checkbox"]::before,
+#registerDisasterWidget .disaster-region-option input[type="checkbox"]::after { content: none; }
+#registerDisasterWidget .disaster-region-option input[type="checkbox"]:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 #registerDisasterWidget .disaster-region-option:has(input:checked) { background-color: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); }
 #registerDisasterWidget .disaster-region-summary:focus-visible, #registerDisasterWidget .disaster-region-option:focus-within { outline: 2px solid currentColor; outline-offset: -2px; }
 @media (pointer: coarse), (max-width: 575.98px) { #registerDisasterWidget .disaster-region-summary,#registerDisasterWidget .disaster-region-option { min-height: 44px; } }
