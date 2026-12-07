@@ -559,3 +559,4 @@ php "$SCRIPT_DIR/test_current_traffic_rail_activation.php" jr_west
 php "$SCRIPT_DIR/test_current_traffic_rail_activation.php" hiroden_tram
 php "$SCRIPT_DIR/test_current_traffic_rail_preflight.php"
 php "$SCRIPT_DIR/test_current_disaster_widget.php"
+php "$SCRIPT_DIR/test_current_jma_cache.php"
