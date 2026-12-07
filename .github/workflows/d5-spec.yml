@@ -1,0 +1,59 @@
+name: D5 official sample and live inspection
+on:
+  push:
+    branches: [test/v1.60-d5-spec]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect JMA official reports
+        run: |
+          python3 - <<'PY'
+          import urllib.request,zipfile,io,xml.etree.ElementTree as E,re,collections,json
+          ua='iGuguru-RSS/1.0 (+Secure-Baseline)'
+          def get(url,limit=32*1024*1024):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':ua}),timeout=25) as r:
+                  b=r.read(limit+1);assert len(b)<=limit;return b
+          def local(t):return t.split('}')[-1]
+          def child(x,n):return next((c for c in x if local(c.tag)==n),None)
+          def val(x,n):return next((c.text or '' for c in x if local(c.tag)==n),'')
+          z=zipfile.ZipFile(io.BytesIO(get('https://xml.kishou.go.jp/jmaxml_20261118_Samples.zip')))
+          selected={}
+          counts=collections.Counter()
+          for name in z.namelist():
+              m=re.search(r'_((?:VPTW|VFVO|VXSE|VZSA|VPZ|VPRN|VPHW)[A-Z0-9]*[0-9]{2})\.xml$',name)
+              if not m:continue
+              r=E.fromstring(z.read(name));c=child(r,'Control');h=child(r,'Head');b=child(r,'Body')
+              code=m.group(1)
+              if code.startswith('VXSE') and not ('南海' in val(c,'Title') or '北海道' in val(c,'Title')):continue
+              counts[code]+=1
+              sig=(code,val(c,'Title'),val(h,'InfoType'),tuple(local(x.tag) for x in b))
+              if sig not in selected:selected[sig]=(name,r)
+          print('COUNTS',dict(counts))
+          for sig,(name,r) in selected.items():
+              print('SAMPLE',name,sig)
+              c=child(r,'Control');h=child(r,'Head');b=child(r,'Body')
+              print('CONTROL',E.tostring(c,encoding='unicode')[:900])
+              print('HEAD',E.tostring(h,encoding='unicode')[:3500])
+              print('BODY',E.tostring(b,encoding='unicode')[:6500])
+          base='https://www.data.jma.go.jp/developer/xml/'
+          a='{http://www.w3.org/2005/Atom}'
+          live={}
+          for feed in ['regular.xml','extra.xml','eqvol.xml','extra_l.xml','eqvol_l.xml']:
+              for entry in E.fromstring(get(base+'feed/'+feed)).findall(a+'entry'):
+                  for link in entry.findall(a+'link'):
+                      url=link.get('href','')
+                      m=re.search(r'_((?:VPTW|VFVO|VXSE|VZSA|VPZ|VPRN|VPHW)[A-Z0-9]*[0-9]{2})_\d{6}\.xml$',url)
+                      if m and not m.group(1).startswith('VXSE'):
+                          live.setdefault(m.group(1),url)
+          print('LIVE_CODES',live)
+          for code,url in live.items():
+              if not url.startswith(base+'data/'):continue
+              r=E.fromstring(get(url,8*1024*1024))
+              print('LIVE',code,url,val(child(r,'Control'),'Title'),val(child(r,'Head'),'InfoType'))
+              print('LIVE_HEAD',E.tostring(child(r,'Head'),encoding='unicode')[:3000])
+              print('LIVE_BODY',E.tostring(child(r,'Body'),encoding='unicode')[:4500])
+          PY
