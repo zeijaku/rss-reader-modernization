@@ -1,0 +1,53 @@
+name: D3 official seismic XML focused checks
+on:
+  push:
+    branches: [test/v1.60-d3-focused]
+permissions:
+  contents: read
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 1f3f1cf91d48d03ace8f86cd17a4b3a086a7fc53
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.1'
+          extensions: curl, mbstring, simplexml, zip
+          coverage: none
+      - name: Verify official JMA sample archive
+        run: |
+          set -eu
+          php -l app/disaster_seismic.php
+          curl --fail --silent --show-error --max-time 30 --max-filesize 16777216 --user-agent 'iGuguru-RSS/1.0 (+Secure-Baseline)' https://xml.kishou.go.jp/jmaxml_20261118_Samples.zip -o "$RUNNER_TEMP/jma-samples.zip"
+          php <<'PHP'
+          <?php
+          require 'app/common/common_conf.php';
+          require 'app/disaster_seismic.php';
+          $z=new ZipArchive();
+          if($z->open(getenv('RUNNER_TEMP').'/jma-samples.zip')!==true)throw new RuntimeException('archive failed');
+          $counts=[];$fail=[];$reports=[];
+          for($i=0;$i<$z->numFiles;$i++){
+              $name=$z->getNameIndex($i);
+              if(!preg_match('/_(VXSE51|VXSE52|VXSE53|VTSE41|VTSE51|VTSE52)\.xml$/D',$name,$m))continue;
+              $body=$z->getFromIndex($i,8388609);
+              $url=JMA_XML_BASE.'data/20261207000000_'.$i.'_'.$m[1].'_010000.xml';
+              try{
+                  $r=disaster_parse_seismic($body,$url);
+                  $counts[$m[1]]=($counts[$m[1]]??0)+1;
+                  if($r===null){echo "OFFICIAL_EXCLUDED $name\n";continue;}
+                  $reports[]=$r;
+                  printf("OFFICIAL_PASS %s %s event=%s info=%s areas=%d cities=%d obs=%d\n",$name,$m[1],$r['event_id'],$r['info_type'],count($r['tsunami_areas']),count($r['cities']),count($r['tsunami_observations']));
+              }catch(Throwable $e){$fail[]=$name;echo "OFFICIAL_FAIL $name ".get_class($e).' '.$e->getMessage()."\n";}
+          }
+          $z->close();
+          echo 'COUNTS '.json_encode($counts,JSON_UNESCAPED_UNICODE)." failed=".count($fail)."\n";
+          $a=disaster_seismic_reduce($reports,[['scope'=>'municipality','code'=>'3410100']]);
+          $b=disaster_seismic_reduce(array_reverse($reports),[['scope'=>'municipality','code'=>'3410100']]);
+          if($a!==$b)throw new RuntimeException('order-dependent reduction');
+          echo 'OFFICIAL_REDUCE '.count($a['reports'])." order-independent\n";
+          if($fail||array_sum($counts)<74)exit(1);
+          PHP
