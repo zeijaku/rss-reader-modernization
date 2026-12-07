@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 1f3f1cf91d48d03ace8f86cd17a4b3a086a7fc53
+          ref: 2b113fc7c54a8bb2b542f8db734eb9519eb767a0
           persist-credentials: false
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
@@ -49,5 +49,91 @@ jobs:
           $b=disaster_seismic_reduce(array_reverse($reports),[['scope'=>'municipality','code'=>'3410100']]);
           if($a!==$b)throw new RuntimeException('order-dependent reduction');
           echo 'OFFICIAL_REDUCE '.count($a['reports'])." order-independent\n";
-          if($fail||array_sum($counts)<74)exit(1);
+          if($fail||array_sum($counts)!==78)exit(1);
           PHP
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1','8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2b113fc7c54a8bb2b542f8db734eb9519eb767a0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, mbstring, pdo_sqlite, simplexml
+          coverage: none
+      - name: Seismic focused and owner boundary
+        run: |
+          set -eu
+          php -l app/disaster_seismic.php
+          php -l app/api/disaster.php
+          php tests/test_current_disaster_seismic.php
+          php tests/test_current_disaster_widget.php
+          php tests/test_current_jma_cache.php
+          python3 tests/test_current_authorization_inventory.py
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2b113fc7c54a8bb2b542f8db734eb9519eb767a0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.1'
+          extensions: curl, mbstring, simplexml
+          coverage: none
+      - name: Actual earthquake and tsunami source snapshot
+        run: |
+          /usr/bin/time -v php -d memory_limit=128M <<'PHP'
+          <?php
+          require 'app/common/common_conf.php';
+          require 'app/disaster_seismic.php';
+          $dir=sys_get_temp_dir().'/d3-live-'.bin2hex(random_bytes(8));
+          $calls=0;
+          $cache=new JmaXmlCache($dir,null,static function($url)use(&$calls){$calls++;return jma_xml_fetch($url);});
+          $config=['categories'=>['earthquake','tsunami'],'regions'=>[['scope'=>'municipality','code'=>'3410100']]];
+          try{
+              $s=disaster_seismic_snapshot($config,new DisasterSource($cache));
+              foreach($s['sources'] as $name=>$meta)printf("LIVE_SOURCE %s %s\n",$name,$meta['data_status']);
+              foreach($s['reports'] as $r)printf("LIVE_REPORT %s %s %s %s match=%s\n",$r['code'],$r['event_id'],$r['info_type'],$r['hypocenter']??'-',$r['region_match']);
+              printf("LIVE_SNAPSHOT reports=%d status=%s complete=%s limited=%s attempted=%d skipped=%d calls=%d\n",count($s['reports']),$s['data_status'],$s['complete']?'yes':'no',$s['limited']?'yes':'no',$s['attempted_details'],$s['skipped_count'],$calls);
+              if(!count($s['reports'])||$s['data_status']!=='retrieved'||$s['complete']!==false)throw new RuntimeException('live snapshot invalid');
+              $first=$calls;
+              $s2=disaster_seismic_snapshot($config,new DisasterSource($cache));
+              printf("LIVE_REUSE extra_calls=%d reports=%d\n",$calls-$first,count($s2['reports']));
+              if($calls!==$first)throw new RuntimeException('unexpected duplicate network request');
+          }finally{foreach(glob($dir.'/*')?:[] as $p)@unlink($p);@rmdir($dir);}
+          PHP
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2b113fc7c54a8bb2b542f8db734eb9519eb767a0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+      - name: Desktop/mobile status UI
+        run: |
+          set -eu
+          node --check public/js/disaster-status.js
+          node --check public/js/disaster-widget.js
+          test_dir="$RUNNER_TEMP/rss-disaster-browser"
+          npm install --prefix "$test_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CODEX_PRIMARY_RUNTIME_NODE_MODULES="$test_dir/node_modules"
+          if command -v google-chrome >/dev/null 2>&1; then
+            export GAME_TEST_CHROME="$(command -v google-chrome)"
+          else
+            "$test_dir/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          node tests/test_current_disaster_status_browser.js
