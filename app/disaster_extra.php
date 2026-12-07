@@ -27,13 +27,18 @@ function disaster_extra_kind_valid(string $code,string $title,string $kind): boo
         'VFVO55'=>['降灰予報（詳細）','火山灰予報（詳細）'],'VFVO56'=>['噴火速報'],'VFVO60'=>['推定噴煙流向報'],
         'VYSE50'=>['南海トラフ地震臨時情報'],'VYSE51'=>['南海トラフ地震関連解説情報'],'VYSE52'=>['南海トラフ地震関連解説情報'],
         'VYSE60'=>['北海道・三陸沖後発地震注意情報'],
-        'VPBS50'=>['気象防災速報'],'VPHW50'=>['竜巻注意情報','気象防災速報（竜巻注意）'],
+        'VPBS50'=>['府県気象防災速報','気象防災速報'],'VPHW50'=>['竜巻注意情報','気象防災速報（竜巻注意）'],
         'VPHW51'=>['竜巻注意情報（目撃情報付き）','気象防災速報（竜巻目撃）'],
         'VPOA50'=>['記録的短時間大雨情報','気象防災速報（記録的短時間大雨）'],
         'VPZJ51'=>['全般気象解説情報'],'VPCJ51'=>['地方気象解説情報'],'VPFJ51'=>['府県気象解説情報'],
     ];
-    foreach($names[$code]??[] as $name)if($title===$name||($code==='VPBS50'&&str_starts_with($title,$name.'（')))return true;
-    return false;
+    $validKinds=[
+        'VFVO53'=>['降灰予報','火山灰予報'],'VFVO54'=>['降灰予報','火山灰予報'],'VFVO55'=>['降灰予報','火山灰予報'],
+        'VYSE50'=>['南海トラフ地震に関連する情報'],'VYSE51'=>['南海トラフ地震に関連する情報'],'VYSE52'=>['南海トラフ地震に関連する情報'],
+        'VPBS50'=>['気象解説情報'],'VPHW50'=>['竜巻注意情報'],'VPHW51'=>['竜巻注意情報'],
+        'VPZJ51'=>['気象解説情報'],'VPCJ51'=>['気象解説情報'],'VPFJ51'=>['気象解説情報'],
+    ];
+    return in_array($title,$names[$code]??[],true)&&in_array($kind,$validKinds[$code]??($names[$code]??[]),true);
 }
 
 /** Preserve official descriptions, units and missing/conditional measurements.
@@ -60,7 +65,7 @@ function disaster_typhoon_points(SimpleXMLElement $x): array
         if($type===null)throw new RuntimeException('Missing typhoon point type.');
         $p='m:Item/m:Kind/m:Property/';
         $center=$p.'m:CenterPart/';
-        $coordinate=$one($center.'e:Coordinate[@type="中心位置（度）"]')??$one($center.'e:Circle/e:Coordinate[@type="中心位置（度）"]');
+        $coordinate=$one($center.'e:Coordinate[@type="中心位置（度）"]')??$one($center.'m:ProbabilityCircle/e:BasePoint[@type="中心位置（度）"]');
         $lat=null;$lon=null;$position=null;
         if($coordinate!==null){
             $position=disaster_seismic_text($coordinate->attributes()['description'],256);
@@ -83,8 +88,8 @@ function disaster_typhoon_points(SimpleXMLElement $x): array
             'pressure'=>disaster_extra_measure($one($center.'e:Pressure[@unit="hPa"]'),'hPa',600,1100),
             'max_wind'=>disaster_extra_measure($one($p.'m:WindPart/e:WindSpeed[@type="最大風速"][@unit="m/s"]'),'m/s',0,200),
             'max_gust'=>disaster_extra_measure($one($p.'m:WindPart/e:WindSpeed[@type="最大瞬間風速"][@unit="m/s"]'),'m/s',0,250),
-            'forecast_radius'=>disaster_extra_measure($one($center.'e:Circle/e:Axes/e:Axis/e:Radius[@unit="km"]'),'km',0,3000)];
-        if(count($out)>32)throw new RuntimeException('Too many typhoon points.');
+            'forecast_radius'=>disaster_extra_measure($one($center.'m:ProbabilityCircle/e:Axis/e:Radius[@unit="km"][@type="７０パーセント確率半径"]'),'km',0,3000)];
+        if(count($out)>64)throw new RuntimeException('Too many typhoon points.');
     }
     return $out;
 }
@@ -98,7 +103,7 @@ function disaster_extra_areas(SimpleXMLElement $x,array $regions): array
     foreach($context['cities'] as $code=>$matches)if(isset($map[$code])){
         foreach(['group'=>1,'primary'=>2,'office'=>3] as $s=>$i)$ancestors[$s.':'.$map[$code][$i]]=true;
     }
-    $volcano=[];$local=[];$officialAreas=[];$matched=false;$broad=false;
+    $volcano=[];$local=[];$officialAreas=[];$contextAreas=[];$matched=false;$broad=false;
     $paths=['/r:Report/h:Head/h:Headline/h:Information/h:Item'=>'h',
         '/r:Report/v:Body/v:VolcanoInfo/v:Item'=>'v','/r:Report/m:Body/m:Warning/m:Item'=>'m'];
     $namespaces=['h'=>DISASTER_HEAD_NS,'v'=>DISASTER_VOLC_NS,'m'=>DISASTER_MET_NS];
@@ -119,7 +124,7 @@ function disaster_extra_areas(SimpleXMLElement $x,array $regions): array
                     $a=$a->children($namespaces[$ns]);$ac=(string)$a->Code;$an=disaster_seismic_text($a->Name,512);
                     if($an===null||$ac==='')continue;
                     $row=['code'=>$ac,'name'=>$an,'code_type'=>$ct,'official_name'=>$kind,'official_code'=>$kc,'condition'=>$condition,'previous_name'=>$prior,'previous_code'=>$prevCode];
-                    $key=$ct.':'.$ac.':'.$kc.':'.$condition;
+                    $key=$ct.':'.$ac.':'.$kc.':'.$condition.':'.$kind;
                     if($ct==='火山名'){
                         if(preg_match('/\A\d{3}\z/D',$ac)!==1)continue;
                         $level=null;
@@ -131,7 +136,7 @@ function disaster_extra_areas(SimpleXMLElement $x,array $regions): array
                         $officialAreas[$key]=$row;
                     }elseif($ct==='気象情報／府県予報区・細分区域等'&&preg_match('/\A\d{6}\z/D',$ac)===1){
                         // Ambiguous six-digit code systems must not become an exact match.
-                        foreach(['office','primary','group'] as $s)if(isset($wanted[$s.':'.$ac])||isset($ancestors[$s.':'.$ac]))$broad=true;
+                        foreach(['office','primary','group'] as $s)if(isset($wanted[$s.':'.$ac])||isset($ancestors[$s.':'.$ac])){$broad=true;$contextAreas[$key]=$row;}
                         $officialAreas[$key]=$row;
                     }
                     if(count($officialAreas)>5000||count($volcano)>100)throw new RuntimeException('Too many disaster areas.');
@@ -140,7 +145,7 @@ function disaster_extra_areas(SimpleXMLElement $x,array $regions): array
         }
     }
     return ['volcanoes'=>array_values($volcano),'local_areas'=>array_slice(array_values($local),0,100),
-        'local_area_count'=>count($local),'official_area_count'=>count($officialAreas),
+        'local_area_count'=>count($local),'official_area_count'=>count($officialAreas),'context_areas'=>array_slice(array_values($contextAreas),0,100),
         'region_match'=>$matched?'official_municipality':($broad?'official_area_context':'unconfirmed')];
 }
 
@@ -158,6 +163,8 @@ function disaster_extra_report(string $xml,string $url,array $regions): ?array
     $time=jma_timestamp((string)$one('/r:Report/h:Head/h:ReportDateTime'));$pub=jma_timestamp((string)$one('/r:Report/r:Control/r:DateTime'));
     $event=disaster_seismic_text($one('/r:Report/h:Head/h:EventID'),256);$serial=trim((string)$one('/r:Report/h:Head/h:Serial'));
     if($status!=='通常'||!disaster_extra_kind_valid($code,$ct,$kind)||!in_array($type,['発表','訂正','取消'],true)||$time===null||$pub===null||($serial!==''&&preg_match('/\A\d{1,9}\z/D',$serial)!==1))throw new RuntimeException('Invalid disaster metadata.');
+    $bodyNs=$cat==='typhoon'||in_array($code,['VPBS50','VPHW50','VPHW51','VPOA50','VPZJ51','VPCJ51','VPFJ51'],true)?'m':($cat==='volcano'?'v':'s');
+    if($one('/r:Report/'.$bodyNs.':Body')===null)throw new RuntimeException('Unexpected disaster body namespace.');
     $title=disaster_seismic_text($one('/r:Report/h:Head/h:Title'),512)??$ct;
     $headline=disaster_seismic_text($one('/r:Report/h:Head/h:Headline/h:Text'),8192);
     $bodyText=[];
@@ -165,10 +172,15 @@ function disaster_extra_report(string $xml,string $url,array $regions): ?array
     foreach(['/r:Report/v:Body/v:VolcanoInfoContent/v:VolcanoHeadline','/r:Report/v:Body/v:VolcanoInfoContent/v:VolcanoActivity',
         '/r:Report/v:Body/v:VolcanoInfoContent/v:VolcanoPrevention','/r:Report/v:Body/v:Text','/r:Report/s:Body/s:Text',
         '/r:Report/m:Body/m:Text','/r:Report/m:Body/m:Comment/m:Text','/r:Report/s:Body/s:Comments/s:VarComment/s:Text',
-        '/r:Report/s:Body/s:Comments/s:FreeFormComment','/r:Report/s:Body/s:EarthquakeInfo/s:Text'] as $p){
+        '/r:Report/s:Body/s:Comments/s:FreeFormComment','/r:Report/s:Body/s:EarthquakeInfo/s:Text','/r:Report/s:Body/s:NextAdvisory'] as $p){
         $v=disaster_seismic_text($one($p),8192);if($v!==null&&$v!==$headline)$bodyText[$v]=true;
     }
     $areas=disaster_extra_areas($x,$regions);
+    $advisoryName=disaster_seismic_text($one('/r:Report/s:Body/s:EarthquakeInfo/s:InfoSerial/s:Name'),256);
+    $advisoryCode=disaster_seismic_text($one('/r:Report/s:Body/s:EarthquakeInfo/s:InfoSerial/s:Code'),32);
+    $nextAdvisory=disaster_seismic_text($one('/r:Report/s:Body/s:NextAdvisory'),2048);
+    if(in_array($code,['VYSE50','VYSE51','VYSE52'],true)&&$type!=='取消'&&($advisoryName===null||$advisoryCode===null))throw new RuntimeException('Missing official advisory classification.');
+    if($code==='VFVO50'&&$type!=='取消'&&$areas['volcanoes']===[])throw new RuntimeException('Missing volcano warning identity.');
     $points=$cat==='typhoon'&&$type!=='取消'?disaster_typhoon_points($x):[];
     if($cat==='typhoon'&&$type!=='取消'&&($event===null||$points===[]))throw new RuntimeException('Missing typhoon identity or points.');
     $target=jma_timestamp((string)$one('/r:Report/h:Head/h:TargetDateTime'));
@@ -178,7 +190,7 @@ function disaster_extra_report(string $xml,string $url,array $regions): ?array
     return ['category'=>$cat,'code'=>$code,'office_code'=>$m[2],'event_id'=>$event,'identity'=>$identity,
         'serial'=>$serial===''?null:(int)$serial,'info_type'=>$type,'official_title'=>$ct,'info_kind'=>$kind,'title'=>$title,'headline'=>$headline,
         'body_text'=>implode("\n",array_keys($bodyText))?:null,'reported_at'=>$time,'published_at'=>$pub,'target_at'=>$target,'valid_until'=>$valid,
-        'source_url'=>$url,'typhoon_points'=>$points]+$areas;
+        'source_url'=>$url,'typhoon_points'=>$points,'advisory_name'=>$advisoryName,'advisory_code'=>$advisoryCode,'next_advisory'=>$nextAdvisory]+$areas;
 }
 
 /** Collapse only the same official product family and identity. Never let an
@@ -197,6 +209,8 @@ function disaster_extra_reduce(array $reports,int $now): array
         $old=$latest[$key]??null;
         if($old!==null&&$r['reported_at']===$old['reported_at']&&$r['published_at']===$old['published_at']&&$r['serial']===$old['serial']&&$r['info_type']===$old['info_type'])$partial=true;
         $r['validity']=$r['info_type']==='取消'?'cancelled':($r['valid_until']!==null&&$r['valid_until']<=$now?'expired':'reported');
+        // For typhoon final reports the official class and remark are kept; no invented safety status.
+        if($old!==null&&$r['info_type']==='取消'&&$r['volcanoes']===[])$r['previous_volcanoes']=$old['volcanoes'];
         $latest[$key]=$r;
     }
     $out=array_values($latest);
