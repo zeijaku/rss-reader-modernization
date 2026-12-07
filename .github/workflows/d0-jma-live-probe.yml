@@ -6,69 +6,87 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  php_probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
-      - name: Fetch official Atom feeds and representative XML
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b99adfebc8ce6cb4a6ed6df0e3bffaac047d4f2c
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.1'
+          extensions: curl, simplexml, mbstring
+          coverage: none
+      - name: Test unmodified RSS Reader HTTP transport with JMA live XML
         shell: bash
         run: |
-          python3 - <<'PY'
-          import collections, datetime, hashlib, re, socket, ssl, urllib.request, urllib.parse, xml.etree.ElementTree as ET
-          host = 'www.data.jma.go.jp'
-          base = 'https://' + host + '/developer/xml/'
-          ua = 'RSSReaderModernization/1.60.0 (JMA live compatibility probe)'
-          atom = '{http://www.w3.org/2005/Atom}'
-          rootns = '{http://xml.kishou.go.jp/jmaxml1/}'
-          class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self,*a,**kw): return None
-          opener=urllib.request.build_opener(NoRedirect())
-          def fetch(url, limit):
-              p=urllib.parse.urlsplit(url)
-              assert p.scheme=='https' and p.netloc==host and not p.query and not p.fragment
-              assert re.fullmatch(r'/developer/xml/(?:feed|data)/[A-Za-z0-9_.-]+\.xml',p.path)
-              req=urllib.request.Request(url,headers={'User-Agent':ua,'Accept':'application/atom+xml, application/xml, text/xml'})
-              with opener.open(req,timeout=12) as r:
-                  body=r.read(limit+1)
-                  assert r.status==200 and len(body)<=limit and body
-                  assert not re.search(br'<!\s*(?:DOCTYPE|ENTITY)',body,re.I)
-                  print('HTTP',r.status,'bytes',len(body),'type',r.headers.get('Content-Type'),'url',url,flush=True)
-                  return ET.fromstring(body),body
-          print('UTC',datetime.datetime.now(datetime.timezone.utc).isoformat(),flush=True)
-          print('DNS resolved',bool(socket.getaddrinfo(host,443)),flush=True)
-          found={}
-          failed=[]
-          for feed in ['extra.xml','eqvol.xml','regular.xml','extra_l.xml','eqvol_l.xml','regular_l.xml']:
-              try:
-                  root,body=fetch(base+'feed/'+feed,16*1024*1024)
-                  assert root.tag==atom+'feed'
-                  entries=root.findall(atom+'entry')
-                  codes=collections.Counter()
-                  for e in entries:
-                      for link in e.findall(atom+'link'):
-                          url=link.get('href','')
-                          m=re.search(r'_([A-Z]{4}\d{2})_',urllib.parse.urlsplit(url).path)
-                          if m:
-                              code=m.group(1)
-                              codes[code]+=1
-                              found.setdefault(code,url)
-                              break
-                  print('FEED',feed,'updated',root.findtext(atom+'updated'),'entries',len(entries),'codes',dict(sorted(codes.items())),flush=True)
-              except Exception as exc:
-                  failed.append(feed)
-                  print('FEED_ERROR',feed,type(exc).__name__,str(exc),flush=True)
-          for code in ['VPWS50','VPWW55','VPWW56','VPWW57','VPWW58','VPWW59','VPWW60','VPWW61','VXSE53','VTSE41','VFVO50','VPTW60']:
-              if code not in found:
-                  print('NOT_OBSERVED',code,flush=True)
-                  continue
-              try:
-                  root,body=fetch(found[code],8*1024*1024)
-                  assert root.tag==rootns+'Report'
-                  control=root.find(rootns+'Control')
-                  assert control is not None
-                  print('DETAIL',code,'status',control.findtext(rootns+'Status'),'title',control.findtext(rootns+'Title'),'sha256',hashlib.sha256(body).hexdigest(),flush=True)
-              except Exception as exc:
-                  failed.append(code)
-                  print('DETAIL_ERROR',code,type(exc).__name__,str(exc),flush=True)
-          if failed: raise SystemExit('Failed: '+','.join(failed))
-          PY
+          php <<'PHP'
+          <?php
+          require 'app/common/common_conf.php';
+          require 'app/http_fetch.php';
+          const JMA_HOST = 'www.data.jma.go.jp';
+          const JMA_BASE = 'https://www.data.jma.go.jp/developer/xml/';
+          function probe_fetch(string $url, int $limit): SimpleXMLElement {
+              $p = parse_url($url);
+              if (($p['scheme'] ?? '') !== 'https' || ($p['host'] ?? '') !== JMA_HOST || count($p) !== 3 ||
+                  !preg_match('~^/developer/xml/(feed|data)/[A-Za-z0-9_.-]+\.xml$~D', $p['path'] ?? '')) {
+                  throw new RuntimeException('unexpected URL');
+              }
+              $t = app_validate_fetch_target($url);
+              if (!($t['ok'] ?? false)) throw new RuntimeException('DNS/target validation failed');
+              $r = app_curl_single_hop([
+                  'url' => $t['url'], 'host' => $t['host'], 'port' => $t['port'], 'ip' => $t['ips'][0],
+                  'max_bytes' => $limit, 'connect_timeout_ms' => APP_HTTP_CONNECT_TIMEOUT_MS,
+                  'total_timeout_ms' => APP_HTTP_TIMEOUT_MS, 'user_agent' => APP_HTTP_USER_AGENT,
+                  'accept' => 'application/atom+xml, application/xml, text/xml', 'request_headers' => [],
+              ]);
+              printf("PHP_HTTP %s status=%d bytes=%d error=%s\n", $url, $r['status'], strlen($r['body']), $r['error_code'] ?? '');
+              if (!$r['ok'] || $r['status'] !== 200 || preg_match('/<!\s*(DOCTYPE|ENTITY)/i', $r['body'])) throw new RuntimeException('HTTP or XML failure');
+              $x = simplexml_load_string($r['body'], SimpleXMLElement::class, LIBXML_NONET);
+              if ($x === false) throw new RuntimeException('XML parse failed');
+              return $x;
+          }
+          printf("PHP_VERSION %s UA=%s DEFAULT_MAX=%d\n", PHP_VERSION, APP_HTTP_USER_AGENT, APP_HTTP_MAX_BYTES);
+          $links = [];
+          foreach (['regular.xml','extra.xml','eqvol.xml','regular_l.xml','extra_l.xml','eqvol_l.xml'] as $name) {
+              $xml = probe_fetch(JMA_BASE.'feed/'.$name, str_contains($name, '_l') ? 16*1024*1024 : 4*1024*1024);
+              $xml->registerXPathNamespace('a','http://www.w3.org/2005/Atom');
+              $entries = $xml->xpath('/a:feed/a:entry');
+              if ($entries === false || $xml->getName() !== 'feed') throw new RuntimeException('not Atom');
+              printf("PHP_FEED %s entries=%d\n", $name, count($entries));
+              foreach ($entries as $entry) {
+                  $entry->registerXPathNamespace('a','http://www.w3.org/2005/Atom');
+                  foreach ($entry->xpath('a:link') ?: [] as $link) {
+                      $url = (string)$link['href'];
+                      if (!preg_match('/_([A-Z]{4}[0-9]{2})_([0-9]+)\.xml$/', $url, $m)) continue;
+                      $links[$m[1]] ??= $url;
+                      if ($m[1]==='VPWS50' && $m[2]==='340000') $links['VPWS50_HIROSHIMA'] ??= $url;
+                  }
+              }
+          }
+          foreach (['VPWS50','VPWS50_HIROSHIMA','VPWW55','VPWW56','VXSE53','VFVO53','VXKO54'] as $key) {
+              if (!isset($links[$key])) { echo "PHP_NOT_OBSERVED $key\n"; continue; }
+              $x = probe_fetch($links[$key],8*1024*1024);
+              $x->registerXPathNamespace('r','http://xml.kishou.go.jp/jmaxml1/');
+              $x->registerXPathNamespace('h','http://xml.kishou.go.jp/jmaxml1/informationBasis1/');
+              $x->registerXPathNamespace('m','http://xml.kishou.go.jp/jmaxml1/body/meteorology1/');
+              $status=$x->xpath('/r:Report/r:Control/r:Status');
+              $office=$x->xpath('/r:Report/r:Control/r:PublishingOffice');
+              if (!$status || $x->getName()!=='Report') throw new RuntimeException('not JMA report');
+              printf("PHP_DETAIL %s status=%s office=%s\n",$key,(string)$status[0],(string)($office[0]??''));
+              if (str_starts_with($key,'VPWS50')) {
+                  foreach ($x->xpath('/r:Report/m:Body/m:Warning') ?: [] as $w) {
+                      $w->registerXPathNamespace('m','http://xml.kishou.go.jp/jmaxml1/body/meteorology1/');
+                      $items=$w->xpath('m:Item') ?: [];
+                      $kinds=$w->xpath('m:Item/m:Kind/m:Status') ?: [];
+                      $statuses=[]; foreach($kinds as $k) {$s=(string)$k;$statuses[$s]=($statuses[$s]??0)+1;}
+                      $codes=$w->xpath('m:Item/m:Area/m:Code') ?: [];
+                      printf("PHP_SCOPE %s %s items=%d first=%s last=%s statuses=%s\n",$key,(string)$w['type'],count($items),(string)($codes[0]??''),(string)($codes[count($codes)-1]??''),json_encode($statuses,JSON_UNESCAPED_UNICODE));
+                  }
+              }
+          }
+          if (!isset($links['VPWS50']) || !isset($links['VXSE53'])) throw new RuntimeException('required live proof unavailable');
+          echo "PHP_PROBE_PASS\n";
+          PHP
