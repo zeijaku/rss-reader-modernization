@@ -45,4 +45,21 @@ $f2=disaster_flood_report(wxml('VXKO54',$head('レベル２氾濫注意報解除
 wcheck($f1['region_match']==='office_context'&&$f1['areas'][0]['status']==='reported','flood header and conservative region association');
 $r=disaster_flood_reduce([$f2,$f1,$f1]);
 wcheck(count($r)===1&&$r[0]['areas'][0]['status']==='lifted','river explicit release, reverse and duplicate');
+$dir=sys_get_temp_dir().'/d4-catalog-'.bin2hex(random_bytes(8));
+$cache=new JmaXmlCache($dir);
+try{
+    $data=json_decode(file_get_contents(dirname(__DIR__).'/app/data/disaster_jma_regions.json'),true,8,JSON_THROW_ON_ERROR);
+    $data['source_url']=wurl('VPWS50');$data['reported_at']=gmdate('c',$now-60);
+    wcheck($cache->publishRegionCatalog($data),'publish validated runtime catalog');
+    $read=disaster_runtime_catalog_read($dir);
+    wcheck(count($read['regions'])===2386&&$read['regions']['municipality:3410100']['name']==='広島市中区','runtime catalog read with scope');
+    $older=$data;$older['reported_at']=gmdate('c',$now-120);
+    wcheck($cache->publishRegionCatalog($older)&&disaster_runtime_catalog_read($dir)['reported_at']===$read['reported_at'],'older catalog cannot replace newer');
+    $bad=$data;$bad['regions']=array_slice($data['regions'],0,1);
+    try{$cache->publishRegionCatalog($bad);throw new LogicException('invalid accepted');}catch(RuntimeException){}
+    wcheck(disaster_runtime_catalog_read($dir)['reported_at']===$read['reported_at'],'incomplete catalog preserves previous');
+    wcheck(($data['reported_at']===disaster_runtime_catalog_read($dir)['reported_at'])&&((fileperms($dir.'/region-catalog.json')&0777)===0600),'catalog file private');
+    file_put_contents($dir.'/region-catalog.json','invalid');
+    wcheck(disaster_runtime_catalog_read($dir)===null,'corrupt runtime catalog rejected');
+}finally{foreach(glob($dir.'/*')?:[] as $p)@unlink($p);@rmdir($dir);}
 echo "PASS: D4 warning and flood state tests\n";

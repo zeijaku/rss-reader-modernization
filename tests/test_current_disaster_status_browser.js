@@ -51,6 +51,23 @@ const url='https://www.data.jma.go.jp/developer/xml/data/20261207000000_0_VTSE41
             await page.evaluate(r=>{reply({widget_id:7,reports:[{...r,info_type:'取消',source_url:'javascript:alert(1)'}],data_status:'retrieved'});},report);
             assert.match(await body.innerText(),/電文の取消。警報解除や安全を意味しません/);
             assert.equal(await body.locator('a').count(),0);
+            await page.clock.runFor(61000);
+            await page.waitForFunction(()=>calls.length===5);
+            await page.evaluate(()=>{
+                reply({widget_id:7,reports:[],data_status:'not_configured',weather:{
+                    data_status:'partial',aggregate_at:1796600000,limited:true,categories:['weather','landslide','flood'],
+                    regions:[{region:{name:'広島市中区',code:'3410100'},data_status:'retrieved',warnings:[
+                        {official_name:'レベル４大雨危険警報',official_status:'発表',status:'active',reported_at:1796600000,source_url:'https://www.data.jma.go.jp/developer/xml/data/20261207000000_0_VPWW55_340000.xml'},
+                        {official_name:'<img src=x onerror=alert(1)>',official_status:'解除',status:'lifted',reported_at:1796600000,source_url:'javascript:alert(1)'}]}],
+                    flood_reports:[{title:'太田川レベル２氾濫注意報解除',reported_at:1796600000,info_type:'発表',region_match:'office_context',areas:[{name:'太田川',official_name:'レベル２氾濫注意報解除',status:'lifted'}]}]
+                }});
+            });
+            assert.match(await body.innerText(),/レベル４大雨危険警報：発表/);
+            assert.match(await body.innerText(),/一部未確認・取得失敗/);
+            assert.match(await body.innerText(),/太田川レベル２氾濫注意報解除/);
+            assert.equal(await body.locator('img').count(),0);
+            assert.equal(await body.locator('a').count(),1);
+            console.log('PASS: D4 weather and river browser '+width+'px');
             assert.deepEqual(errors,[]);
             console.log('PASS: D3 browser '+width+'px: warning, stale failure, settings, cancellation and safe text');
             await page.close();
