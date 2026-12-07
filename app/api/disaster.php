@@ -28,8 +28,8 @@ function api_disaster_dispatch(string $action,int $owner,array $input,?callable 
             $cfg=disaster_widget_normalize_config(dashboard_widget_decode_config($row['widget_config']??null));
             if ($cfg===null) return api_error('disaster_config_invalid','Disaster Widgetの設定を確認してください。',409);
             if (dashboard_widget_validate_boolean($input['force']??false)===null) return api_validation_error('更新指定が不正です。');
-            require_once dirname(__DIR__).'/disaster_seismic.php';
-            $snapshot=($seismic??'disaster_seismic_snapshot')($cfg);
+            require_once dirname(__DIR__).'/disaster_weather.php';
+            $snapshot=($seismic??'disaster_combined_snapshot')($cfg);
             return api_success(['widget_id'=>$id,'categories'=>$cfg['categories']]+$snapshot);
         }
         if ($action==='widget.disaster.get') {

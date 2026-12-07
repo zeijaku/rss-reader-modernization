@@ -28,10 +28,44 @@
             else if(a.arrival_at)line($a,'到達予想：'+time(a.arrival_at),'small');
             if(a.region_context)line($a,'登録地域の所属府県に関連（沿岸の対象範囲は公式情報で確認）','small fw-semibold');
         }
+        function renderWeather($body,w){
+            if(!w||w.data_status==='not_configured')return;
+            var $block=$('<div>').addClass('border-bottom pb-2 mb-2').appendTo($body);
+            line($block,'気象警報・土砂災害・指定河川洪水予報','fw-semibold');
+            if(w.aggregate_at)line($block,'全国集約通報：'+time(w.aggregate_at),'small text-muted');
+            if(w.data_status!=='retrieved')line($block,'一部未確認・取得失敗。以前の発表が継続している可能性があります。','small fw-semibold text-warning');
+            if(w.limited)line($block,'取得件数・時間の上限あり。全電文の確認ではありません。','small text-muted');
+            (w.regions||[]).forEach(function(r){
+                var $r=$('<div>').addClass('border-top py-1 text-break').appendTo($block);
+                line($r,(r.region.name||r.region.code)+'（'+r.region.code+'）','fw-semibold small');
+                if(r.data_status!=='retrieved')line($r,'発表状況未確認','small text-warning');
+                if(!(r.warnings||[]).length)line($r,r.data_status==='retrieved'&&w.data_status==='retrieved'?'確認した電文に表示対象の警報・注意報なし（安全を示すものではありません）':'表示対象の発表状況は未確認','small');
+                (r.warnings||[]).forEach(function(a){
+                    var $a=$('<div>').addClass('ps-2 py-1').appendTo($r);
+                    line($a,a.official_name+'：'+a.official_status+(a.status==='unknown'?'（状態未確認）':''),(a.status==='active'?'fw-bold text-danger':'')+' small');
+                    if(a.full_status)line($a,'対象範囲：'+a.full_status,'small');
+                    line($a,'発表：'+time(a.reported_at),'small text-muted');
+                    sourceLink($a,a.source_url);
+                });
+            });
+            (w.flood_reports||[]).forEach(function(r){
+                var $r=$('<div>').addClass('border-top py-1 text-break').appendTo($block);
+                line($r,'指定河川洪水予報：'+(r.title||'河川情報')+(r.info_type==='取消'?'（取消）':r.info_type==='訂正'?'（訂正）':''),'fw-semibold small');
+                line($r,'発表：'+time(r.reported_at),'small text-muted');
+                if(r.region_match==='official_municipality')line($r,'登録地域との公式コード一致','small');
+                else if(r.region_match==='office_context')line($r,'登録地域の所属府県に関連（浸水範囲は公式情報を確認）','small');
+                else line($r,'全国情報・登録地域との関連未確認','small text-muted');
+                if(r.info_type==='取消')line($r,'電文の取消。警報解除や安全を意味しません。','small fw-semibold');
+                else (r.areas||[]).forEach(function(a){line($r,a.name+'：'+a.official_name,(a.status==='reported'?'fw-bold text-danger':'')+' small');});
+                line($r,r.headline,'small');sourceLink($r,r.source_url);
+            });
+            if((w.flood_reports||[]).length===0)line($block,'指定河川洪水予報は確認できた電文のみ表示します。','small text-muted');
+        }
         function render($card,d){
             var $body=$card.find('.disaster-seismic-status').empty();
             if(!d||!Array.isArray(d.reports)){line($body,'災害情報を取得できません。安全を示すものではありません。','information-widget-state');return;}
-            if(d.data_status==='not_configured'){line($body,'地震・津波は表示対象外です。他の災害種別は開発中です。','information-widget-state');return;}
+            renderWeather($body,d.weather);
+            if(d.data_status==='not_configured'){line($body,'地震・津波は表示対象外です。未対応の災害種別は開発中です。','information-widget-state');return;}
             line($body,'気象庁の最終確認電文（現在の発表状況は公式情報で確認）','small text-muted');
             if(d.data_status!=='retrieved')line($body,'一部取得失敗・古い情報を含む可能性があります。','small fw-semibold text-warning');
             if(d.limited)line($body,'取得件数に上限があり、すべての電文を確認した結果ではありません。','small text-muted');
@@ -85,7 +119,7 @@
             $card.attr('aria-busy','true');
             var $body=$card.find('.disaster-seismic-status');
             $body.find('.disaster-refresh-note').remove();
-            line($body,'地震・津波情報を取得中…','small disaster-refresh-note');
+            line($body,'防災情報を取得中…','small disaster-refresh-note');
             var payload={widget_id:id,force:manual?'1':'0'};
             var req=core&&typeof core.scheduleDashboardRead==='function'?core.scheduleDashboardRead('disaster.status',payload,60000,el,manual):common.apiRequest('disaster.status',payload,60000);
             s.req=req;
