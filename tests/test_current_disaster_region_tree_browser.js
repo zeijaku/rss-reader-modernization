@@ -36,7 +36,7 @@ const html=modal+'<button id="edit" data-disaster-edit-id="7">edit</button><sect
           return d.promise({abort(){d.reject({},'abort');}});
         }};
       window.bootstrap={Modal:{getInstance:()=>({hide(){}})}};
-      window.openSettings=(edit=false)=>{$('#registerDisasterWidget').addClass('show').css('display','block').trigger($.Event('show.bs.modal',{relatedTarget:edit?document.querySelector('#edit'):null}));};
+      window.openSettings=(edit=false)=>{$('#registerDisasterWidget').addClass('show').attr('aria-hidden','false').css('display','block').trigger($.Event('show.bs.modal',{relatedTarget:edit?document.querySelector('#edit'):null}));};
    },{data,saved});
    await page.addScriptTag({path:path.join(root,'public/js/disaster-widget.js')});
    await page.evaluate(()=>openSettings());
@@ -94,7 +94,7 @@ const html=modal+'<button id="edit" data-disaster-edit-id="7">edit</button><sect
   await page.addScriptTag({path:path.join(root,'public/js/jquery-3.7.1.min.js')});
   await page.evaluate(d=>{window.iGuguruInformationWidgetCommon={currentLocation:()=>0,responseData:r=>r.data,apiRequest:()=>$.Deferred().resolve({data:d}).promise({abort(){}})};}, {...data,regions:[...data.regions,{scope:'municipality',code:'9999999',name:'未分類テスト'}]});
   await page.addScriptTag({path:path.join(root,'public/js/disaster-widget.js')});
-  await page.evaluate(()=>$('#registerDisasterWidget').addClass('show').css('display','block').trigger('show.bs.modal'));
+  await page.evaluate(()=>$('#registerDisasterWidget').addClass('show').attr('aria-hidden','false').css('display','block').trigger('show.bs.modal'));
   await page.waitForFunction(()=>document.querySelector('#disasterOptions [data-branch-id="pref:unmapped"]'));
   await page.locator('#disasterSearch').fill('未分類テスト');
   await page.locator('input[data-region-key="municipality:9999999"]').check();

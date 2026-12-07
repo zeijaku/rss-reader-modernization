@@ -1,6 +1,6 @@
 ## 1.60.0 - 2026-12-07
 
-- Add owner-scoped Disaster Widget with up to ten scoped official region codes and eight selectable disaster categories, using existing dashboard storage.
+- Add owner-scoped Disaster Widget with up to ten scoped official region codes and eight selectable disaster categories, using existing dashboard storage. Select from a collapsible 47-prefecture tree with official municipality/ward choices and direct name search; retain advanced scopes and existing stored codes.
 - Parse validated JMA earthquake/tsunami, weather and landslide warnings, designated river flood forecasts, typhoon, volcano and supplementary advisories; distinguish official revisions, cancellation, release, expiry and unknown evidence. Do not infer safety or complete coverage.
 - Share bounded private JMA XML cache with Earthquake Widget, fixed HTTPS URLs, no redirects, atomic writes, retry/backoff, shared budget and on-demand refresh. Validate regional catalog and official crosswalks.
 - Add priority ordering, regional context, category filtering, acquired-evidence history and responsive presentation; retain important unmatched warnings. History is bounded, not an authoritative active-alert registry.
