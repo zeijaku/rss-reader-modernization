@@ -128,7 +128,7 @@ function disaster_widget_region_labels(array $regions): array
     $catalog=disaster_region_catalog()['regions'];
     return array_map(static function(array $r) use ($catalog): string {
         $key=$r['scope'].':'.$r['code'];
-        return isset($catalog[$key]) ? $catalog[$key]['name'].'（'.$r['code'].'）' : '地域コード '.$r['code'].'（一覧未掲載）';
+        return isset($catalog[$key]) ? $catalog[$key]['name'].($r['scope']==='primary'?'（一次細分区域）':($r['scope']==='group'?'（広域）':'')) : '地域コード '.$r['code'].'（一覧未掲載）';
     },$regions);
 }
 

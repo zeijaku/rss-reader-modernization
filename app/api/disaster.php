@@ -10,8 +10,9 @@ function api_disaster_dispatch(string $action,int $owner,array $input,?callable 
     try {
         if ($action==='disaster.regions') {
             $catalog=disaster_region_catalog();
+            require_once dirname(__DIR__).'/disaster_region_tree.php';
             return api_success(['regions'=>array_values($catalog['regions']),'reported_at'=>$catalog['reported_at'],
-                'scopes'=>disaster_region_scopes(),'categories'=>disaster_categories()]);
+                'scopes'=>disaster_region_scopes(),'categories'=>disaster_categories(),'hierarchy'=>disaster_region_tree($catalog['regions'])]);
         }
         if (!in_array($action,['widget.disaster.create','widget.disaster.get','widget.disaster.update','widget.disaster.delete','disaster.status'],true)) {
             return api_error('unknown_action','Unknown API action.',400);
