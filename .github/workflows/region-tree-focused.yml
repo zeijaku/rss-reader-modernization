@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 8f261180792d54641726cdd52941543596647290
+          ref: 2732e3821a4f5215f9dd4d9c3cd8223a1382e28e
           persist-credentials: false
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
@@ -28,12 +28,6 @@ jobs:
           php tests/test_current_disaster_widget.php
           php tests/test_current_disaster_voice.php
           php tests/test_current_disaster_display.php
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('tests/test_current_disaster_http.py')
-          s=p.read_text().replace("check(call('GET',path=path)[0]==404,'private path unavailable '+path)","status, headers, raw=call('GET',path=path); print('PRIVATE_PATH_DIAG',path,status,headers.get('Content-Type'),repr(raw[:200])); check(status==404,'private path unavailable '+path)")
-          p.write_text(s)
-          PY
           python3 tests/test_current_disaster_http.py
           python3 tests/test_current_package_private_state.py
   official:
@@ -42,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 8f261180792d54641726cdd52941543596647290
+          ref: 2732e3821a4f5215f9dd4d9c3cd8223a1382e28e
           persist-credentials: false
       - run: |
           python3 - <<'PY'
@@ -76,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 8f261180792d54641726cdd52941543596647290
+          ref: 2732e3821a4f5215f9dd4d9c3cd8223a1382e28e
           persist-credentials: false
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
