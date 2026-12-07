@@ -51,8 +51,12 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
             await page.evaluate(()=>{refresh();refresh();});
             assert.ok(await page.evaluate(()=>calls.length===1&&calls[0].action==='traffic.status'&&calls[0].payload.force==='0'));
             await page.evaluate(d=>{window.original=d;reply(d);},snapshot);
-            assert.ok(await page.evaluate(()=>$('.traffic-route').length===3&&$('.traffic-route').eq(0).text().includes('最大遅延：42分')&&$('.traffic-route').eq(1).text().includes('影響期間不明')&&$('.traffic-route').eq(2).text().includes('自動取得未対応')&&$('.traffic-route').eq(2).text().includes('公式リンクのみ利用可能')));
-            assert.ok(await page.evaluate(()=>$('.traffic-card-body img,.traffic-card-body svg').length===0&&$('.traffic-card-body').text().includes('<svg')&&$('.traffic-card-body').text().includes('一部を省略')&&$('.traffic-card-body').text().includes('更新失敗')&&$('.traffic-route').eq(0).find('a').attr('href')==='https://www.hiroden.co.jp/traffic/info/'));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[open]').length===0&&$('.traffic-route').first().attr('data-route-index')==='0'&&$('.monitor-overview').text().includes('遅延・変更等 1路線')&&$('.monitor-overview').text().includes('未確認 1路線')));
+            await page.locator('.traffic-route[data-route-index="0"] > summary').click();
+            assert.equal(await page.locator('.traffic-route[data-route-index="0"]').evaluate(e=>e.open),true);
+            await page.locator('.traffic-route[data-route-index="0"] > summary').click();
+            assert.ok(await page.evaluate(()=>$('.traffic-route').length===3&&$('.traffic-route[data-route-index="0"]').text().includes('最大遅延：42分')&&$('.traffic-route[data-route-index="1"]').text().includes('影響期間不明')&&$('.traffic-route[data-route-index="2"]').text().includes('自動取得未対応')&&$('.traffic-route[data-route-index="2"]').text().includes('公式リンクのみ利用可能')));
+            assert.ok(await page.evaluate(()=>$('.traffic-card-body img,.traffic-card-body svg').length===0&&$('.traffic-card-body').text().includes('<svg')&&$('.traffic-card-body').text().includes('一部を省略')&&$('.traffic-card-body').text().includes('更新失敗')&&$('.traffic-route[data-route-index="0"]').find('a').attr('href')==='https://www.hiroden.co.jp/traffic/info/'));
             await page.evaluate(()=>{refresh();});
             assert.ok(await page.evaluate(()=>calls.length===1&&$('.traffic-refresh-trigger').prop('disabled')));
             await page.clock.runFor(30100);
@@ -62,17 +66,17 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
             await page.evaluate(()=>{const c=JSON.parse($('.traffic-card').attr('data-traffic-config'));c.display={compact:true,show_updated_at:false,show_official_links:false};$('.traffic-card').attr('data-traffic-config',JSON.stringify(c));refresh();reply(original);});
             assert.ok(await page.evaluate(()=>$('.traffic-card').hasClass('traffic-compact')&&!$('.traffic-card-body details').prop('open')&&$('.traffic-card-body a').length===0&&!$('.traffic-card-body').text().includes('JST')));
             await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=91001;$(document).trigger('visibilitychange');});
-            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(0).text().includes('情報期限切れ')&&!$('.traffic-card-body').text().includes('最大遅延')&&$('.traffic-card-body details').length===0&&calls.length===3));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="0"]').text().includes('情報期限切れ')&&!$('.traffic-card-body').text().includes('最大遅延')&&$('.traffic-route .monitor-detail details').length===0&&calls.length===3));
             await page.clock.runFor(30100);
             await page.evaluate(()=>{refresh();const d=structuredClone(original);d.routes.reverse();reply(d);});
             assert.ok(await page.evaluate(()=>$('.traffic-card-body').text().includes('運行情報を取得出来ませんでした')));
             await page.clock.runFor(30100);
             await page.evaluate(()=>{refresh();const d=structuredClone(original);d.routes[0].status='no_abnormal_reports';d.routes[0].data_status='fresh';d.routes[0].max_delay_seconds=0;reply(d);});
-            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(0).text().includes('異常報告なし')&&$('.traffic-route').eq(0).text().includes('平常運行の保証ではありません')));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="0"]').text().includes('異常報告なし')&&$('.traffic-route[data-route-index="0"]').text().includes('平常運行の保証ではありません')));
             // Completion-based cadence, no early fetch just to mask 90s expiry.
             const baseline=await page.evaluate(()=>calls.length);
             await page.clock.runFor(91100);
-            assert.ok(await page.evaluate(n=>calls.length===n&&$('.traffic-route').eq(0).text().includes('情報期限切れ')&&!$('.traffic-card-body').text().includes('異常報告なし'),baseline));
+            assert.ok(await page.evaluate(n=>calls.length===n&&$('.traffic-route[data-route-index="0"]').text().includes('情報期限切れ')&&!$('.traffic-card-body').text().includes('異常報告なし'),baseline));
             await page.clock.runFor(28000);
             assert.equal(await page.evaluate(()=>calls.length),baseline);
             await page.clock.runFor(1100);
@@ -117,14 +121,14 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
             });
             assert.equal(await page.evaluate(()=>calls.length),editBaseline+1);
             await page.evaluate(()=>{reply(original);reply(original);});
-            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(0).text().includes('42分')));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="0"]').text().includes('42分')));
             const stable=await page.evaluate(()=>calls.length);
             await page.evaluate(()=>{
                 const c=JSON.parse($('.traffic-card').attr('data-traffic-config'));
                 c.display={compact:false,show_updated_at:true,show_official_links:true};
                 $('.traffic-card').trigger('traffic:settings-changed',[c]);
             });
-            assert.ok(await page.evaluate(n=>calls.length===n&&$('.traffic-route').eq(0).text().includes('42分')&&$('.traffic-card-body a').length===3,stable));
+            assert.ok(await page.evaluate(n=>calls.length===n&&$('.traffic-route[data-route-index="0"]').text().includes('42分')&&$('.traffic-card-body a').length===3,stable));
             // Rail fixture projection: independent of GTFS's 90/600-second expiry.
             await page.clock.runFor(30100);
             await page.evaluate(()=>{
@@ -133,11 +137,11 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
                 d.routes[2].status='delayed';d.routes[2].data_status='partial';
                 refresh();reply(d);
             });
-            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('遅延')&&$('.traffic-card-body').text().includes('運行情報 取得：')&&$('.traffic-route').eq(2).find('a').length===1));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="2"]').text().includes('遅延')&&$('.traffic-card-body').text().includes('運行情報 取得：')&&$('.traffic-route[data-route-index="2"]').find('a').length===1));
             await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=601000;$(document).trigger('visibilitychange');});
-            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('遅延')&&$('.traffic-route').eq(0).text().includes('情報期限切れ')));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="2"]').text().includes('遅延')&&$('.traffic-route[data-route-index="0"]').text().includes('情報期限切れ')));
             await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=301000;$(document).trigger('visibilitychange');});
-            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('情報期限切れ')&&!$('.traffic-route').eq(2).text().includes('遅延')));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="2"]').text().includes('情報期限切れ')&&!$('.traffic-route[data-route-index="2"]').text().includes('遅延')));
             await page.clock.runFor(30100);
             await page.evaluate(()=>{
                 const d=structuredClone(original);
@@ -146,7 +150,7 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
                 d.routes[2].rail_report={status:'partial_cancellation',retrieved_at:d.evaluated_at,bulletin_updated_at:null,current_verified:false};
                 refresh();reply(d);
             });
-            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('公式掲載：一部運休')&&$('.traffic-route').eq(2).find('.badge').text()==='一部運休'&&$('.traffic-route').eq(2).find('.badge').hasClass('text-bg-danger')));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="2"]').text().includes('公式掲載：一部運休')&&$('.traffic-route[data-route-index="2"]').find('.badge').text()==='一部運休'&&$('.traffic-route[data-route-index="2"]').find('.badge').hasClass('text-bg-danger')));
             // Literal report absence is a green publication badge, not a
             // claim of normal operation. A failed refresh must remove it.
             await page.clock.runFor(30100);
@@ -157,9 +161,9 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
                 d.routes[2].rail_report={status:'not_listed',retrieved_at:d.evaluated_at,bulletin_updated_at:null,current_verified:false};
                 refresh();reply(d);
             });
-            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('対象路線の報告記載なし')&&$('.traffic-route').eq(2).text().includes('平常運行の保証ではありません')&&!$('.traffic-route').eq(2).text().includes('一部運休')&&$('.traffic-route').eq(2).find('.badge').text()==='異常報告なし'&&$('.traffic-route').eq(2).find('.badge').hasClass('text-bg-success')));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="2"]').text().includes('対象路線の報告記載なし')&&$('.traffic-route[data-route-index="2"]').text().includes('平常運行の保証ではありません')&&!$('.traffic-route[data-route-index="2"]').text().includes('一部運休')&&$('.traffic-route[data-route-index="2"]').find('.badge').text()==='異常報告なし'&&$('.traffic-route[data-route-index="2"]').find('.badge').hasClass('text-bg-success')));
             await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=902000;$(document).trigger('visibilitychange');});
-            assert.ok(await page.evaluate(()=>$('.traffic-route').eq(2).text().includes('掲載情報の取得期限切れ')&&!$('.traffic-route').eq(2).text().includes('対象路線の報告記載なし')&&$('.traffic-route').eq(2).find('.badge').text()==='判定不明'));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="2"]').text().includes('掲載情報の取得期限切れ')&&!$('.traffic-route[data-route-index="2"]').text().includes('対象路線の報告記載なし')&&$('.traffic-route[data-route-index="2"]').find('.badge').text()==='判定不明'));
             // Verify all explicit JR labels and the failed-cache guard with
             // no observation timestamp. A report in a failed response is ignored.
             for(const [status,label,color,cacheState] of [
@@ -178,8 +182,8 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
                     d.routes[2].rail_report={status,retrieved_at:d.evaluated_at,bulletin_updated_at:null,current_verified:false};
                     refresh();reply(d);
                 },{status,cacheState});
-                assert.ok(await page.evaluate(({label,color})=>$('.traffic-route').eq(2).find('.badge').text()===label
-                    && $('.traffic-route').eq(2).find('.badge').hasClass('text-bg-'+color),{label,color}),status+' '+cacheState);
+                assert.ok(await page.evaluate(({label,color})=>$('.traffic-route[data-route-index="2"]').find('.badge').text()===label
+                    && $('.traffic-route[data-route-index="2"]').find('.badge').hasClass('text-bg-'+color),{label,color}),status+' '+cacheState);
             }
             console.log('PASS: Traffic rail '+width+'px separate freshness and retrieval timestamp');
             console.log('PASS: Traffic refresh '+width+'px 120s cadence, 30s manual gate, expiry, hidden pause, resume and cancellation races');

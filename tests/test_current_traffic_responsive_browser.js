@@ -171,7 +171,7 @@ function card(id,kind='traffic') {
                             const buttons=[...header.querySelectorAll('button:not(.widget-drag-handle)')].map(e=>e.getBoundingClientRect());
                             const badges=[...body.querySelectorAll('.badge')];
                             const contrast=Math.min(...badges.map(b=>{const s=getComputedStyle(b);const a=lum(s.color),c=lum(s.backgroundColor);return (Math.max(a,c)+.05)/(Math.min(a,c)+.05);}));
-                            const wrap=[...body.querySelectorAll('.traffic-route,.traffic-notice-text,.traffic-route summary')].filter(e=>e.getClientRects().length).every(e=>e.scrollWidth<=e.clientWidth+2);
+                            const wrap=[...body.querySelectorAll('.traffic-route,.traffic-notice-text,.traffic-route summary')].filter(e=>e.getClientRects().length&&e.clientWidth>0).every(e=>e.scrollWidth<=e.clientWidth+2);
                             body.scrollTop=body.scrollHeight;const reached=Math.abs(body.scrollHeight-body.clientHeight-body.scrollTop)<=2 && body.scrollTop>0;body.scrollTop=0;
                             const target=innerWidth<768?Math.min(height===1?320:648,innerHeight*.75):(height===1?320:648);
                             return {mode:i===0?'normal':'compact',count:body.querySelectorAll('.traffic-route').length,
@@ -183,7 +183,7 @@ function card(id,kind='traffic') {
                                 cardHeight:card.getBoundingClientRect().height,inlineHeight:inner.style.height,
                                 header:hr.height>=43 && buttons.every(r=>r.height>=43 && r.width>=(innerWidth<576?43:35) && r.left>=hr.left-1 && r.right<=hr.right+1),
                                 bounded:br.height>0 && body.scrollWidth<=body.clientWidth+2 && reached && wrap,
-                                contrast,details:[...body.querySelectorAll('details')].every(d=>d.open===(i===0)),
+                                contrast,details:[...body.querySelectorAll('.traffic-route,.traffic-source-health')].every(d=>!d.open)&&[...body.querySelectorAll('.traffic-route .monitor-detail details')].every(d=>d.open===(i===0)),
                                 focus:body.tabIndex===0};
                         });
                     },{width,height});
@@ -242,14 +242,14 @@ function card(id,kind='traffic') {
                     }]);
                 });
             },{mixedRoutes,mixedSnapshot});
-            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route').eq(4).text().includes('遅延'));
+            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route[data-route-index="4"]').text().includes('遅延'));
             for (const viewport of viewports) {
                 await page.setViewportSize(viewport);
                 await settle();
                 const mixed = await page.evaluate(()=>{
                     const cards=[...document.querySelectorAll('.traffic-card')];
                     return cards.map(card=>{
-                        const body=card.querySelector('.traffic-card-body'), rows=[...body.querySelectorAll('.traffic-route')];
+                        const body=card.querySelector('.traffic-card-body'), rows=[...body.querySelectorAll('.traffic-route')].sort((a,b)=>Number(a.dataset.routeIndex)-Number(b.dataset.routeIndex));
                         return {count:rows.length,badges:rows.map(r=>r.querySelector('.badge')?.textContent),
                             links:rows.map(r=>r.querySelector('a')?.getAttribute('href')),
                             noOverflow:body.scrollWidth<=body.clientWidth+2 && rows.every(r=>r.scrollWidth<=r.clientWidth+2),
@@ -276,13 +276,13 @@ function card(id,kind='traffic') {
                     }]);
                 });
             },{publicationRoutes,publicationSnapshot});
-            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route').eq(4).text().includes('公式掲載：遅延報告'));
+            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route[data-route-index="4"]').text().includes('公式掲載：遅延報告'));
             for (const viewport of viewports) {
                 await page.setViewportSize(viewport);
                 await settle();
                 const publications=await page.evaluate(()=>{
                     return [...document.querySelectorAll('.traffic-card')].map(card=>{
-                        const body=card.querySelector('.traffic-card-body'), rows=[...body.querySelectorAll('.traffic-route')];
+                        const body=card.querySelector('.traffic-card-body'), rows=[...body.querySelectorAll('.traffic-route')].sort((a,b)=>Number(a.dataset.routeIndex)-Number(b.dataset.routeIndex));
                         const texts=rows.slice(4).map(r=>r.textContent);
                         return {count:rows.length,badges:rows.slice(4).map(r=>r.querySelector('.badge')?.textContent),
                             texts,links:rows.slice(4).map(r=>r.querySelector('a')?.getAttribute('href')),

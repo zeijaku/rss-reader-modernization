@@ -51,10 +51,15 @@ function contrast(fg,bg){
             await page.evaluate(d=>{reply(d);},data);
             const body=page.locator('.disaster-seismic-status');
             const keys=()=>body.locator('.disaster-entry').evaluateAll(e=>e.map(x=>x.dataset.disasterRevision));
+            assert.equal(await body.locator('.disaster-category').count(),8);
+            assert.equal(await body.locator('.disaster-category[open]').count(),0,'initial category details collapsed');
+            assert.match(await body.locator('.monitor-overview').innerText(),/重要な電文/);
+            assert.match(await body.locator('[data-category="flood"] > summary').innerText(),/未確認/);
             assert.equal((await keys())[0],'w','local high priority first');
             assert.equal((await keys())[1],'t','unmatched nationwide high priority second');
             assert.ok((await keys()).includes('u'));
             assert.ok(!(await keys()).includes('c'),'cancellation belongs in history');
+            await body.locator('.disaster-controls > summary').click();
             const selector=body.getByLabel('地域絞り込み');
             await selector.selectOption('related');
             assert.ok((await keys()).includes('t'),'unmatched urgent retained');
@@ -68,7 +73,7 @@ function contrast(fg,bg){
             assert.ok(!(await keys()).includes('w'),'current warning excluded from history');
             assert.match(await body.innerText(),/電文の取消。警報解除や安全を意味しません/);
             await body.getByRole('button',{name:'最新・現状未確認'}).click();
-            const chips=await body.locator('.disaster-pill').evaluateAll(e=>e.map(x=>({fg:getComputedStyle(x).color,bg:getComputedStyle(x).backgroundColor})));
+            const chips=await body.locator('.disaster-pill,.monitor-chip,.monitor-icon').evaluateAll(e=>e.map(x=>({fg:getComputedStyle(x).color,bg:getComputedStyle(x).backgroundColor})));
             assert.ok(chips.length>0&&chips.every(x=>contrast(x.fg,x.bg)>=4.5),'readable semantic chips');
             const geometry=await page.evaluate(()=>{
                 const c=document.querySelector('.disaster-card'),inner=c.querySelector('.information-widget-inner'),b=c.querySelector('.information-widget-body');
@@ -80,6 +85,7 @@ function contrast(fg,bg){
             const taller=await page.locator('.information-widget-inner').evaluate(e=>e.getBoundingClientRect().height);
             assert.ok(taller>geometry.innerHeight,'double height setting applied');
             if(theme==='bootstrap'){
+                await body.locator('[data-category="tsunami"] > summary').click();
                 await body.locator('[data-disaster-revision="t"] summary').click();
                 await body.locator('[data-disaster-revision="t"] a').first().waitFor({state:'visible'});
                 assert.match(await body.innerText(),/全国の津波情報/);
