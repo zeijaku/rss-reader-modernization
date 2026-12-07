@@ -1,0 +1,51 @@
+name: Verify official region hierarchy before UI changes
+on:
+  push:
+    branches: [test/v1.60-d8-region-tree-spec]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 45b53261ba9eaa08d626af0d91901c119b64558c
+          persist-credentials: false
+      - run: |
+          python3 - <<'PY'
+          import json,urllib.request,collections,hashlib
+          from pathlib import Path
+          u='https://www.jma.go.jp/bosai/common/const/area.json'
+          with urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'iGuguru-RSS/1.0 (+Secure-Baseline)'}),timeout=15) as r:
+              raw=r.read(4194305)
+          assert len(raw)<=4194304
+          a=json.loads(raw)
+          c=json.loads(Path('app/data/disaster_jma_regions.json').read_text())['regions']
+          m={r[0]:r for r in json.loads(Path('app/data/disaster_jma_seismic_regions.json').read_text())['regions']}
+          sets={'office':'offices','primary':'class10s','group':'class15s','municipality':'class20s'}
+          print('SOURCE',u,hashlib.sha256(raw).hexdigest())
+          print('COUNTS', {k:len(v) for k,v in a.items()})
+          def office(scope,code):
+              chain=['municipality','group','primary','office']
+              while scope!='office':
+                  code=a[sets[scope]][code]['parent']
+                  scope=chain[chain.index(scope)+1]
+              return code
+          missing=[];mismatches=[];supp=[];unmatched=[]
+          for scope,code,name in c:
+              row=a[sets[scope]].get(code)
+              if row is None:
+                  missing.append([scope,code,name]);continue
+              try:o=office(scope,code)
+              except KeyError:unmatched.append([scope,code,name]);continue
+              if scope=='municipality' and code in m and o!=m[code][3]:mismatches.append([code,o,m[code][3]])
+              if scope=='municipality' and code not in m:supp.append([scope,code,o,name])
+              if scope in ('group','primary') and not any(r[1 if scope=='group' else 2]==code for r in m.values()):supp.append([scope,code,o,name])
+          print('MISSING',json.dumps(missing,ensure_ascii=False))
+          print('UNMATCHED',json.dumps(unmatched,ensure_ascii=False))
+          print('MISMATCHES',json.dumps(mismatches,ensure_ascii=False))
+          print('SUPPLEMENT',json.dumps(supp,ensure_ascii=False))
+          print('HIROSHIMA',[a['class20s'].get(c) for c in ['3410100','3410200','3410300']])
+          PY
