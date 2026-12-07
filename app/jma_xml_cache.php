@@ -11,6 +11,7 @@ final class JmaXmlCache
     private const MAX_DETAIL_FILES=512;
     private const MAX_DETAIL_BYTES=134217728;
     private const MAX_RETRY_KEYS=1024;
+    public const MAX_DAILY_BYTES=4294967296; // 4 GiB UTC-day application budget; reserve before I/O.
     private string $dir;
     private Closure $clock;
     private Closure $fetch;
@@ -23,6 +24,7 @@ final class JmaXmlCache
     }
 
     private function now(): int { return (int)($this->clock)(); }
+    private function day(int $now): int { return intdiv($now,86400)*86400; }
 
     private function directory(): bool
     {
@@ -117,14 +119,17 @@ final class JmaXmlCache
     {
         $path=$this->dir.'/retry.json';
         clearstatcache(true,$path);
-        if (!file_exists($path)&&!is_link($path)) { return ['schema'=>1,'host_until'=>0,'keys'=>[]]; }
+        if (!file_exists($path)&&!is_link($path)) { return ['schema'=>1,'host_until'=>0,'keys'=>[],'day'=>$this->day($now),'bytes'=>0]; }
         $h=$this->openRead($path);
         if ($h===null) { return null; }
         try { $raw=stream_get_contents($h,196609); } finally { fclose($h); }
         if (!is_string($raw)||strlen($raw)>196608) { return null; }
         $s=json_decode($raw,true,8);
         if (!is_array($s)||($s['schema']??null)!==1||!is_int($s['host_until']??null)||$s['host_until']<0
-            ||$s['host_until']>$now+86400||!is_array($s['keys']??null)||count($s['keys'])>self::MAX_RETRY_KEYS) { return null; }
+            ||$s['host_until']>$now+86400||!is_array($s['keys']??null)||count($s['keys'])>self::MAX_RETRY_KEYS
+            ||!is_int($s['day']??null)||$s['day']<0||$s['day']>$this->day($now)||$s['day']%86400!==0
+            ||!is_int($s['bytes']??null)||$s['bytes']<0||$s['bytes']>self::MAX_DAILY_BYTES) { return null; }
+        if ($s['day']!==$this->day($now)) { $s['day']=$this->day($now);$s['bytes']=0; }
         foreach ($s['keys'] as $key=>$v) {
             if (!is_string($key)||preg_match('/\A(?:feed-(?:regular|extra|eqvol)(?:_l)?|detail-[0-9a-f]{64})\z/D',$key)!==1
                 ||!is_array($v)||!is_int($v['until']??null)||$v['until']<0||$v['until']>$now+86400
@@ -193,6 +198,10 @@ final class JmaXmlCache
             if ($entry!==null&&$now-$entry['fetched_at']<$policy['refresh_seconds']) { return $this->result('hit',$entry); }
             $retry=max($s['host_until'],$s['keys'][$key]['until']??0);
             if ($retry>$now) { return $this->result('backoff',$entry,$retry); }
+            // A process crash retains the pessimistic reservation; a cache hit is free.
+            if ($s['bytes']>self::MAX_DAILY_BYTES-$policy['max_bytes']) {
+                return $this->result('budget_exhausted',$entry,$s['day']+86400,'daily_byte_limit');
+            }
             $previous=$entry['source_updated_at']??null;unset($entry);
             if (!isset($s['keys'][$key])&&count($s['keys'])>=self::MAX_RETRY_KEYS) {
                 // Drop only expired retry records; never bypass an active retry reservation.
@@ -202,6 +211,7 @@ final class JmaXmlCache
             $failures=min(4,($s['keys'][$key]['failures']??0)+1);
             $delay=[60,300,900,3600][$failures-1];
             $s['keys'][$key]=['until'=>$now+$delay,'failures'=>$failures];
+            $s['bytes']+=$policy['max_bytes'];
             if (!$this->saveState($s)) { return $this->result('cache_error',$this->read($path,$url,$policy,$now)); }
             $response=[];$error='invalid_xml';
             try {
@@ -221,6 +231,7 @@ final class JmaXmlCache
                     throw new RuntimeException('JMA cache write failed.');
                 }
                 unset($s['keys'][$key]);
+                $s['bytes']-=$policy['max_bytes']-strlen($body);
                 $new=['body'=>$body,'fetched_at'=>$now,'source_updated_at'=>$stamp];
                 if (!$this->saveState($s)) { return $this->result('cache_error',$new,0,$error); }
                 return $this->result('refreshed',$new);
