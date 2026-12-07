@@ -172,7 +172,7 @@ function card(id,kind='traffic') {
                             const badges=[...body.querySelectorAll('.badge')];
                             const contrast=Math.min(...badges.map(b=>{const s=getComputedStyle(b);const a=lum(s.color),c=lum(s.backgroundColor);return (Math.max(a,c)+.05)/(Math.min(a,c)+.05);}));
                             const wrap=[...body.querySelectorAll('.traffic-route,.traffic-notice-text,.traffic-route summary')].filter(e=>e.getClientRects().length&&e.clientWidth>0).every(e=>e.scrollWidth<=e.clientWidth+2);
-                            body.scrollTop=body.scrollHeight;const reached=Math.abs(body.scrollHeight-body.clientHeight-body.scrollTop)<=2 && body.scrollTop>0;body.scrollTop=0;
+                            const needsScroll=body.scrollHeight>body.clientHeight+2;body.scrollTop=body.scrollHeight;const reached=needsScroll?Math.abs(body.scrollHeight-body.clientHeight-body.scrollTop)<=2&&body.scrollTop>0:body.scrollTop<=2;body.scrollTop=0;
                             const target=innerWidth<768?Math.min(height===1?320:648,innerHeight*.75):(height===1?320:648);
                             return {mode:i===0?'normal':'compact',count:body.querySelectorAll('.traffic-route').length,
                                 grid:Math.abs(card.getBoundingClientRect().width-expected)<3,
@@ -182,7 +182,7 @@ function card(id,kind='traffic') {
                                 doubleHeightSelector:inner.matches('#main-content .dashboard-grid > .traffic-card[data-widget-height="2"] > .information-widget-inner'),
                                 cardHeight:card.getBoundingClientRect().height,inlineHeight:inner.style.height,
                                 header:hr.height>=43 && buttons.every(r=>r.height>=43 && r.width>=(innerWidth<576?43:35) && r.left>=hr.left-1 && r.right<=hr.right+1),
-                                bounded:br.height>0 && body.scrollWidth<=body.clientWidth+2 && reached && wrap,
+                                bounded:br.height>0 && body.scrollWidth<=body.clientWidth+2 && reached && wrap,needsScroll,reached,wrap,bodyWidth:body.clientWidth,bodyScrollWidth:body.scrollWidth,
                                 contrast,details:[...body.querySelectorAll('.traffic-route,.traffic-source-health')].every(d=>!d.open)&&[...body.querySelectorAll('.traffic-route .monitor-detail details')].every(d=>d.open===(i===0)),
                                 focus:body.tabIndex===0};
                         });
@@ -193,6 +193,19 @@ function card(id,kind='traffic') {
                         layouts++;
                     }
                 }
+                // An expanded long notice must still be reachable with vertical
+                // scrolling; a collapsed list that fits need not scroll.
+                const firstRoute=page.locator('.traffic-card').first().locator('.traffic-route[data-route-index="0"]');
+                await firstRoute.locator(':scope > summary').click();
+                assert.equal(await firstRoute.evaluate(e=>e.open),true);
+                const expanded=await firstRoute.evaluate(e=>{
+                    const body=e.closest('.traffic-card-body');body.scrollTop=body.scrollHeight;
+                    const reached=body.scrollHeight>body.clientHeight&&Math.abs(body.scrollHeight-body.clientHeight-body.scrollTop)<=2;
+                    const noOverflow=body.scrollWidth<=body.clientWidth+2;body.scrollTop=0;
+                    return {reached,noOverflow};
+                });
+                assert.ok(expanded.reached&&expanded.noOverflow,theme+'/'+viewport.width+' expanded '+JSON.stringify(expanded));
+                await firstRoute.locator(':scope > summary').click();
                 await page.locator('.traffic-widget-edit-trigger').first().click();
                 await page.waitForFunction(()=>document.querySelectorAll('#trafficSelectedRoutes .list-group-item').length===10 && document.querySelector('#registerTrafficWidget').classList.contains('show'));
                 const geometry=await page.evaluate(()=>{

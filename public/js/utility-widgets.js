@@ -2331,9 +2331,14 @@
         if (!cfg) { return; }
         var $body = $card.find('.traffic-card-body');
         cfg.routes.forEach(function (r) {
-            var $row = $('<div>').addClass('traffic-route border-top py-2');
-            line($row,(r.provider_name || r.provider_id)+' / '+(r.label || r.route_id),'small text-break');
-            line($row,r.provider_kind === 'link_only' ? '自動取得未対応（公式リンクのみ利用可能）' : '判定不明'); official($row,r,cfg); $body.append($row);
+            var $route=$('<details>').addClass('traffic-route monitor-row').appendTo($body);
+            var $heading=$('<summary>').addClass('monitor-heading').appendTo($route);
+            $('<span>').addClass('monitor-icon monitor-unknown').attr('aria-hidden','true').text('?').appendTo($heading);
+            $('<span>').addClass('monitor-name').text(r.label||r.route_id).appendTo($heading);
+            $('<span>').addClass('badge monitor-chip text-bg-secondary').text(r.provider_kind==='link_only'?'自動取得未対応':'判定不明').appendTo($heading);
+            var $row=$('<div>').addClass('monitor-detail').appendTo($route);
+            line($row,r.provider_name||r.provider_id);
+            line($row,r.provider_kind === 'link_only' ? '公式リンクのみ利用可能' : '運行状況未確認'); official($row,r,cfg);
         });
     }
     function railSource(p) {
@@ -2463,7 +2468,7 @@
         if(counts.info)overviewParts.push('お知らせ '+counts.info+'路線');
         if(counts.success)overviewParts.push('異常報告なし '+counts.success+'路線');
         var summaryTone=counts.danger?'warning':counts.warning?'attention':counts.secondary?'unknown':counts.info?'info':'ok';
-        $overview.addClass('monitor-'+summaryTone).text(overviewParts.join(' / '));
+        $overview.addClass('monitor-'+summaryTone).text('取得報告：'+overviewParts.join(' / '));
         rows.sort(function(a,b){return b.rank-a.rank||a.index-b.index;}).forEach(function(r){$body.append(r.row);});
         var $source=$('<details>').addClass('monitor-source traffic-source-health').prop('open',sourceOpen).appendTo($body);
         $('<summary>').text('情報源の取得状況').appendTo($source);
