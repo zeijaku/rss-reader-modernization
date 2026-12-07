@@ -70,7 +70,9 @@
                 load(session,cfg);
             }).fail(function(xhr,status){if(session===epoch)error(common.errorMessage(xhr,status));});
         }).on('hide.bs.modal.disasterSettings',function(event){if(busy){event.preventDefault();return;}abortReads();ready=false;controls();});
-        $('#disasterScope,#disasterSearch').on('change input',render);
+        // Search blur must not replace the option being clicked.
+        $('#disasterScope').on('change',render);
+        $('#disasterSearch').on('input',render);
         $('#disasterCategories').on('change','input',controls);
         function mutate(action,payload){
             if(busy||!ready)return;busy=true;error('');controls();
