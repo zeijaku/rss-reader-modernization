@@ -31,6 +31,17 @@ php tools/healthcheck.php
 
 Production serverでLocal変更がある場合は、その内容を確認するまで更新を進めません。
 
+## V1.60.0 正式版へ更新
+
+1. PHP 8.3以上、64-bit PHP、curl・SimpleXML・mbstring、現在VersionとMigration状況を確認。V1.59.0から追加SQL・必須Config・依存関係変更なし。旧Versionからは未適用Migrationを順番に適用し、既存DBへschema.sqlを再実行しません。
+2. Code、vendor、private config、鍵、DB、利用者ファイル、永続varを整合する復旧点として保存し、SHA-256・復元を確認。稼働中のCacheやLockを削除しないでください。
+3. Runtime ZIPとSHA-256を照合してApplication Rootへ反映。private config・DB・鍵・永続varを保持し、vendorは同梱Lockと整合する一式で配置。Bundle配置後にapp/version.phpを切り替えます。Complete Source ZIPは開発・監査用です。
+4. フッターとAsset Revision、`php tools/healthcheck.php`、`php tools/db_current.php verify`、PHP Web SAPIの通信・メモリー・実行時間制限、private var/cache/jmaの生成・アクセス権を確認してください。
+5. DashboardでDisasterを追加し、まず1地域・地震のみ、その後最大8カテゴリ、複数地域、手動・自動更新、最新・履歴、取得失敗表示、公式リンク、編集・削除、PC/Mobileを確認。情報未取得や履歴からの消失を安全と扱いません。気象庁・自治体等の公式情報で避難判断を行ってください。
+6. 既存Earthquake・Weather・Traffic、RSS、Calendar、Memo、Task、Mail、File Library、Login/2FA等を確認。JMAへの負荷は共有IP全体で確認し、取得間隔を迂回しないでください。異常時はDisasterを停止（Widgetを削除）し、必要なら整合した復旧点へ戻します。
+
+[Release Notes](../RELEASE_NOTES.md) / [総合検証記録](v1.60.0-disaster-audit.md) / [Backup / Restore](backup-and-restore.md)
+
 ## V1.59.0 正式版へ更新
 
 1. PHP 8.3以上、現在VersionとMigration状況を確認。V1.58.1から追加SQL・必須Config・依存関係変更なし。

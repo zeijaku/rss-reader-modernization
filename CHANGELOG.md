@@ -1,3 +1,14 @@
+## 1.60.0 - 2026-12-07
+
+- Add owner-scoped Disaster Widget with up to ten scoped official region codes and eight selectable disaster categories, using existing dashboard storage.
+- Parse validated JMA earthquake/tsunami, weather and landslide warnings, designated river flood forecasts, typhoon, volcano and supplementary advisories; distinguish official revisions, cancellation, release, expiry and unknown evidence. Do not infer safety or complete coverage.
+- Share bounded private JMA XML cache with Earthquake Widget, fixed HTTPS URLs, no redirects, atomic writes, retry/backoff, shared budget and on-demand refresh. Validate regional catalog and official crosswalks.
+- Add priority ordering, regional context, category filtering, acquired-evidence history and responsive presentation; retain important unmatched warnings. History is bounded, not an authoritative active-alert registry.
+- Add structured Japanese voice projection only, with typed official metadata, validity/recheck separation, stable evidence IDs and automatic delivery disabled.
+- Add official links for river levels and evacuation information; direct acquisition, emergency earthquake warnings and automatic speech are out of scope.
+- Add focused, real HTTP and eight-theme browser regression, private-cache packaging checks and live JMA acquisition checks. Actual hosting verification and live examples of every report remain separate.
+- Set application and asset revision to 1.60.0. No new migration, mandatory configuration or dependency changes; distributed Runtime requires PHP 8.3+.
+
 ## 1.59.0 - 2026-12-07
 
 - Add opt-in JR West Hiroshima-area and Hiroden tram official publication adapters with fixed HTTPS endpoints, bounded parsing and route mapping, independent server-side flags defaulting to false; Astram Line remains link-only.

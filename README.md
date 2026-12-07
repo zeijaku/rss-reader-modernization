@@ -9,8 +9,10 @@
 
 ## Stable Release
 
-**Stable release:** `RSS Reader Modernization 1.59.0`
-Release tag: `v1.59.0`
+**Stable release:** `RSS Reader Modernization 1.60.0`
+Release tag: `v1.60.0`
+
+Version 1.60.0はDisaster Widgetを追加します。気象庁公開XMLの地震・津波・気象警報・土砂災害・指定河川洪水予報・台風・火山・その他防災情報を、最大10の公式地域コードと全8カテゴリで選択表示します。共有Cache、訂正・解除・取消の区別、地域優先、取得履歴、将来の音声用構造化データに対応します。未取得・期限経過・取得制限を安全と判断しません。緊急地震速報、実測河川水位・自治体避難情報の直接取得、音声再生は対象外です。V1.59.0から追加Migration・必須Config・依存関係変更なし。PHP 8.3以上。[更新手順](docs/update.md#v1600-正式版へ更新)。
 
 Version 1.59.0はTraffic WidgetにJR西日本（山陽線広島地区・呉線・可部線・芸備線）と広島電鉄電車（市内線・宮島線）の公式掲載情報による判定を追加します。事業者別の任意設定は初期値false。利用許諾と実環境確認後に個別に有効化します。異常報告の記載なしは平常運行の保証ではなく、古い告知は情報経過として表示します。アストラムラインは公式リンクのみ、既存バスGTFSは維持。V1.58.1から追加Migration・必須Config・依存関係変更なし。PHP 8.3以上。[更新手順](docs/update.md#v1590-正式版へ更新)。
 

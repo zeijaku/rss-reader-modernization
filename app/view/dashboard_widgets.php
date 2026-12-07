@@ -376,7 +376,7 @@ if (is_int($content_location)) {
                         <div class="information-widget-body" tabindex="0" role="region" aria-label="防災情報">
                             <div class="small disaster-region-labels text-break">' . app_html(implode(' / ', $labels)) . '</div>
                             <div class="disaster-seismic-status" aria-live="polite"><div class="information-widget-state" role="status">災害情報は未取得です。安全を示すものではありません。</div></div>
-                            <a href="https://www.jma.go.jp/bosai/" target="_blank" rel="noopener noreferrer">気象庁公式情報</a>
+                            <div class="small d-flex flex-wrap gap-2"><a href="https://www.jma.go.jp/bosai/" target="_blank" rel="noopener noreferrer">気象庁公式情報</a><a href="https://www.river.go.jp/" target="_blank" rel="noopener noreferrer">河川水位・川の防災情報</a><a href="https://www.river.go.jp/portal/evacuation/list" target="_blank" rel="noopener noreferrer">避難情報（自治体の最新発令も確認）</a></div>
                         </div>
                     </div>
                 </section>';
