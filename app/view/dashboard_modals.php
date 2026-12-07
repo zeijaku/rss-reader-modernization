@@ -653,14 +653,15 @@
                         <div class="col-6 col-sm-4"><label class="form-label" for="disasterHeight">縦幅</label><select class="form-select" id="disasterHeight"><option value="1">標準</option><option value="2">縦2段</option></select></div>
                         <div class="col-12 col-sm-4"><label class="form-label" for="disasterStyle">見出し色</label><select class="form-select" id="disasterStyle"><option value="info">info</option><option value="primary">primary</option><option value="success">success</option><option value="secondary">secondary</option><option value="dark">dark</option><option value="warning">warning</option><option value="danger">danger</option></select></div>
                     </div>
-                    <label for="disasterScope" class="form-label">地域区分</label>
-                    <select class="form-select mb-2" id="disasterScope"></select>
-                    <label for="disasterSearch" class="form-label">地域名・公式コードで検索</label>
-                    <input id="disasterSearch" type="search" class="form-control mb-2" maxlength="80" placeholder="例：広島市、3410100">
-                    <div id="disasterCatalogState" class="small text-muted" role="status" aria-live="polite"></div>
-                    <div id="disasterOptions" class="list-group mb-2" aria-label="地域候補"></div>
                     <div class="fw-semibold">登録地域 <span id="disasterSelectedCount">0 / 10</span></div>
                     <div id="disasterSelected" class="list-group mb-3" aria-label="登録地域"></div>
+                    <label for="disasterSearch" class="form-label">地域名で検索</label>
+                    <input id="disasterSearch" type="search" class="form-control mb-2" maxlength="80" placeholder="例：広島市、広島県、安佐南区">
+                    <label for="disasterScope" class="form-label small">表示する地域区分</label>
+                    <select class="form-select form-select-sm mb-2" id="disasterScope"><option value="standard">都道府県・市区町村等</option></select>
+                    <p class="small text-muted mb-1">＋で地域を展開し、登録する気象庁の地域を選択してください。複数の予報区がある都道府県は必要な予報区を個別に選択します。</p>
+                    <div id="disasterCatalogState" class="small text-muted" role="status" aria-live="polite"></div>
+                    <div id="disasterOptions" class="disaster-region-tree border rounded mb-3" role="region" tabindex="0" aria-label="地域候補"></div>
                     <div class="fw-semibold mb-1">表示対象</div>
                     <div id="disasterCategories" class="mb-3"></div>
                     <p class="small text-muted mb-0">地域一覧の出典：気象庁。地震・津波・気象警報・指定河川洪水予報・台風・火山・その他の防災電文を表示します。避難判断には公式情報を確認してください。</p>
