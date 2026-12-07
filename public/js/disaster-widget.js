@@ -86,6 +86,7 @@
                     .attr({'data-widget-width':payload.widget_width,'data-widget-height':payload.widget_height});
                 $card.find('.information-widget-header').removeClass('text-bg-info text-bg-primary text-bg-success text-bg-secondary text-bg-dark text-bg-warning text-bg-danger').addClass('text-bg-'+payload.widget_style);
                 $card.find('.information-widget-title').text(d.config.title);$card.find('.disaster-region-labels').text(d.labels.join(' / '));
+                $card.trigger('disaster:settings-changed');
                 busy=false;controls();var modal=window.bootstrap&&window.bootstrap.Modal.getInstance($modal[0]);if(modal)modal.hide();
             }).fail(function(xhr,status){busy=false;controls();error(common.errorMessage(xhr,status));});
         }

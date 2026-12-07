@@ -371,10 +371,11 @@ if (is_int($content_location)) {
                             <button type="button" class="btn btn-link widget-drag-handle" draggable="false" aria-describedby="widget-sort-help" aria-label="このWidgetを並び替え" aria-pressed="false"><i class="fas fa-grip-lines" aria-hidden="true"></i></button>
                             <small class="information-widget-title widget-title-text" id="disaster-title-' . $widgetId . '">' . app_html($title) . '</small>
                             <button type="button" class="btn btn-link information-widget-action disaster-widget-edit-trigger" data-disaster-edit-id="' . $widgetId . '" data-bs-toggle="modal" data-bs-target="#registerDisasterWidget" aria-label="このDisaster Widgetを編集"><i class="fas fa-edit" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-link information-widget-action disaster-refresh-trigger" aria-label="防災情報を更新" title="防災情報を更新"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                         </div>
                         <div class="information-widget-body" tabindex="0" role="region" aria-label="防災情報">
                             <div class="small disaster-region-labels text-break">' . app_html(implode(' / ', $labels)) . '</div>
-                            <div class="information-widget-state" role="status">災害情報は未取得です（開発中）。安全を示すものではありません。</div>
+                            <div class="disaster-seismic-status" aria-live="polite"><div class="information-widget-state" role="status">災害情報は未取得です。安全を示すものではありません。</div></div>
                             <a href="https://www.jma.go.jp/bosai/" target="_blank" rel="noopener noreferrer">気象庁公式情報</a>
                         </div>
                     </div>

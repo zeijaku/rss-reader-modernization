@@ -133,7 +133,7 @@
     // jqXHR transport, timeout, CSRF and independent execution lane.
     var scheduledReads = ['feed.fetch', 'widget.search.fetch', 'widget.allrss.fetch',
         'widget.infoboard.fetch', 'weather.forecast', 'x.timeline.fetch',
-        'earthquake.latest', 'sunmoon.current', 'airquality.current', 'traffic.status'];
+        'earthquake.latest', 'sunmoon.current', 'airquality.current', 'traffic.status', 'disaster.status'];
     // Initial discovery only: share the existing three-slot queue without adding
     // any retry paths. Notification discovery may materialize reminders.
     var initialReads = ['widget.list', 'notification.list', 'widget.openai.get', 'mail.widget.list', 'x.config.status'];

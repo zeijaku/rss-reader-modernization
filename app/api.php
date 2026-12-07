@@ -284,7 +284,7 @@ function api_dispatch(string $action, int $userId, array $input): array
         'widget.traffic.get' => api_traffic_action($action, $userId, $input),
         'widget.traffic.update' => api_traffic_action($action, $userId, $input),
         'widget.traffic.delete' => api_traffic_action($action, $userId, $input),
-        'disaster.regions', 'widget.disaster.create', 'widget.disaster.get',
+        'disaster.regions', 'disaster.status', 'widget.disaster.create', 'widget.disaster.get',
         'widget.disaster.update', 'widget.disaster.delete' => api_disaster_action($action, $userId, $input),
         'widget.sunmoon.create' => api_widget_sun_moon_create($userId, $input),
         'widget.sunmoon.update' => api_widget_sun_moon_update($userId, $input),

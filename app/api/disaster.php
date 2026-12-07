@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__).'/disaster.php';
 
-function api_disaster_dispatch(string $action,int $owner,array $input): array
+function api_disaster_dispatch(string $action,int $owner,array $input,?callable $seismic=null): array
 {
     if ($owner<=0) { return api_error('unauthorized','Authentication required.',401); }
     try {
@@ -13,7 +13,7 @@ function api_disaster_dispatch(string $action,int $owner,array $input): array
             return api_success(['regions'=>array_values($catalog['regions']),'reported_at'=>$catalog['reported_at'],
                 'scopes'=>disaster_region_scopes(),'categories'=>disaster_categories()]);
         }
-        if (!in_array($action,['widget.disaster.create','widget.disaster.get','widget.disaster.update','widget.disaster.delete'],true)) {
+        if (!in_array($action,['widget.disaster.create','widget.disaster.get','widget.disaster.update','widget.disaster.delete','disaster.status'],true)) {
             return api_error('unknown_action','Unknown API action.',400);
         }
         $create=$action==='widget.disaster.create';
@@ -23,6 +23,14 @@ function api_disaster_dispatch(string $action,int $owner,array $input): array
         if (!$create && $row===null) { return api_error('not_found','Disaster Widgetが見つかりません。',404); }
         if ($action==='widget.disaster.delete') {
             return information_widget_delete_record($owner,$id,'disaster') ? api_success(['widget_id'=>$id]) : api_error('not_found','Disaster Widgetが見つかりません。',404);
+        }
+        if ($action==='disaster.status') {
+            $cfg=disaster_widget_normalize_config(dashboard_widget_decode_config($row['widget_config']??null));
+            if ($cfg===null) return api_error('disaster_config_invalid','Disaster Widgetの設定を確認してください。',409);
+            if (dashboard_widget_validate_boolean($input['force']??false)===null) return api_validation_error('更新指定が不正です。');
+            require_once dirname(__DIR__).'/disaster_seismic.php';
+            $snapshot=($seismic??'disaster_seismic_snapshot')($cfg);
+            return api_success(['widget_id'=>$id,'categories'=>$cfg['categories']]+$snapshot);
         }
         if ($action==='widget.disaster.get') {
             return api_success(['widget_id'=>$id,'config'=>disaster_widget_config_from_storage($row['widget_config']??null),
