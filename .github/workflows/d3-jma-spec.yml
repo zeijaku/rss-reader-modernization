@@ -20,7 +20,16 @@ jobs:
                   b=r.read(16*1024*1024+1)
                   assert r.status==200 and len(b)<=16*1024*1024
               return zipfile.ZipFile(io.BytesIO(b))
-          s=getzip('jmaxml_20260723_Samples.zip')
+          from html.parser import HTMLParser
+          page=urllib.request.urlopen(urllib.request.Request(base+'tec_material.html',headers={'User-Agent':'iGuguru-RSS/1.0 (+Secure-Baseline)'}),timeout=20).read().decode('utf-8','replace')
+          links=re.findall(r'href\s*=\s*["\']([^"\']+\.zip)["\']',page,re.I)
+          def archive(suffix):
+              candidates=[x for x in links if re.fullmatch(r'(?:\./)?jmaxml_\d{8}_'+suffix+r'\.zip',x,re.I)]
+              assert candidates,links
+              name=sorted(candidates)[-1].removeprefix('./')
+              print('ARCHIVE',name)
+              return getzip(name)
+          s=archive('Samples')
           def local(t):return t.split('}')[-1]
           def child(x,n):return next((c for c in x if local(c.tag)==n),None)
           def val(x,n):return next((c.text or '' for c in x if local(c.tag)==n),'')
@@ -49,6 +58,6 @@ jobs:
                       groups.add(local(y.tag));walk(y,p,depth+1)
               walk(h);walk(b)
           print('COUNTS',counts)
-          c=getzip('jmaxml_20260806_Code.zip')
+          c=archive('Code')
           for z in c.infolist():print('CODEFILE',z.filename,z.file_size)
           PY
