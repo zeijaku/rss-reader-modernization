@@ -302,5 +302,7 @@ function disaster_combined_snapshot(array $cfg): array
     $display=disaster_display_index($seismic,$cfg);
     $history=(new JmaXmlCache())->mergeDisasterHistory($cfg,$display['items']);
     $seismic['presentation']=$display+['history'=>$history,'schema'=>1,'retention_days'=>30,'history_limit'=>120];
+    require_once __DIR__.'/disaster_voice.php';
+    $seismic['voice']=disaster_voice_snapshot($seismic,$cfg);
     return $seismic;
 }
