@@ -1009,6 +1009,7 @@
             catalogCategory('information', 'Information', 'fas fa-info-circle', true, [
                 take('#registerWeatherWidget', 'Weather'),
                 take('#registerTrafficWidget', 'Traffic'),
+                take('#registerDisasterWidget', 'Disaster'),
                 $earthquake
             ]),
             catalogCategory('utility', 'Utility', 'fas fa-th-large', false, [

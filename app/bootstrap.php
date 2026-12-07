@@ -93,6 +93,7 @@ require_once __DIR__ . '/feed/feed_retry.php';
 require_once __DIR__ . '/http_fetch.php';
 require_once __DIR__ . '/weather.php';
 require_once __DIR__ . '/traffic.php';
+require_once __DIR__ . '/disaster.php';
 require_once __DIR__ . '/sun_moon.php';
 require_once __DIR__ . '/air_quality.php';
 require_once __DIR__ . '/earthquake.php';

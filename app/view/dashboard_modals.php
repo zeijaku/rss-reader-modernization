@@ -639,6 +639,38 @@
     </div></div>
 </div>
 
+<!-- Disaster Widget settings (D1, no live status yet) -->
+<div class="modal fade" id="registerDisasterWidget" tabindex="-1" aria-labelledby="disasterSettingsTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+        <form id="disasterSettingsForm" class="d-flex flex-column overflow-hidden">
+            <div class="modal-header text-bg-info"><h5 class="modal-title" id="disasterSettingsTitle">Disasterを追加</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button></div>
+            <div class="modal-body">
+                <div id="disasterSettingsError" class="alert alert-danger py-2" role="alert" hidden></div>
+                <fieldset id="disasterSettingsFields" disabled>
+                    <div class="mb-3"><label for="disasterTitle" class="form-label">見出し</label><input id="disasterTitle" class="form-control" maxlength="32" value="Disaster" required></div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6 col-sm-4"><label class="form-label" for="disasterWidth">横幅</label><select class="form-select" id="disasterWidth"><option value="1">1列</option><option value="2">2列</option><option value="3">3列</option><option value="4">全幅</option></select></div>
+                        <div class="col-6 col-sm-4"><label class="form-label" for="disasterHeight">縦幅</label><select class="form-select" id="disasterHeight"><option value="1">標準</option><option value="2">縦2段</option></select></div>
+                        <div class="col-12 col-sm-4"><label class="form-label" for="disasterStyle">見出し色</label><select class="form-select" id="disasterStyle"><option value="info">info</option><option value="primary">primary</option><option value="success">success</option><option value="secondary">secondary</option><option value="dark">dark</option><option value="warning">warning</option><option value="danger">danger</option></select></div>
+                    </div>
+                    <label for="disasterScope" class="form-label">地域区分</label>
+                    <select class="form-select mb-2" id="disasterScope"></select>
+                    <label for="disasterSearch" class="form-label">地域名・公式コードで検索</label>
+                    <input id="disasterSearch" type="search" class="form-control mb-2" maxlength="80" placeholder="例：広島市、3410100">
+                    <div id="disasterCatalogState" class="small text-muted" role="status" aria-live="polite"></div>
+                    <div id="disasterOptions" class="list-group mb-2" aria-label="地域候補"></div>
+                    <div class="fw-semibold">登録地域 <span id="disasterSelectedCount">0 / 10</span></div>
+                    <div id="disasterSelected" class="list-group mb-3" aria-label="登録地域"></div>
+                    <div class="fw-semibold mb-1">表示対象</div>
+                    <div id="disasterCategories" class="mb-3"></div>
+                    <p class="small text-muted mb-0">地域一覧の出典：気象庁。災害情報取得・地域照合機能は後続工程で追加します。</p>
+                </fieldset>
+            </div>
+            <div class="modal-footer"><button type="button" id="disasterDelete" class="btn btn-outline-danger me-auto" hidden disabled>削除</button><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">閉じる</button><button type="submit" class="btn btn-primary" disabled>保存</button></div>
+        </form>
+    </div></div>
+</div>
+
 <!-- Traffic Widget settings (shared create/edit) -->
 <div class="modal fade" id="registerTrafficWidget" tabindex="-1" aria-labelledby="trafficSettingsTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" role="document"><div class="modal-content">
