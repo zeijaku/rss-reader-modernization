@@ -1,4 +1,4 @@
-name: D8 verified V1.60.0-dev.1 preview packages
+name: D8 verified V1.60.0-dev.2 preview packages
 on:
   push:
     branches: [test/v1.60-d8-preview]
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 45b53261ba9eaa08d626af0d91901c119b64558c
+          ref: 2732e3821a4f5215f9dd4d9c3cd8223a1382e28e
           persist-credentials: false
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
@@ -30,9 +30,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path('app/version.php')
-          p.write_text(p.read_text().replace('1.60.0','1.60.0-dev.1'))
+          p.write_text(p.read_text().replace('1.60.0','1.60.0-dev.2'))
           p=Path('RELEASE_NOTES.md')
-          p.write_text('> V1.60.0-dev.1: 隔離環境向けD8検証版。正式Releaseではありません。\n> Candidate source: 45b53261ba9eaa08d626af0d91901c119b64558c\n\n'+p.read_text())
+          p.write_text('> V1.60.0-dev.2: 隔離環境向けD8検証版。正式Releaseではありません。\n> Candidate source: 2732e3821a4f5215f9dd4d9c3cd8223a1382e28e\n\n'+p.read_text())
           PY
           bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
       - name: Build and verify preview Runtime and Complete Source
@@ -40,19 +40,19 @@ jobs:
           set -eu
           python3 tools/build_release_package.py --release 1.60.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir dist
           python3 tools/verify_release_package.py --release 1.60.0 --require-mail-dependencies dist/rss-reader-modernization-1.60.0-preview.zip dist/rss-reader-modernization-1.60.0-preview.zip.sha256
-          python3 tools/build_complete_package.py --release 1.60.0-dev.1 --mode preview --output-dir dist
-          python3 tools/verify_complete_package.py --release 1.60.0-dev.1 --mode preview dist/rss-reader-modernization-1.60.0-dev.1-complete.zip dist/rss-reader-modernization-1.60.0-dev.1-complete.zip.sha256
+          python3 tools/build_complete_package.py --release 1.60.0-dev.2 --mode preview --output-dir dist
+          python3 tools/verify_complete_package.py --release 1.60.0-dev.2 --mode preview dist/rss-reader-modernization-1.60.0-dev.2-complete.zip dist/rss-reader-modernization-1.60.0-dev.2-complete.zip.sha256
           (cd dist && sha256sum -c *.sha256)
           unzip -q dist/rss-reader-modernization-1.60.0-preview.zip -d "$RUNNER_TEMP/extracted"
           export RSS_RUNTIME_TEST_ROOT="$RUNNER_TEMP/extracted/rss-reader-modernization-1.60.0-preview"
           composer check-platform-reqs --working-dir="$RSS_RUNTIME_TEST_ROOT" --no-dev
-          php -r 'require $argv[1]."/app/version.php"; if(APP_VERSION!=="1.60.0-dev.1"||APP_ASSET_REVISION!==APP_VERSION)exit(1);' "$RSS_RUNTIME_TEST_ROOT"
+          php -r 'require $argv[1]."/app/version.php"; if(APP_VERSION!=="1.60.0-dev.2"||APP_ASSET_REVISION!==APP_VERSION)exit(1);' "$RSS_RUNTIME_TEST_ROOT"
           python3 tests/test_current_disaster_http.py
-          printf '%s\n' 'V1.60.0-dev.1 test-only preview; not a formal release.' 'Candidate commit: 45b53261ba9eaa08d626af0d91901c119b64558c' 'PHP 8.3+. No new migration or mandatory config.' 'Verify SHA-256; use isolated test environment and consistent backup.' > dist/TEST-ONLY.txt
+          printf '%s\n' 'V1.60.0-dev.2 test-only preview; not a formal release.' 'Candidate commit: 2732e3821a4f5215f9dd4d9c3cd8223a1382e28e' 'PHP 8.3+. No new migration or mandatory config.' 'Verify SHA-256; use isolated test environment and consistent backup.' > dist/TEST-ONLY.txt
           ls -lh dist
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: RSS_Reader_V1.60.0-dev.1_D8_verified_preview
+          name: RSS_Reader_V1.60.0-dev.2_D8_region_tree_verified_preview
           path: dist/*
           if-no-files-found: error
           retention-days: 30
