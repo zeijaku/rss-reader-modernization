@@ -60,20 +60,8 @@ jobs:
               for entry in E.fromstring(get(base+'feed/'+feed)).findall(a+'entry'):
                   for link in entry.findall(a+'link'):
                       url=link.get('href','')
-                      m=re.search(r'_((?:VPTW|VFVO|VYSE|VPBS|VPZJ|VPCJ|VPFJ|VPHW|VPOA)[A-Z0-9]*[0-9]{2})_\d{6}\.xml,url)
-                      if m and not m.group(1).startswith('VXSE'):
-                          live.setdefault(m.group(1),url)
-          print('LIVE_CODES',live)
-          for code,url in live.items():
-              if not url.startswith(base+'data/'):continue
-              r=E.fromstring(get(url,8*1024*1024))
-              print('LIVE',code,url,val(child(r,'Control'),'Title'),val(child(r,'Head'),'InfoType'))
-              print('LIVE_HEAD',E.tostring(child(r,'Head'),encoding='unicode')[:3000])
-              print('LIVE_BODY',E.tostring(child(r,'Body'),encoding='unicode')[:4500])
-          PY
-,url)
-                      if m and not m.group(1).startswith('VXSE'):
-                          live.setdefault(m.group(1),url)
+                      m=re.search(r'_((?:VPTW|VFVO|VYSE|VPBS|VPZJ|VPCJ|VPFJ|VPHW|VPOA)[A-Z0-9]*[0-9]{2})_\d{6}\.xml$',url)
+                      if m:live.setdefault(m.group(1),url)
           print('LIVE_CODES',live)
           for code,url in live.items():
               if not url.startswith(base+'data/'):continue
