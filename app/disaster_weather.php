@@ -206,3 +206,89 @@ function disaster_flood_reduce(array $reports): array
     usort($out,static fn($a,$b)=>[$b['region_match']!=='unconfirmed',$b['reported_at']]<=>[$a['region_match']!=='unconfirmed',$a['reported_at']]);
     return $out;
 }
+
+/** Bounded on-demand acquisition. Never infer nationwide completeness from a feed window. */
+function disaster_weather_snapshot(array $cfg,?DisasterSource $source=null,?callable $clock=null): array
+{
+    $source??=new DisasterSource();$clock??='time';$now=(int)$clock();$start=microtime(true);
+    $cats=array_values(array_intersect($cfg['categories'],['weather','landslide','flood']));
+    $weatherCats=array_values(array_intersect($cats,['weather','landslide']));
+    if($cats===[])return ['data_status'=>'not_configured','regions'=>[],'flood_reports'=>[],'sources'=>[],'complete'=>false,'limited'=>false];
+    $feeds=[];$entries=[];$partial=false;$limited=false;$attempts=0;
+    $load=static function($name)use($source,&$feeds,&$entries,&$partial){
+        $f=$source->feed($name);$feeds[$name]=array_diff_key($f,['entries'=>true]);
+        if($f['data_status']!=='retrieved'||!is_array($f['entries']))$partial=true;
+        foreach($f['entries']??[] as $e)$entries[$e['url']]=$e;
+    };
+    // Two high-frequency feeds, long feed only to recover baseline or river history.
+    if($weatherCats!==[])$load('regular.xml');
+    $load('extra.xml');
+    $base=null;$baseFetched=null;$baseFresh=false;$deltas=[];$flood=[];
+    $get=static function($e)use($source,&$attempts,&$partial,&$limited,$start){
+        if(microtime(true)-$start>10||$attempts>=16){$limited=true;$partial=true;return null;}
+        $attempts++;$d=$source->detail($e['url']);
+        if($d['data_status']!=='retrieved'||!is_string($d['xml']))$partial=true;
+        return is_string($d['xml'])?$d:null;
+    };
+    $sort=static function($a,$b){return [$b['updated_at'],$b['url']]<=>[$a['updated_at'],$a['url']];};
+    $tryBase=static function()use(&$entries,$sort,$get,$cfg,&$base,&$baseFetched,&$baseFresh,&$partial){
+        $list=array_values(array_filter($entries,static fn($e)=>$e['code']==='VPWS50'));usort($list,$sort);
+        foreach(array_slice($list,0,2) as $e){
+            $d=$get($e);if($d===null)continue;
+            try{$p=disaster_weather_report($d['xml'],$e['url'],$cfg['regions']);
+                if($p===null||$p['info_type']==='取消'){$partial=true;continue;}
+                $base=$p;$baseFetched=$d['fetched_at'];$baseFresh=$d['data_status']==='retrieved';break;
+            }catch(RuntimeException|InvalidArgumentException){$partial=true;}
+        }
+    };
+    if($weatherCats!==[]){
+        $tryBase();
+        if($base===null&&microtime(true)-$start<10){$load('regular_l.xml');$tryBase();}
+        // Match publishing office through official hierarchy, not code prefix.
+        $offices=[];$map=disaster_seismic_region_map();$ctx=disaster_seismic_region_context($cfg['regions']);
+        foreach($cfg['regions'] as $r)if($r['scope']==='office')$offices[$r['code']]=true;
+        foreach($ctx['cities'] as $city=>$matched)if(isset($map[$city]))$offices[$map[$city][3]]=true;
+        // Unmapped configured areas must remain uncertain, not be silently discarded.
+        $candidate=array_values(array_filter($entries,static function($e)use($offices,$base,$weatherCats){
+            if(!isset(disaster_weather_families()[$e['code']])||!isset($offices[$e['office_code']]))return false;
+            if(!in_array($e['code']==='VPWW56'?'landslide':'weather',$weatherCats,true))return false;
+            return $base===null||$e['updated_at']>=$base['reported_at'];
+        }));
+        usort($candidate,$sort);
+        // At most latest two per publishing office and family, plus a global request ceiling.
+        $counts=[];
+        foreach($candidate as $e){
+            $key=$e['office_code'].':'.$e['code'];$counts[$key]=($counts[$key]??0)+1;
+            if($counts[$key]>2){$limited=true;continue;}
+            $d=$get($e);if($d===null)continue;
+            try{$p=disaster_weather_report($d['xml'],$e['url'],$cfg['regions']);if($p!==null)$deltas[]=$p;}
+            catch(RuntimeException|InvalidArgumentException){$partial=true;}
+        }
+        if($base===null||!$baseFresh||$now-$base['reported_at']>7200)$partial=true;
+    }
+    if(in_array('flood',$cats,true)){
+        if(microtime(true)-$start<10)$load('extra_l.xml');else{$limited=true;$partial=true;}
+        $list=array_values(array_filter($entries,static fn($e)=>preg_match('/^VXKO[5-8][0-9]$/D',$e['code'])===1));usort($list,$sort);
+        if(count($list)>8)$limited=true;
+        foreach(array_slice($list,0,8) as $e){
+            $d=$get($e);if($d===null)continue;
+            try{$p=disaster_flood_report($d['xml'],$e['url'],$cfg['regions']);if($p!==null)$flood[]=$p;}
+            catch(RuntimeException|InvalidArgumentException){$partial=true;}
+        }
+    }
+    $reduced=$weatherCats!==[]?disaster_weather_reduce($base,$deltas,$cfg['regions'],$weatherCats):['regions'=>[],'partial'=>false];
+    $partial=$partial||$reduced['partial']||$limited;
+    return ['data_status'=>$partial?'partial':'retrieved','regions'=>$reduced['regions'],'flood_reports'=>disaster_flood_reduce($flood),
+        'sources'=>$feeds,'complete'=>false,'limited'=>$limited,'attempted_details'=>$attempts,
+        'aggregate_at'=>$base['reported_at']??null,'aggregate_fetched_at'=>$baseFetched,'catalog_count'=>count($base['catalog']??[])];
+}
+
+function disaster_combined_snapshot(array $cfg): array
+{
+    $source=new DisasterSource();
+    // Prioritize warning acquisition; the seismic snapshot preserves its own bounded limits.
+    $weather=disaster_weather_snapshot($cfg,$source);
+    $seismic=disaster_seismic_snapshot($cfg,$source);
+    $seismic['weather']=$weather;
+    return $seismic;
+}
