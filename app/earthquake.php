@@ -506,7 +506,8 @@ function earthquake_latest(bool $force = false, ?callable $fetcher = null): arra
     }
 
     $fetch = $fetcher ?? static function (string $url, int $maxBytes): array {
-        return earthquake_safe_fetch($url, null, null, $maxBytes);
+        require_once __DIR__ . '/jma_xml_cache.php';
+        return jma_earthquake_cached_fetch($url, $maxBytes);
     };
 
     $entry = null;
