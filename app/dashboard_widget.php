@@ -12,7 +12,7 @@ require_once __DIR__ . '/capabilities.php';
 /** @return list<string> */
 function dashboard_widget_types(): array
 {
-    return ['feed', 'search', 'clock', 'memo', 'task', 'calendar', 'game', 'links', 'weather', 'sun_moon', 'air_quality', 'earthquake', 'health_probe', 'calculator', 'blind_spot', 'x_timeline', 'openai_chat', 'traffic'];
+    return ['feed', 'search', 'clock', 'memo', 'task', 'calendar', 'game', 'links', 'weather', 'sun_moon', 'air_quality', 'earthquake', 'health_probe', 'calculator', 'blind_spot', 'x_timeline', 'openai_chat', 'traffic', 'disaster'];
 }
 
 function dashboard_widget_validate_type(mixed $value): ?string
@@ -181,6 +181,7 @@ function dashboard_widget_normalize_row(array $row): ?array
         'links' => links_widget_config_from_storage($row['widget_config'] ?? null),
         'weather' => weather_widget_config_from_storage($row['widget_config'] ?? null),
         'traffic' => traffic_widget_config_from_storage($row['widget_config'] ?? null),
+        'disaster' => disaster_widget_config_from_storage($row['widget_config'] ?? null),
         'sun_moon' => sun_moon_widget_config_from_storage($row['widget_config'] ?? null),
         'air_quality' => air_quality_widget_config_from_storage($row['widget_config'] ?? null),
         'blind_spot' => dashboard_widget_blind_spot_config_from_storage($row['widget_config'] ?? null),

@@ -34,7 +34,8 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
             'var/new-runtime/.gitkeep', 'var/private.txt',
             'var/cache/traffic/hiroden-static.bin', 'var/cache/traffic/hiroden-trip_updates.state',
             'var/cache/traffic/hiroden-alerts.lock', 'var/cache/traffic/.traffic-partial',
-            'var/cache/traffic/.gitkeep']
+            'var/cache/traffic/.gitkeep', 'var/cache/jma/retry.json', 'var/cache/jma/refresh.lock',
+            'var/cache/jma/feed-eqvol.cache', 'var/cache/jma/history-'+'a'*64+'.json', 'var/cache/jma/region-catalog.json']
     for rel in fake:
         dest = root / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -46,6 +47,9 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
     traffic_tests = ['tests/fixtures/traffic_sample_20261204.php', 'tests/test_current_traffic_real_sample.php',
                      'tests/test_current_traffic_http.py', 'tests/traffic_http_router.php',
                      'tests/test_current_traffic_load.php', 'tests/test_current_traffic_concurrency.py']
+    disaster_runtime = sorted(p.relative_to(root).as_posix() for p in (root/'app').glob('disaster*.php'))
+    disaster_runtime += ['app/jma_xml.php','app/jma_xml_cache.php','app/api/disaster.php','app/data/disaster_jma_regions.json','app/data/disaster_jma_seismic_regions.json','app/data/disaster_jma_prefectures.json','public/js/disaster-status.js','public/js/disaster-widget.js']
+    disaster_tests = ['tests/test_current_disaster_http.py','tests/fixtures/disaster_http_seed.php','tests/test_current_disaster_voice.php']
     for kind in ('runtime', 'complete'):
         complete = kind == 'complete'
         builder = root / 'tools' / ('build_complete_package.py' if complete else 'build_release_package.py')
@@ -70,6 +74,10 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
         else:
             assert all(name + '/' + p not in payload for p in traffic_tests)
         print(f'PASS: {kind} Traffic runtime modules intact; test scope and cache exclusion correct')
+        assert all(payload[name+'/'+p]==(root/p).read_bytes() for p in disaster_runtime)
+        assert not any(p.startswith(name+'/var/cache/jma/') for p in payload)
+        assert all((name+'/'+p in payload)==complete for p in disaster_tests)
+        print(f'PASS: {kind} Disaster modules and catalogs intact; private history and JMA cache excluded')
         if not complete:
             inv = json.loads(payload[name + '/RUNTIME_SBOM.json'])
             assert inv['composer_included'] is False
@@ -77,7 +85,7 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
         # Simulate an archive with a perfectly recomputed manifest and sidecar;
         # verifier must reject private state on policy, not only integrity.
         manifest_name = name + ('/SOURCE_MANIFEST.sha256' if complete else '/RELEASE_MANIFEST.sha256')
-        for injected in ('var/uploads/private.txt', 'var/cache/traffic/hiroden-static.bin'):
+        for injected in ('var/uploads/private.txt', 'var/cache/traffic/hiroden-static.bin', 'var/cache/jma/history-'+'a'*64+'.json'):
             modified = dict(payload)
             modified[name + '/' + injected] = b'SYNTHETIC_PRIVATE_MARKER'
             modified[manifest_name] = ('\n'.join(digest(v) + '  ' + p[len(name)+1:] for p,v in sorted(modified.items()) if p != manifest_name) + '\n').encode()

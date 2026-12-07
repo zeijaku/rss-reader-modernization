@@ -72,4 +72,9 @@ if ($uri === '/' || $uri === '/index.php') {
     return true;
 }
 
-return false;
+// A missing/non-public target must not fall through to the built-in server's
+// directory-index fallback (PHP versions differ in how that fallback behaves).
+http_response_code(404);
+header('Content-Type: text/plain; charset=UTF-8');
+echo 'Not Found';
+return true;

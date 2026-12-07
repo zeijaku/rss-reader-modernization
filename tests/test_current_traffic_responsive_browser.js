@@ -171,8 +171,8 @@ function card(id,kind='traffic') {
                             const buttons=[...header.querySelectorAll('button:not(.widget-drag-handle)')].map(e=>e.getBoundingClientRect());
                             const badges=[...body.querySelectorAll('.badge')];
                             const contrast=Math.min(...badges.map(b=>{const s=getComputedStyle(b);const a=lum(s.color),c=lum(s.backgroundColor);return (Math.max(a,c)+.05)/(Math.min(a,c)+.05);}));
-                            const wrap=[...body.querySelectorAll('.traffic-route,.traffic-notice-text,.traffic-route summary')].filter(e=>e.getClientRects().length).every(e=>e.scrollWidth<=e.clientWidth+2);
-                            body.scrollTop=body.scrollHeight;const reached=Math.abs(body.scrollHeight-body.clientHeight-body.scrollTop)<=2 && body.scrollTop>0;body.scrollTop=0;
+                            const wrap=[...body.querySelectorAll('.traffic-route,.traffic-notice-text,.traffic-route summary')].filter(e=>e.getClientRects().length&&e.clientWidth>0).every(e=>e.scrollWidth<=e.clientWidth+2);
+                            const needsScroll=body.scrollHeight>body.clientHeight+2;body.scrollTop=body.scrollHeight;const reached=needsScroll?Math.abs(body.scrollHeight-body.clientHeight-body.scrollTop)<=2&&body.scrollTop>0:body.scrollTop<=2;body.scrollTop=0;
                             const target=innerWidth<768?Math.min(height===1?320:648,innerHeight*.75):(height===1?320:648);
                             return {mode:i===0?'normal':'compact',count:body.querySelectorAll('.traffic-route').length,
                                 grid:Math.abs(card.getBoundingClientRect().width-expected)<3,
@@ -182,8 +182,8 @@ function card(id,kind='traffic') {
                                 doubleHeightSelector:inner.matches('#main-content .dashboard-grid > .traffic-card[data-widget-height="2"] > .information-widget-inner'),
                                 cardHeight:card.getBoundingClientRect().height,inlineHeight:inner.style.height,
                                 header:hr.height>=43 && buttons.every(r=>r.height>=43 && r.width>=(innerWidth<576?43:35) && r.left>=hr.left-1 && r.right<=hr.right+1),
-                                bounded:br.height>0 && body.scrollWidth<=body.clientWidth+2 && reached && wrap,
-                                contrast,details:[...body.querySelectorAll('details')].every(d=>d.open===(i===0)),
+                                bounded:br.height>0 && body.scrollWidth<=body.clientWidth+2 && reached && wrap,needsScroll,reached,wrap,bodyWidth:body.clientWidth,bodyScrollWidth:body.scrollWidth,
+                                contrast,details:[...body.querySelectorAll('.traffic-route,.traffic-source-health')].every(d=>!d.open)&&[...body.querySelectorAll('.traffic-route .monitor-detail details')].every(d=>d.open===(i===0)),
                                 focus:body.tabIndex===0};
                         });
                     },{width,height});
@@ -193,6 +193,19 @@ function card(id,kind='traffic') {
                         layouts++;
                     }
                 }
+                // An expanded long notice must still be reachable with vertical
+                // scrolling; a collapsed list that fits need not scroll.
+                const firstRoute=page.locator('.traffic-card').first().locator('.traffic-route[data-route-index="0"]');
+                await firstRoute.locator(':scope > summary').click();
+                assert.equal(await firstRoute.evaluate(e=>e.open),true);
+                const expanded=await firstRoute.evaluate(e=>{
+                    const body=e.closest('.traffic-card-body');body.scrollTop=body.scrollHeight;
+                    const reached=body.scrollHeight>body.clientHeight&&Math.abs(body.scrollHeight-body.clientHeight-body.scrollTop)<=2;
+                    const noOverflow=body.scrollWidth<=body.clientWidth+2;body.scrollTop=0;
+                    return {reached,noOverflow};
+                });
+                assert.ok(expanded.reached&&expanded.noOverflow,theme+'/'+viewport.width+' expanded '+JSON.stringify(expanded));
+                await firstRoute.locator(':scope > summary').click();
                 await page.locator('.traffic-widget-edit-trigger').first().click();
                 await page.waitForFunction(()=>document.querySelectorAll('#trafficSelectedRoutes .list-group-item').length===10 && document.querySelector('#registerTrafficWidget').classList.contains('show'));
                 const geometry=await page.evaluate(()=>{
@@ -242,14 +255,14 @@ function card(id,kind='traffic') {
                     }]);
                 });
             },{mixedRoutes,mixedSnapshot});
-            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route').eq(4).text().includes('遅延'));
+            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route[data-route-index="4"]').text().includes('遅延'));
             for (const viewport of viewports) {
                 await page.setViewportSize(viewport);
                 await settle();
                 const mixed = await page.evaluate(()=>{
                     const cards=[...document.querySelectorAll('.traffic-card')];
                     return cards.map(card=>{
-                        const body=card.querySelector('.traffic-card-body'), rows=[...body.querySelectorAll('.traffic-route')];
+                        const body=card.querySelector('.traffic-card-body'), rows=[...body.querySelectorAll('.traffic-route')].sort((a,b)=>Number(a.dataset.routeIndex)-Number(b.dataset.routeIndex));
                         return {count:rows.length,badges:rows.map(r=>r.querySelector('.badge')?.textContent),
                             links:rows.map(r=>r.querySelector('a')?.getAttribute('href')),
                             noOverflow:body.scrollWidth<=body.clientWidth+2 && rows.every(r=>r.scrollWidth<=r.clientWidth+2),
@@ -276,15 +289,17 @@ function card(id,kind='traffic') {
                     }]);
                 });
             },{publicationRoutes,publicationSnapshot});
-            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route').eq(4).text().includes('公式掲載：遅延報告'));
+            await page.waitForFunction(()=>$('.traffic-card').first().find('.traffic-route[data-route-index="4"]').text().includes('公式掲載：遅延報告'));
             for (const viewport of viewports) {
                 await page.setViewportSize(viewport);
                 await settle();
                 const publications=await page.evaluate(()=>{
                     return [...document.querySelectorAll('.traffic-card')].map(card=>{
-                        const body=card.querySelector('.traffic-card-body'), rows=[...body.querySelectorAll('.traffic-route')];
+                        const body=card.querySelector('.traffic-card-body'), rows=[...body.querySelectorAll('.traffic-route')].sort((a,b)=>Number(a.dataset.routeIndex)-Number(b.dataset.routeIndex));
                         const texts=rows.slice(4).map(r=>r.textContent);
                         return {count:rows.length,badges:rows.slice(4).map(r=>r.querySelector('.badge')?.textContent),
+                            overview:body.querySelector('.monitor-overview').textContent,
+                            elapsedColors:rows.slice(4,6).map(r=>{const badge=r.querySelector('.badge');return [getComputedStyle(badge).backgroundColor,getComputedStyle(badge).color];}),
                             texts,links:rows.slice(4).map(r=>r.querySelector('a')?.getAttribute('href')),
                             noOverflow:body.scrollWidth<=body.clientWidth+2 && rows.every(r=>r.scrollWidth<=r.clientWidth+2),
                             retrieval:body.textContent.includes('運行情報 取得：'),
@@ -293,6 +308,8 @@ function card(id,kind='traffic') {
                 });
                 for(const r of publications){
                     assert.ok(r.count===10 && r.badges.join(',')==='情報経過,情報経過,異常報告なし,運転見合わせ,遅延報告,運休報告' && r.noOverflow && r.retrieval && r.escaped
+                        && r.overview==='取得報告：運休・見合わせ等 3路線 / 遅延・変更等 2路線 / 情報経過 2路線 / お知らせ 1路線 / 異常報告なし 2路線'
+                        && r.elapsedColors.every(c=>c[0]==='rgb(226, 227, 229)'&&c[1]==='rgb(52, 58, 64)')
                         && r.texts[0].includes('公式掲載：遅延報告') && r.texts[0].includes('掲載更新：')
                         && r.texts[0].includes('一部区間に関する掲載') && r.texts[0].includes('掲載から24時間以上経過')
                         && r.texts[1].includes('掲載更新：') && r.texts[1].includes('掲載から24時間以上経過')

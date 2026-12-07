@@ -176,6 +176,12 @@ require_once __DIR__ . '/api/feed_health.php';
 require_once __DIR__ . '/api/rss_rule.php';
 
 /** Load Traffic only for its explicit actions. */
+function api_disaster_action(string $action, int $userId, array $input): array
+{
+    require_once __DIR__ . '/api/disaster.php';
+    return api_disaster_dispatch($action, $userId, $input);
+}
+
 function api_traffic_action(string $action, int $userId, array $input): array
 {
     require_once __DIR__ . '/api/traffic.php';
@@ -278,6 +284,8 @@ function api_dispatch(string $action, int $userId, array $input): array
         'widget.traffic.get' => api_traffic_action($action, $userId, $input),
         'widget.traffic.update' => api_traffic_action($action, $userId, $input),
         'widget.traffic.delete' => api_traffic_action($action, $userId, $input),
+        'disaster.regions', 'disaster.status', 'widget.disaster.create', 'widget.disaster.get',
+        'widget.disaster.update', 'widget.disaster.delete' => api_disaster_action($action, $userId, $input),
         'widget.sunmoon.create' => api_widget_sun_moon_create($userId, $input),
         'widget.sunmoon.update' => api_widget_sun_moon_update($userId, $input),
         'widget.sunmoon.delete' => api_widget_sun_moon_delete($userId, $input),

@@ -1009,6 +1009,7 @@
             catalogCategory('information', 'Information', 'fas fa-info-circle', true, [
                 take('#registerWeatherWidget', 'Weather'),
                 take('#registerTrafficWidget', 'Traffic'),
+                take('#registerDisasterWidget', 'Disaster'),
                 $earthquake
             ]),
             catalogCategory('utility', 'Utility', 'fas fa-th-large', false, [
@@ -2330,9 +2331,14 @@
         if (!cfg) { return; }
         var $body = $card.find('.traffic-card-body');
         cfg.routes.forEach(function (r) {
-            var $row = $('<div>').addClass('traffic-route border-top py-2');
-            line($row,(r.provider_name || r.provider_id)+' / '+(r.label || r.route_id),'small text-break');
-            line($row,r.provider_kind === 'link_only' ? '自動取得未対応（公式リンクのみ利用可能）' : '判定不明'); official($row,r,cfg); $body.append($row);
+            var $route=$('<details>').addClass('traffic-route monitor-row').appendTo($body);
+            var $heading=$('<summary>').addClass('monitor-heading').appendTo($route);
+            $('<span>').addClass('monitor-icon monitor-unknown').attr('aria-hidden','true').text('?').appendTo($heading);
+            $('<span>').addClass('monitor-name').text(r.label||r.route_id).appendTo($heading);
+            $('<span>').addClass('badge monitor-chip text-bg-secondary').text(r.provider_kind==='link_only'?'自動取得未対応':'判定不明').appendTo($heading);
+            var $row=$('<div>').addClass('monitor-detail').appendTo($route);
+            line($row,r.provider_name||r.provider_id);
+            line($row,r.provider_kind === 'link_only' ? '公式リンクのみ利用可能' : '運行状況未確認'); official($row,r,cfg);
         });
     }
     function railSource(p) {
@@ -2354,7 +2360,10 @@
         return left;
     }
     function render($card,cfg,data,started) {
-        var $body = $card.find('.traffic-card-body').empty(), compact = cfg.display.compact === true;
+        var $body = $card.find('.traffic-card-body'), compact = cfg.display.compact === true;
+        var opened=$card.data('traffic-open-keys')||new Set(), sourceOpen=$card.data('traffic-source-open')===true;
+        $body.empty();
+        var $overview=$('<div>').addClass('monitor-overview').attr('role','status').appendTo($body), rows=[], counts={danger:0,warning:0,info:0,success:0,secondary:0,elapsed:0};
         var pmap = Object.create(null), elapsed = Math.max(0,Date.now()-started.wall,window.performance.now()-started.mono), next = Infinity;
         data.providers.forEach(function(p){if(p && typeof p.provider_id === 'string'){pmap[p.provider_id]=p;}});
         $card.attr('aria-busy','false').toggleClass('traffic-compact',compact);
@@ -2391,12 +2400,22 @@
             if(publicationUsable){
                 next=Math.min(next,publicationLeft);
                 if(bulletinAge!==null && !oldBulletin){next=Math.min(next,86400000-bulletinAge);}
-                state=oldBulletin?['情報経過','warning']:railPublicationBadges[report.status];
+                state=oldBulletin?['情報経過','secondary']:railPublicationBadges[report.status];
             }
-            var $row = $('<div>').addClass('traffic-route border-bottom py-2');
-            var $heading = $('<div>').addClass('d-flex flex-wrap align-items-start gap-1');
-            $heading.append($('<span>').addClass('flex-grow-1 fw-semibold text-break').text(r.label || saved.label || saved.route_id));
-            $heading.append($('<span>').addClass('badge text-bg-'+state[1]).text(state[0])); $row.append($heading);
+            var routeKey=key(saved),tones={danger:'warning',warning:'attention',info:'info',success:'ok',secondary:'unknown'};
+            var $route=$('<details>').addClass('traffic-route monitor-row').attr('data-route-index',i).prop('open',opened.has(routeKey));
+            var $heading = $('<summary>').addClass('monitor-heading').appendTo($route);
+            $('<span>').addClass('monitor-icon monitor-'+tones[state[1]]).attr('aria-hidden','true').text({danger:'!',warning:'▲',info:'i',success:'✓',secondary:'?'}[state[1]]).appendTo($heading);
+            $heading.append($('<span>').addClass('monitor-name').text(r.label || saved.label || saved.route_id));
+            $heading.append($('<span>').addClass('badge monitor-chip '+(oldBulletin?'monitor-unknown':'text-bg-'+state[1])).text(state[0]));
+            if(publicationUsable)$('<span>').addClass('small text-muted').text('公式掲載').appendTo($heading);
+            else if(ds!=='fresh'&&state!==statuses.unknown&&ds!=='not_provided')$('<span>').addClass('monitor-chip monitor-unknown').text('一部情報').appendTo($heading);
+            if(usable&&!rail&&Number.isSafeInteger(r.max_delay_seconds)&&r.max_delay_seconds>0)$('<span>').addClass('small').text(Math.ceil(r.max_delay_seconds/60)+'分').appendTo($heading);
+            $route.on('toggle',function(){if(this.open)opened.add(routeKey);else opened.delete(routeKey);$card.data('traffic-open-keys',opened);});
+            var $row=$('<div>').addClass('monitor-detail').appendTo($route);
+            // Bulletin age is a separate evidence state, not a present disruption.
+            counts[oldBulletin?'elapsed':state[1]]++;
+            rows.push({row:$route,rank:{danger:5,warning:4,secondary:3,info:2,success:1}[state[1]],index:i});
             if (!compact) { line($row,saved.provider_name || saved.provider_id); if(r.agency_name && r.agency_name !== saved.provider_name){line($row,String(r.agency_name));} }
             if (publicationUsable) {
                 if(report.status==='not_listed'){
@@ -2441,8 +2460,21 @@
                 }
                 if (r.notices_truncated === true) { line($row,'お知らせの一部を省略しています。'); }
             }
-            official($row,saved,cfg); $body.append($row);
+            official($row,saved,cfg);
         });
+        var overviewParts=[];
+        if(counts.danger)overviewParts.push('運休・見合わせ等 '+counts.danger+'路線');
+        if(counts.warning)overviewParts.push('遅延・変更等 '+counts.warning+'路線');
+        if(counts.elapsed)overviewParts.push('情報経過 '+counts.elapsed+'路線');
+        if(counts.secondary)overviewParts.push('未確認 '+counts.secondary+'路線');
+        if(counts.info)overviewParts.push('お知らせ '+counts.info+'路線');
+        if(counts.success)overviewParts.push('異常報告なし '+counts.success+'路線');
+        var summaryTone=counts.danger?'warning':counts.warning?'attention':(counts.elapsed||counts.secondary)?'unknown':counts.info?'info':'ok';
+        $overview.addClass('monitor-'+summaryTone).text('取得報告：'+overviewParts.join(' / '));
+        rows.sort(function(a,b){return b.rank-a.rank||a.index-b.index;}).forEach(function(r){$body.append(r.row);});
+        var $source=$('<details>').addClass('monitor-source traffic-source-health').prop('open',sourceOpen).appendTo($body);
+        $('<summary>').text('情報源の取得状況').appendTo($source);
+        $source.on('toggle',function(){$card.data('traffic-source-open',this.open);});
         Object.keys(pmap).forEach(function(id){
             var p=pmap[id], saved=cfg.routes.find(function(r){return r.provider_id===id;});
             if (!saved) { return; }
@@ -2457,10 +2489,10 @@
                 // Do not describe an absent observation timestamp as a failed fetch.
                 if (s && !(rail && k==='rail_status' && s.state==='missing_timestamp')) { parts.push(name+'：'+(freshRemaining({sources:{[k]:s}},data.evaluated_at,elapsed,sourcePairs(p).filter(function(pair){return pair[0]===k;}))<=0?'期限切れ':own(sourceStates,s.state)?sourceStates[s.state]:'不明')+(cfg.display.show_updated_at?'（観測 '+timestamp(s.observed_at)+'）':'')); }
             });
-            if (parts.length) { line($meta,saved.provider_name || id,'fw-semibold'); parts.forEach(function(t){line($meta,t);}); $body.append($meta); }
+            if (parts.length) { line($meta,saved.provider_name || id,'fw-semibold'); parts.forEach(function(t){line($meta,t);}); $source.append($meta); }
         });
         if (cfg.display.show_updated_at) { line($body,'判定時刻：'+timestamp(data.evaluated_at)); }
-        line($body,'取得時点の報告です。必要に応じて更新してください。');
+        line($body,'取得時点の報告です。平常運行を保証するものではありません。');
         return next;
     }
     function clearExpiry($card) {
@@ -2570,7 +2602,7 @@
             return;
         }
         // Invalidate the old generation before abort: late replies cannot repaint the new routes.
-        clearRefresh(s);clearExpiry($card);
+        clearRefresh(s);clearExpiry($card);$card.removeData('traffic-open-keys').removeData('traffic-source-open');
         var req=s.request;s.generation++;s.request=null;
         $card.data('traffic-read-pending',false).attr('aria-busy','false');
         if(req && typeof req.abort==='function'){req.abort();}

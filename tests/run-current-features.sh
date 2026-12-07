@@ -558,3 +558,10 @@ php "$SCRIPT_DIR/test_current_traffic_rail_classification.php"
 php "$SCRIPT_DIR/test_current_traffic_rail_activation.php" jr_west
 php "$SCRIPT_DIR/test_current_traffic_rail_activation.php" hiroden_tram
 php "$SCRIPT_DIR/test_current_traffic_rail_preflight.php"
+php "$SCRIPT_DIR/test_current_disaster_widget.php"
+php "$SCRIPT_DIR/test_current_jma_cache.php"
+php "$SCRIPT_DIR/test_current_disaster_seismic.php"
+php "$SCRIPT_DIR/test_current_disaster_weather.php"
+php "$SCRIPT_DIR/test_current_disaster_extra.php"
+php "$SCRIPT_DIR/test_current_disaster_display.php"
+php "$SCRIPT_DIR/test_current_disaster_voice.php"

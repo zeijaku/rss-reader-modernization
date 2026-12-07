@@ -764,3 +764,90 @@
     min-height: 44px;
     overflow-wrap: anywhere;
 }
+
+/* Disaster D6: isolated styles; card surfaces follow the active Bootstrap theme.
+ * Priority chips use fixed readable foreground/background pairs, not color alone. */
+.disaster-card .information-widget-inner { min-width: 0; }
+.disaster-card .information-widget-body { min-width: 0; overflow-wrap: anywhere; }
+#main-content .dashboard-grid > .disaster-card > .information-widget-inner {
+    height: 320px;
+    min-height: 0;
+    max-height: 70vh;
+    display: flex;
+    flex-direction: column;
+}
+#main-content .dashboard-grid > .disaster-card[data-widget-height="2"] > .information-widget-inner {
+    height: 648px !important;
+    max-height: 85vh;
+}
+#main-content .disaster-card .information-widget-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.disaster-card .disaster-filters,.disaster-card .disaster-view-buttons { display: flex; flex-wrap: wrap; gap: .35rem; margin-block: .5rem; }
+.disaster-card .disaster-filters > select { flex: 1 1 9rem; min-width: 0; max-width: 100%; }
+.disaster-card .disaster-view-buttons > button { flex: 1 1 auto; white-space: normal; }
+.disaster-card .disaster-entry-labels { display: flex; gap: .3rem; flex-wrap: wrap; align-items: center; margin-bottom: .25rem; }
+.disaster-card .disaster-pill { display: inline-block; border-radius: .25rem; padding: .18rem .35rem; font-size: .75rem; font-weight: 600; overflow-wrap: anywhere; }
+.disaster-card .disaster-tone-high { background: #6d1b7b; color: #fff; }
+.disaster-card .disaster-tone-warning { background: #a51d2d; color: #fff; }
+.disaster-card .disaster-tone-attention { background: #fff3cd; color: #664d03; }
+.disaster-card .disaster-tone-info { background: #cff4fc; color: #055160; }
+.disaster-card .disaster-tone-unknown { background: #e2e3e5; color: #343a40; border: 1px dashed #343a40; }
+.disaster-card .disaster-tone-history { background: #e2e3e5; color: #41464b; }
+.disaster-card .disaster-tone-local { background: #d1e7dd; color: #0f5132; }
+.disaster-card .disaster-entry-details > summary,.disaster-card .disaster-source-health > summary,.disaster-card .disaster-region-summary > summary { cursor: pointer; padding-block: .35rem; min-height: 32px; }
+.disaster-card .disaster-entry a { overflow-wrap: anywhere; text-decoration: underline; }
+.disaster-card .disaster-entry,.disaster-card .disaster-detail-body { min-width: 0; overflow-wrap: anywhere; }
+.disaster-card :is(button,select,summary,a):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (pointer: coarse), (max-width: 575.98px) {
+    .disaster-card .disaster-filters select,.disaster-card .disaster-view-buttons button,.disaster-card .disaster-entry-details > summary,.disaster-card .disaster-source-health > summary,.disaster-card .disaster-region-summary > summary { min-height: 44px; }
+}
+
+/* Disaster region settings: native details/summary, no custom keyboard tree roles. */
+#registerDisasterWidget .disaster-region-tree { max-height: min(42vh, 360px); overflow-y: auto; overflow-x: hidden; min-width: 0; }
+#registerDisasterWidget .disaster-region-branch { min-width: 0; border-bottom: 1px solid var(--bs-border-color); }
+#registerDisasterWidget .disaster-region-branch:last-child { border-bottom: 0; }
+#registerDisasterWidget .disaster-region-summary { list-style: none; cursor: pointer; min-height: 36px; display: flex; align-items: center; gap: .5rem; padding: .4rem .55rem; overflow-wrap: anywhere; font-weight: 600; }
+#registerDisasterWidget .disaster-region-summary::-webkit-details-marker { display: none; }
+#registerDisasterWidget .disaster-region-summary::before { content: '+'; flex: 0 0 1.2rem; text-align: center; border: 1px solid currentColor; border-radius: .2rem; line-height: 1.15; }
+#registerDisasterWidget .disaster-region-branch[open] > .disaster-region-summary::before { content: '−'; }
+#registerDisasterWidget .disaster-region-children { padding-left: .7rem; min-width: 0; border-left: 1px solid var(--bs-border-color); margin-left: .55rem; }
+#registerDisasterWidget .disaster-region-option { display: flex; gap: .55rem; align-items: center; min-height: 36px; padding: .3rem .55rem; cursor: pointer; min-width: 0; }
+/* Sketchy uses zero-size checkbox elements and pseudo-elements; use a real
+ * native control with a reliable hit box only in the region selector. */
+#registerDisasterWidget .disaster-region-option input[type="checkbox"] {
+    flex: 0 0 1.1rem; width: 1.1rem; height: 1.1rem; margin: 0;
+    appearance: auto; -webkit-appearance: auto; -moz-appearance: auto;
+    border: revert; background: revert; box-shadow: none; accent-color: var(--bs-primary);
+}
+#registerDisasterWidget .disaster-region-option input[type="checkbox"]::before,
+#registerDisasterWidget .disaster-region-option input[type="checkbox"]::after { content: none; }
+#registerDisasterWidget .disaster-region-option input[type="checkbox"]:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+#registerDisasterWidget .disaster-region-option:has(input:checked) { background-color: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); }
+#registerDisasterWidget .disaster-region-summary:focus-visible, #registerDisasterWidget .disaster-region-option:focus-within { outline: 2px solid currentColor; outline-offset: -2px; }
+@media (pointer: coarse), (max-width: 575.98px) { #registerDisasterWidget .disaster-region-summary,#registerDisasterWidget .disaster-region-option { min-height: 44px; } }
+
+/* V1.60.0: shared compact monitor presentation, scoped to two status widgets. */
+:is(.disaster-card,.traffic-card) .monitor-meta { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem; }
+:is(.disaster-card,.traffic-card) .monitor-overview { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; padding:.35rem .5rem; border-radius:.3rem; margin:.25rem 0 .35rem; font-size:.82rem; font-weight:600; overflow-wrap:anywhere; }
+:is(.disaster-card,.traffic-card) .monitor-row { border:0; border-bottom:1px solid var(--bs-border-color); margin:0; padding:0; min-width:0; }
+:is(.disaster-card,.traffic-card) .monitor-heading { display:flex; list-style:none; align-items:center; flex-wrap:wrap; gap:.3rem; min-height:32px; padding:.3rem .1rem; cursor:pointer; overflow-wrap:anywhere; }
+:is(.disaster-card,.traffic-card) .monitor-heading::-webkit-details-marker { display:none; }
+:is(.disaster-card,.traffic-card) .monitor-heading::after { content:'▸'; margin-left:auto; }
+:is(.disaster-card,.traffic-card) .monitor-row[open] > .monitor-heading::after { content:'▾'; }
+:is(.disaster-card,.traffic-card) .monitor-name { flex:1 1 5rem; min-width:0; font-weight:600; font-size:.85rem; overflow-wrap:anywhere; }
+:is(.disaster-card,.traffic-card) .monitor-icon { flex:0 0 1.1rem; width:1.1rem; height:1.1rem; border-radius:50%; text-align:center; line-height:1.1rem; font-size:.78rem; font-weight:700; }
+:is(.disaster-card,.traffic-card) .monitor-chip { font-size:.72rem; font-weight:600; border-radius:.25rem; padding:.15rem .3rem; white-space:normal; overflow-wrap:anywhere; }
+:is(.disaster-card,.traffic-card) .monitor-high { background:#6d1b7b; color:#fff; }
+:is(.disaster-card,.traffic-card) .monitor-warning { background:#a51d2d; color:#fff; }
+:is(.disaster-card,.traffic-card) .monitor-attention { background:#fff3cd; color:#664d03; }
+:is(.disaster-card,.traffic-card) .monitor-info { background:#cff4fc; color:#055160; }
+:is(.disaster-card,.traffic-card) .monitor-ok { background:#d1e7dd; color:#0f5132; }
+:is(.disaster-card,.traffic-card) .monitor-unknown { background:#e2e3e5; color:#343a40; }
+:is(.disaster-card,.traffic-card) .monitor-detail { padding:.35rem .2rem .45rem .45rem; min-width:0; overflow-wrap:anywhere; }
+:is(.disaster-card,.traffic-card) .monitor-source > summary { font-size:.8rem; cursor:pointer; padding:.2rem 0; }
+:is(.disaster-card,.traffic-card) .monitor-heading:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+#main-content .traffic-card .traffic-route.monitor-row { padding:0; }
+#main-content .traffic-card .traffic-route .monitor-chip.text-bg-danger { background:#a51d2d!important; color:#fff!important; }
+#main-content .traffic-card .traffic-route > .monitor-heading { min-height:32px; padding:.3rem .1rem; }
+@media (pointer:coarse),(max-width:575.98px) {
+    :is(.disaster-card,.traffic-card) .monitor-heading, #main-content .traffic-card .traffic-route > .monitor-heading, :is(.disaster-card,.traffic-card) .monitor-source > summary { min-height:44px; }
+}

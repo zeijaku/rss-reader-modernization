@@ -1,0 +1,17 @@
+# Disaster voice projection (V1.60 D7)
+
+The existing authenticated, owner-scoped `disaster.status` response adds `data.voice`. This is a read-only representation of the same D6 presentation evidence, not an endpoint, alert delivery system, TTS engine, background job, or complete official alert registry. No new source fetch, DB or cache field is required. No caller-selected owner, URLs, or voice configuration is accepted.
+
+## Contract v1
+
+- `schema: 1, type: "disaster", language/locale: "ja-JP", timezone: "Asia/Tokyo"`. Epoch timestamps are seconds. `evaluated_at` is projection time.
+- `valid_until` is an exclusive **recheck deadline**, at most 60 seconds after evaluation, shortened by source freshness and upcoming official expiry. It is not alert validity. `complete` and `automatic_delivery_allowed` are always false.
+- `regions`: stored scope/code/name; `categories`: selected category IDs. `sources`: group-specific retrieval states, feed names, fetch time, source time and recheck deadline. `data_status` is retrieved/partial, not a safety state. Old feed timestamps and limited queries never establish absence. History storage/conflict are separate.
+- `items`: at most 24 dated records, D6 priority then regional relevance then report time. `item_count` is count before cap; `items_truncated`, `summary_truncated`, `invalid_item_count` disclose omissions. `speech_text` summarizes at most four items and states that more are available.
+- Item `event_key` is the D6 identity; `revision_id` and `deduplication_key` identify a specific evidence revision. Stable across repeated reads and unchanged aggregate re-publications; corrections, explicit releases and cancellations may create different IDs. Consumers would need their own owner/device-scoped delivery ledger; nothing is marked delivered. IDs are not universal cross-product or cross-region event identity.
+- Item `priority_kind: "presentation_only"`: priority 1–4 is not JMA's alert level. `official` carries available typed fields from the validated report (e.g. earthquake intensity, warning level, tsunami area status, river/volcano classification, typhoon first point, Nankai advisory); bounded area arrays include total counts. Historical evidence may lack those details. No inference of a missing official level.
+- Item `state`: reported, warning_reported, unconfirmed, lifted, cancelled, expired. `info_type`: 発表, 訂正, 取消. `data_status`: retrieved, partial, stale or unknown. `historical`, `expired`, `official_valid_until` preserve distinctions. `region_match`: matched/related/unconfirmed (not a declaration that other regions are unaffected). `region_labels` are evidence labels; they do not indicate an evacuation boundary.
+- Superseded revisions are omitted. Previous unresolved warnings are included only as explicitly unconfirmed; routine history is not replayed. Explicit cancellation and expiry are not clearance. A blank list is not "no warnings". All text describes dated acquired evidence, not live safety.
+- All speech text is plain Japanese text, bounded, with control characters and markup removed. Treat it as data, not SSML/HTML or executable instructions. Use text-safe rendering and do not interpret it as a command. No automatic delivery is permitted by this contract. Future implementation requires explicit owner settings, fresh source checks, independent delivery deduplication, rate controls, and testing.
+
+No browser behavior, DB schema, source transport, cache budgets, or existing Weather/Traffic voice contract is changed. The voice field is additive.

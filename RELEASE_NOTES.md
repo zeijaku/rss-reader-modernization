@@ -1,24 +1,33 @@
-# RSS Reader Modernization 1.59.0
+# RSS Reader Modernization 1.60.0
 
-Traffic Widgetの鉄道・路面電車の公式掲載情報対応を追加するFeature Releaseです。最低対応PHPは8.3。
+Disaster Widgetを追加するFeature Releaseです。最低対応PHPは8.3。
 
 ## 主な変更
 
-- JR西日本の山陽本線（広島地区）、呉線、可部線、芸備線、広島電鉄電車の市内線・宮島線に対応。鉄道の自動取得は事業者別の任意設定で、初期値は双方falseです。利用許諾・実環境通信の確認後に個別に有効化してください。アストラムラインは公式リンクのみです。
-- 公式掲載内容の分類をWidgetのバッジに直接表示します。運休・一部運休・遅延・運転見合わせ・再開/解消報告等の対応済み分類を表示し、JRの検証済み対象路線の報告記載なしは「異常報告なし」、24時間以上経過した広電の告知は「情報経過」と表示します。広電の対応済み分類は遅延報告です。報告なしは平常運行の保証ではありません。取得・解析失敗、取得期限切れ、未対応分類は判定不明とします。
-- 事業者単位で運行情報900秒、JR路線マスター24時間の共有Cacheを使用。手動更新による上流取得間隔の迂回は不可。固定HTTPS通信・取得上限・排他・再試行制御・private Cacheを維持します。
-- 既存バスGTFS、Weather、保存設定、Owner境界を維持します。将来の音声用の現在運行状態判定は公式掲載判定と独立しており、観測日時未確認の鉄道は音声側ではunknownのままです。音声再生は未実装。
+- 気象庁の公開XML電文から地震、津波、気象警報・注意報、土砂災害、指定河川洪水予報、台風、火山、その他防災情報を取得します。47都道府県の展開ツリー・地域名検索から最大10地域・8カテゴリをWidgetごとに設定できます。既存の公式地域コードを保持し、複数の予報区に分かれる都道府県は個別に選択します。
+- 公式地域コードと対応表を使用し、地域優先、緊急度順、カテゴリ絞り込み、取得時刻、発表状態、詳細電文、最新・現状未確認と取得履歴を表示します。表示優先度は公式警報レベルとは別です。
+- 訂正・解除・取消・期限経過・取得失敗を区別し、情報の欠落や空のFeedを安全と判断しません。登録地域と照合できない重要情報も保持します。
+- Earthquake Widgetと共有するprivate JMA Cacheは固定HTTPS、サイズ制限、排他、再試行制御、4 GiB/UTC日アプリ内取得予算を使用します。手動更新も共有取得間隔を迂回しません。取得開始期限は全体22秒を基準とし、進行中のHTTPは個別timeoutに従います。
+- 取得履歴は30日・120件/設定組合せ、最大64組合せのprivate Cacheに保存します。未使用期間、未取得電文、期限・容量による削除は含まれず、完全な警報台帳ではありません。
+- 将来の音声連携用構造化データを既存Disaster status APIに追加します。読み上げ・自動配信は未実装。緊急地震速報、実測河川水位、自治体避難情報の直接取得は対象外です。河川水位・避難情報の公式リンクを提供します。
 
 ## 更新
 
-- V1.58.1から追加SQL、必須Config、依存関係変更なし。既存設定・DB・鍵・利用者ファイル・永続varを保全し、整合したバックアップを取得してください。
-- 正式Runtime ZIPとSHA-256を照合して反映します。vendorは同梱Lockと整合する一式を維持し、private configを上書きしないでください。
-- 任意設定 `APP_TRAFFIC_JR_PUBLICATION_ENABLED`、`APP_TRAFFIC_HIRODEN_TRAM_PUBLICATION_ENABLED` は未記載時false。利用許諾確認前はfalseとしてください。falseでは手動更新も外部取得しません。
-- `php tools/traffic_rail_preflight.php --check` は通信・Cache書込なしの環境診断。許諾確認後のみ `--authorized jr_west` または `--authorized hiroden_tram` で単発通信診断を行い、Web SAPIでも個別に確認してください。
-- フッター/Asset Revision 1.59.0、Trafficの表示・公式リンク・更新時刻・手動/自動更新、PC/Mobile、既存バスと他Widgetの保持を確認してください。
+- V1.59.0から追加SQL、必須Config、依存関係変更なし。既存DB・設定・鍵・ファイル・永続varを保持し、整合したバックアップを取得してください。
+- Runtime ZIPとSHA-256を照合。既存vendorと同梱Lockの整合を保ち、private configを上書きしないでください。PHP 8.3以上、curl・SimpleXML・mbstring・64-bit整数、private var/cacheへの書込みを確認してください。
+- フッターとAsset Revision、Disaster追加・編集・削除、地域設定、公式リンク、手動/自動更新、取得状態・履歴、PC/Mobile、既存Earthquake・Weather・Traffic・他Widgetを確認します。
+- JMA取得量は他アプリ・共有IPも含めて確認してください。通信制限、取得失敗、古い情報、件数上限は安全を示しません。稼働中のCache/Lockを削除しないでください。
 
-[更新手順](docs/update.md#v1590-正式版へ更新) / [取得・判定検証記録](docs/v1.59.0-rail-source-validation.md) / [Backup・Restore](docs/backup-and-restore.md)
+[更新手順](docs/update.md#v1600-正式版へ更新) / [音声データ仕様](docs/disaster-voice-contract.md) / [総合検証記録](docs/v1.60.0-disaster-audit.md)
 
 ## Verification limits
 
-PR #233 dev.3: focused PHP, classification, activation and Chromium (640 layouts, 40 modal cases, 80 mixed layouts, 80 publication layouts, eight themes), 9264 Runtime package checks, Complete Source, SHA-256 and offline clean-room preflight passed; subsequent full CI passed. User confirmed actual acquisition and revised Widget display (JR cancellation report, aged Hiroden delay report). This does not establish operator authorization, every live incident or recovery transition, observation timestamps, actual train movement, or deployed automatic refresh cadence. Other classifications and failure transitions use fixtures. Hiroden no-notice layout and non-delay live formats remain unverified. Existing V1.58.0 original full-sample replay limitation remains. PHP 8.1 is source compatibility only; distributed Runtime requires PHP 8.3+. Final publication is gated by exact main CI and existing Release verification, and production deployment is separate.
+D0–D7 focused and full CI passed before D8 integration; D8 adds HTTP authentication/CSRF/owner and packaged runtime privacy gates. The official sample sets exercised 78 seismic/tsunami reports, 21 warning timeline reports and 86 supplementary reports in their respective development stages. Live JMA acquisition was tested on GitHub Actions, not the target rental server. Not every telegram family or actual incident was observed live. Region crosswalks are dated official data; municipality/river inundation boundaries and typhoon approach are not independently predicted. The 2027 tsunami telegram changes require later compatibility review. History is bounded acquired evidence, not a persistent authoritative warning registry. Source window and request limits may omit active warnings; use official services for evacuation decisions. Actual deployment, PHP Web SAPI limits, storage, aggregate concurrency, DNS/TLS and refresh cadence must be checked in the user's environment. PHP 8.1 is source regression compatibility; Runtime requires PHP 8.3+. Final publication is gated by exact main CI, package verification and provenance; production deployment is separate.
+
+### dev.3 display refinement
+
+Disaster and Traffic show compact category/route status rows and prioritized acquired-report counts. Details, history, source health and official links remain accessible by expansion. The shared semantic palette does not imply live safety or verified normal service; acquisition and status contracts are unchanged.
+
+### dev.4 Traffic aggregate refinement
+
+Official Hiroden bulletins at least 24 hours old are counted as 情報経過, separately from fresh delay/change and unknown routes. Neutral grey status; retain official publication details, expiry rules, links and acquisition contract. Disaster presentation is unchanged.

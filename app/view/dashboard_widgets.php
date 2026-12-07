@@ -359,6 +359,30 @@ if (is_int($content_location)) {
             continue;
         }
 
+        if ($widgetType === 'disaster') {
+            $cfg = $result_content[$i]['widget_config_data'] ?? disaster_widget_defaults();
+            $title = app_validate_text($cfg['title'] ?? null, 32, false) ?? 'Disaster';
+            try { $labels = disaster_widget_region_labels($cfg['regions'] ?? []); }
+            catch (Throwable $e) { $labels = ['地域一覧を取得できません']; }
+            echo '
+                <section class="' . app_html($widgetWidthClass) . ' dashboard-widget information-widget-card disaster-card" data-dashboard-widget-id="' . $widgetId . '" data-dashboard-widget-type="disaster" data-dashboard-widget-location="' . (int) $content_location . '" data-dashboard-widget-sort-order="' . $widgetSortOrder . '" data-widget-width="' . $widgetWidth . '" data-widget-height="' . $widgetHeight . '" role="region" aria-labelledby="disaster-title-' . $widgetId . '">
+                    <div class="information-widget-inner">
+                        <div class="text-bg-' . app_html($widgetStyle) . ' information-widget-header">
+                            <button type="button" class="btn btn-link widget-drag-handle" draggable="false" aria-describedby="widget-sort-help" aria-label="このWidgetを並び替え" aria-pressed="false"><i class="fas fa-grip-lines" aria-hidden="true"></i></button>
+                            <small class="information-widget-title widget-title-text" id="disaster-title-' . $widgetId . '">' . app_html($title) . '</small>
+                            <button type="button" class="btn btn-link information-widget-action disaster-widget-edit-trigger" data-disaster-edit-id="' . $widgetId . '" data-bs-toggle="modal" data-bs-target="#registerDisasterWidget" aria-label="このDisaster Widgetを編集"><i class="fas fa-edit" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-link information-widget-action disaster-refresh-trigger" aria-label="防災情報を更新" title="防災情報を更新"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="information-widget-body" tabindex="0" role="region" aria-label="防災情報">
+                            <div class="small disaster-region-labels text-break">' . app_html(implode(' / ', $labels)) . '</div>
+                            <div class="disaster-seismic-status" aria-live="polite"><div class="information-widget-state" role="status">災害情報は未取得です。安全を示すものではありません。</div></div>
+                            <div class="small d-flex flex-wrap gap-2"><a href="https://www.jma.go.jp/bosai/" target="_blank" rel="noopener noreferrer">気象庁公式情報</a><a href="https://www.river.go.jp/" target="_blank" rel="noopener noreferrer">河川水位・川の防災情報</a><a href="https://www.river.go.jp/portal/evacuation/list" target="_blank" rel="noopener noreferrer">避難情報（自治体の最新発令も確認）</a></div>
+                        </div>
+                    </div>
+                </section>';
+            continue;
+        }
+
         if ($widgetType === 'traffic') {
             $trafficConfig = is_array($result_content[$i]['widget_config_data'] ?? null)
                 ? $result_content[$i]['widget_config_data'] : traffic_widget_defaults();
