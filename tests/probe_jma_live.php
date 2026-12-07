@@ -5,7 +5,7 @@ $root=dirname(__DIR__);
 require $root.'/app/common/common_conf.php';
 require $root.'/app/jma_xml_cache.php';
 $dir=sys_get_temp_dir().'/jma-live-'.bin2hex(random_bytes(8));
-$calls=0;$cache=new JmaXmlCache($dir,null,static function($url)use(&$calls){$calls++;return jma_xml_fetch($url);});
+$calls=0;$cache=new JmaXmlCache($dir,null,static function($url)use(&$calls){$calls++;$r=jma_xml_fetch($url);if($r['ok']){try{if(jma_xml_policy($url)['kind']==='feed')jma_parse_feed($r['body'],$url);else jma_detail_metadata($r['body'],$url);}catch(Throwable $e){echo 'PARSE_DIAGNOSTIC '.$e->getMessage().PHP_EOL;}}return $r;});
 $seen=[];
 try {
     foreach(jma_feed_names() as $name){

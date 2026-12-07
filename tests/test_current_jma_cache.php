@@ -53,7 +53,8 @@ try {
     jma_expect_invalid(fn()=>jma_parse_feed('<feed xmlns="urn:wrong"/>',$feed),'wrong namespace rejected');
     jma_expect_invalid(fn()=>jma_parse_feed(jma_fixture_feed($now,'https://example.invalid/a.xml'),$feed),'malformed entry rejected');
     jma_check(jma_detail_metadata(jma_fixture_detail($now,'試験'),$detail)['control_status']==='試験','test status kept distinct');
-    $r=$cache->get($feed);jma_check($r['state']==='refreshed'&&$r['fetched_at']===$now&&$calls===1,'first refresh and metadata');
+    jma_check(count(jma_parse_feed(jma_fixture_feed($now,$detail),$feed)['entries'])===1,'valid entry with namespace-qualified Atom elements');
+    $r=$cache->get($feed);echo 'CACHE_FIRST '.json_encode(array_diff_key($r,['body'=>true])).PHP_EOL;jma_check($r['state']==='refreshed'&&$r['fetched_at']===$now&&$calls===1,'first refresh and metadata');
     $other=new JmaXmlCache($dir,$clock,$fetch);
     jma_check($other->get($feed)['state']==='hit'&&$calls===1,'shared cache across instances');
     jma_check(jma_earthquake_cached_fetch($feed,1048576,$other)['ok']&&$calls===1,'Earthquake adapter uses same cache');
