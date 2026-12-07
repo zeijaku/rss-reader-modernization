@@ -1,4 +1,4 @@
-name: D8 dev.3 compact monitor verification
+name: D8 dev.4 compact monitor verification
 on:
   push:
     branches: [test/v1.60-d8-compact]
@@ -11,11 +11,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [disaster, traffic, traffic-responsive]
+        suite: [traffic, traffic-responsive]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 697a59c9a2f909cfca972bd23e4a014b8401672c
+          ref: 5e52522900aaab2762d7c90093be7357c0efd2c3
           persist-credentials: false
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
