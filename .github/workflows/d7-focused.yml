@@ -1,0 +1,62 @@
+name: D7 disaster voice focused checks
+on:
+  push:
+    branches: [test/v1.60-d7-focused]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1','8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9e313ddf8de90a4abc3253068eba2e63b52db553
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, mbstring, pdo_sqlite, simplexml
+          coverage: none
+      - run: |
+          set -eu
+          php -l app/disaster_voice.php
+          php tests/test_current_disaster_voice.php
+          php tests/test_current_disaster_display.php
+          php tests/test_current_disaster_widget.php
+          php tests/test_current_disaster_extra.php
+          php tests/test_current_disaster_weather.php
+          php tests/test_current_disaster_seismic.php
+          php tests/test_current_jma_cache.php
+          python3 tests/test_current_authorization_inventory.py
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9e313ddf8de90a4abc3253068eba2e63b52db553
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.1'
+          extensions: curl, mbstring, simplexml
+          coverage: none
+      - run: |
+          /usr/bin/time -v php -d memory_limit=128M <<'PHP'
+          <?php
+          require 'app/common/common_conf.php';
+          require 'app/disaster_extra.php';
+          require 'app/disaster_voice.php';
+          $cfg=['schema'=>1,'title'=>'D7','regions'=>[['scope'=>'municipality','code'=>'3410100'],['scope'=>'office','code'=>'340000']],'categories'=>array_keys(disaster_categories())];
+          $snapshot=disaster_combined_snapshot($cfg);$v=$snapshot['voice'];
+          $repeated=disaster_voice_snapshot($snapshot,$cfg,$v['evaluated_at']);
+          echo 'LIVE_VOICE '.json_encode(['counts'=>array_count_values(array_column($v['items'],'category')),'count'=>$v['item_count'],'returned'=>count($v['items']),'status'=>$v['data_status'],'summary_truncated'=>$v['summary_truncated'],'voice_bytes'=>strlen(json_encode($v,JSON_UNESCAPED_UNICODE)),'speech_chars'=>mb_strlen($v['speech_text']),'memory'=>memory_get_peak_usage(true),'deadline_seconds'=>$v['valid_until']-$v['evaluated_at']]).PHP_EOL;
+          if(!$v['items']||$v!==$repeated||$v['complete']||$v['automatic_delivery_allowed']||$v['invalid_item_count']!==0)throw new RuntimeException('invalid or nondeterministic voice response');
+          foreach($v['items'] as $i)if($i['automatic_delivery_allowed']||$i['deduplication_key']!=='disaster:v1:'.$i['revision_id'])throw new RuntimeException('unsafe voice item');
+          echo "PASS: integrated live voice, deterministic projection and bounded response\n";
+          PHP
