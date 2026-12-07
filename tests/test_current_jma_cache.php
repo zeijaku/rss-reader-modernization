@@ -3,7 +3,7 @@
 declare(strict_types=1);
 $root=dirname(__DIR__);
 require $root.'/app/common/common_conf.php';
-require $root.'/app/jma_xml_cache.php';
+require $root.'/app/disaster_source.php';
 
 function jma_check(bool $ok,string $label): void {
     if (!$ok) throw new RuntimeException('FAIL: '.$label);
@@ -78,8 +78,23 @@ try {
     jma_check($cache->get($long)['state']==='refreshed'&&$calls===8,'long feed acquired');
     $now+=3599;jma_check($cache->get($long)['state']==='hit'&&$calls===8,'long feed one-hour cache');
     $now++;$stamp=$now;jma_check($cache->get($long)['state']==='refreshed'&&$calls===9,'long feed interval expiry');
+    $source=new DisasterSource($cache);
+    jma_expect_invalid(fn()=>$source->detail($detail),'detail must be discovered in a validated feed');
+    $indexed=$source->feed('eqvol.xml');
+    jma_check($indexed['data_status']==='retrieved'&&$indexed['entries'][0]['url']===$detail,'internal source exposes validated index');
+    $n=$calls;
+    $d=$source->detail($detail);
+    jma_check($d['data_status']==='retrieved'&&$d['control_status']==='通常'&&$calls===$n,'source detail uses shared cache');
+    $state=json_decode(file_get_contents($dir.'/retry.json'),true,8,JSON_THROW_ON_ERROR);
+    $state['bytes']=JmaXmlCache::MAX_DAILY_BYTES;
+    file_put_contents($dir.'/retry.json',json_encode($state,JSON_THROW_ON_ERROR));
+    jma_check($cache->get($regular)['state']==='budget_exhausted'&&$calls===$n,'daily budget stops new network request');
+    jma_check($cache->get($detail)['state']==='hit'&&$calls===$n,'daily budget preserves cache hits');
+    $now=(intdiv($now,86400)+1)*86400;$stamp=$now;
+    jma_check($cache->get($regular)['state']==='refreshed'&&$calls===$n+1,'daily budget resets on next UTC day');
+    $n=$calls;
     file_put_contents($dir.'/retry.json','broken');
-    jma_check($cache->get($regular)['state']==='cache_error'&&$calls===9,'corrupt retry state fails closed');
+    jma_check($cache->get($regular)['state']==='cache_error'&&$calls===$n,'corrupt retry state fails closed');
     jma_check((fileperms($dir)&0777)===0700&&(fileperms($dir.'/feed-eqvol.cache')&0777)===0600,'private permissions');
 } finally {
     foreach(glob($dir.'/*')?:[] as $p)@unlink($p);

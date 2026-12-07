@@ -3,7 +3,7 @@
 declare(strict_types=1);
 $root=dirname(__DIR__);
 require $root.'/app/common/common_conf.php';
-require $root.'/app/jma_xml_cache.php';
+require $root.'/app/disaster_source.php';
 $dir=sys_get_temp_dir().'/jma-live-'.bin2hex(random_bytes(8));
 $calls=0;$cache=new JmaXmlCache($dir,null,static function($url)use(&$calls){$calls++;$r=jma_xml_fetch($url);if($r['ok']){try{if(jma_xml_policy($url)['kind']==='feed')jma_parse_feed($r['body'],$url);else jma_detail_metadata($r['body'],$url);}catch(Throwable $e){echo 'PARSE_DIAGNOSTIC '.$e->getMessage().PHP_EOL;}}return $r;});
 $seen=[];
@@ -23,6 +23,10 @@ try {
         if($r['state']!=='refreshed')throw new RuntimeException($code.' '.$r['state'].' '.$r['error_code']);
         $meta=jma_detail_metadata($r['body'],$seen[$code]);
         printf("LIVE_DETAIL %s bytes=%d status=%s peak_bytes=%d\n",$code,strlen($r['body']),$meta['control_status'],memory_get_peak_usage(true));
+        if($code==='VPWS50'){
+            $snapshot=disaster_region_snapshot_from_report($r['body'],$seen[$code]);
+            printf("LIVE_REGION_CATALOG entries=%d reported_at=%s\n",count($snapshot['regions']),$snapshot['reported_at']);
+        }
         if($cache->get($seen[$code])['state']!=='hit')throw new RuntimeException('detail not reused');
         unset($r);
     }
