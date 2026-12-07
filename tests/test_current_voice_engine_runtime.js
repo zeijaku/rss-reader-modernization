@@ -8,6 +8,9 @@ function runTests(load) {
     function check(cond, message) { if(!cond) throw new Error(message); count++; }
     function fixture(opts={}) {
         const instances=[];
+        let now=0, wall=0, timerId=0;
+        const timers=new Map(), winEvents=new Map(), docEvents=new Map();
+        function advance(ms,run=true){now+=ms;wall+=ms;if(run)for(const [id,t] of Array.from(timers))if(t.at<=now&&timers.delete(id))t.fn();}
         class Mock {
             constructor(){instances.push(this);}
             start(){this.started=true;if(opts.startThrows)throw Error('start');}
@@ -15,13 +18,16 @@ function runTests(load) {
             abort(){this.aborts=(this.aborts||0)+1;if(opts.abortThrows)throw Error('abort');}
             result(...rows){this.onresult({resultIndex:0,results:rows.map(([transcript,isFinal])=>Object.assign([{transcript}],{isFinal}))});}
         }
-        const w={isSecureContext:!opts.insecure};
+        const w={isSecureContext:!opts.insecure,performance:{now:()=>now},Date:{now:()=>wall},
+            setTimeout:(fn,ms)=>{const id=++timerId;timers.set(id,{fn,at:now+ms});return id;},
+            clearTimeout:id=>timers.delete(id),addEventListener:(name,fn)=>winEvents.set(name,fn)};
         if(!opts.unsupported)w[opts.standard?'SpeechRecognition':'webkitSpeechRecognition']=Mock;
-        const d=opts.blocked?{permissionsPolicy:{allowsFeature:()=>false}}:{};
+        const d={hidden:false,addEventListener:(name,fn)=>docEvents.set(name,fn)};
+        if(opts.blocked)d.permissionsPolicy={allowsFeature:()=>false};
         const engine=load(w,d);
         const states=[], results=[], interim=[];
         const begin=(extra={})=>engine.start({onState:x=>states.push(x.state),onComplete:x=>results.push(x),onInterim:x=>interim.push(x),...extra});
-        return {engine,w,d,instances,states,results,interim,begin};
+        return {engine,w,d,instances,states,results,interim,begin,advance,timers,winEvents,docEvents,advanceWall:ms=>{wall+=ms;}};
     }
     for(const [opts,code] of [[{insecure:true},'insecure-context'],[{unsupported:true},'unsupported'],[{blocked:true},'policy-blocked']]){
         const f=fixture(opts);check(f.engine.capability().code===code,code+' capability');check(f.begin().code===code&&f.instances.length===0,code+' start blocked');
@@ -57,6 +63,49 @@ function runTests(load) {
         const f=fixture();f.begin({onState:s=>{if(s.state==='STARTING')f.engine.abort();}});check(!f.instances[0].started&&f.results[0].outcome==='cancelled','cancel before native start');
         f.begin({onState:()=>{throw Error('consumer');},onInterim:()=>{throw Error('consumer');}});const r=f.instances[1];r.onstart();r.result(['正常',true]);r.onend();check(f.results[1].transcript==='正常'&&f.engine.state().state==='IDLE','consumer error isolation');
         check(load(f.w,f.d)===f.engine,'duplicate script load preserves singleton');
+    }
+    {
+        const f=fixture();f.begin();const r=f.instances[0];f.advance(9999);
+        check(f.engine.state().state==='STARTING','start budget not early');f.advance(1);
+        check(r.aborts===1&&f.engine.state().state==='STOPPING','start timeout aborts');r.onstart();r.result(['late',true]);r.onend();
+        check(f.results[0].code==='start-timeout'&&!f.results[0].transcript&&f.timers.size===0,'start timeout discards and clears timers');
+        f.begin();const n=f.instances[1];n.onstart();n.result(['late',true]);f.advance(20000);
+        check(n.aborts===1&&f.engine.state().state==='STOPPING','command cap aborts');n.onend();
+        check(f.results[1].code==='recognition-timeout'&&!f.results[1].transcript,'command timeout discards');
+        f.begin({mode:'dictation'});const d=f.instances[2];d.onstart();f.advance(20000);check(f.engine.state().state==='LISTENING','dictation longer budget');f.advance(40000);d.onend();
+        check(f.results[2].code==='recognition-timeout'&&f.timers.size===0,'dictation cap');
+    }
+    {
+        const f=fixture();f.begin();const r=f.instances[0];r.onstart();r.result(['bad',true]);f.engine.stop();f.advance(5000);
+        check(r.aborts===1&&f.engine.state().state==='STOPPING','missing stop end requests abort');
+        f.advance(5000);check(f.engine.state().state==='BLOCKED'&&f.begin().code==='stop-timeout','missing abort end fails closed');
+        check(f.results.length===1&&f.results[0].code==='stop-timeout'&&!f.results[0].transcript,'blocked reports once without transcript');
+        r.result(['late',true]);r.onerror({error:'network'});r.onend();r.onend();
+        check(f.engine.state().state==='IDLE'&&f.results.length===1&&f.timers.size===0,'late end releases without duplicate result');
+        check(f.begin().ok,'restart after confirmed release');const n=f.instances[1];n.onstart();
+        check(!f.engine.abort(1)&&!f.engine.stop(1)&&f.engine.state().state==='LISTENING','stale owner control ignored');f.engine.abort(2);n.onend();
+        check(f.results[1].outcome==='cancelled','matching owner can cancel');
+    }
+    {
+        const f=fixture();f.begin();const r=f.instances[0];r.onstart();r.result(['old',true]);f.d.hidden=true;f.docEvents.get('visibilitychange')();
+        check(r.aborts===1&&f.engine.state().state==='STOPPING','hidden page cancels');r.onend();check(f.results[0].code==='page-hidden'&&!f.results[0].transcript,'hidden page discards');
+        check(f.begin().code==='page-hidden','hidden start blocked');f.d.hidden=false;f.docEvents.get('visibilitychange')();
+        check(f.instances.length===1,'visibility does not auto restart');f.begin();const n=f.instances[1];n.onstart();f.engine.stop();f.winEvents.get('pagehide')();n.onend();
+        check(f.results[1].code==='page-hidden','pagehide discards pending stop');check(f.begin().code==='page-hidden','pagehide blocks even when visible');
+        f.winEvents.get('pageshow')();check(f.instances.length===2&&f.begin().ok,'pageshow permits explicit start only');f.instances[2].onstart();f.instances[2].onend();
+    }
+    {
+        const f=fixture();f.begin();const r=f.instances[0];r.onstart();r.result(['bad',true]);f.advance(20000,false);r.onend();
+        check(f.results[0].code==='recognition-timeout'&&!f.results[0].transcript,'throttled timer cannot commit late end');
+        f.begin();const n=f.instances[1];n.onstart();f.advanceWall(20001);n.result(['bad',true]);n.onend();
+        check(f.results[1].code==='recognition-timeout','wall clock catches sleep');
+        f.begin();const d=f.instances[2];d.onstart();f.d.hidden=true;d.onend();
+        check(f.results[2].code==='page-hidden','hidden end before lifecycle event discards');
+    }
+    {
+        const f=fixture({abortThrows:true});f.begin();const r=f.instances[0];f.engine.abort();f.advance(5000);
+        check(f.engine.state().state==='BLOCKED'&&f.results[0].code==='stop-timeout','throwing abort remains blocked');r.onend();
+        check(f.engine.state().state==='IDLE'&&f.results.length===1,'throwing abort late recovery');
     }
     return count;
 }
