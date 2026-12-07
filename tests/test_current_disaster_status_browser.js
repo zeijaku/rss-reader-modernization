@@ -68,6 +68,22 @@ const url='https://www.data.jma.go.jp/developer/xml/data/20261207000000_0_VTSE41
             assert.equal(await body.locator('img').count(),0);
             assert.equal(await body.locator('a').count(),1);
             console.log('PASS: D4 weather and river browser '+width+'px');
+            await page.clock.runFor(61000);
+            await page.waitForFunction(()=>calls.length===6);
+            await page.evaluate(()=>{
+                reply({widget_id:7,reports:[],data_status:'not_configured',extra:{data_status:'partial',limited:true,categories:['typhoon','volcano','other'],reports:[
+                    {category:'typhoon',title:'台風テスト',reported_at:1796600000,info_type:'発表',typhoon_points:[{official_type:'予報　３時間後',at:1796610800,pressure:{value:980,unit:'hPa'},forecast_radius:{value:40,unit:'km'}}]},
+                    {category:'volcano',title:'噴火警報',reported_at:1796600000,info_type:'発表',volcanoes:[{name:'架空火山',official_name:'レベル３（入山規制）',alert_level:3}],source_url:'javascript:alert(1)'},
+                    {category:'other',title:'南海トラフ地震臨時情報',reported_at:1796600000,info_type:'発表',advisory_name:'巨大地震注意',body_text:'<img src=x onerror=alert(1)>'}
+                ]}});
+            });
+            assert.match(await body.innerText(),/中心気圧：980 hPa/);
+            assert.match(await body.innerText(),/予報円半径：40 km/);
+            assert.match(await body.innerText(),/レベル３（入山規制）/);
+            assert.match(await body.innerText(),/公式分類：巨大地震注意/);
+            assert.equal(await body.locator('img').count(),0);
+            assert.equal(await body.locator('a[href^="javascript:"]').count(),0);
+            console.log('PASS: D5 extra disaster browser '+width+'px');
             assert.deepEqual(errors,[]);
             console.log('PASS: D3 browser '+width+'px: warning, stale failure, settings, cancellation and safe text');
             await page.close();

@@ -61,11 +61,79 @@
             });
             if((w.categories||[]).includes('flood')&&(w.flood_reports||[]).length===0)line($block,'指定河川洪水予報は確認できた電文のみ表示します。','small text-muted');
         }
+        function extraMeasure(v){
+            if(!v)return '';
+            return v.description||(Number.isFinite(v.value)?v.value+' '+v.unit:v.condition||'');
+        }
+        function renderExtra($body,x){
+            if(!x||x.data_status==='not_configured')return;
+            var labels={typhoon:'台風',volcano:'火山',other:'その他防災情報'};
+            var $block=$('<div>').addClass('border-bottom pb-2 mb-2').appendTo($body);
+            line($block,'台風・火山・その他防災情報','fw-semibold');
+            if(x.data_status!=='retrieved')line($block,'一部未確認・取得失敗。取得できた電文のみ表示します。','small fw-semibold text-warning');
+            if(x.limited)line($block,'取得件数・時間の上限あり。全電文の確認ではありません。','small text-muted');
+            (x.categories||[]).forEach(function(cat){
+                if(!Object.prototype.hasOwnProperty.call(labels,cat))return;
+                var $cat=$('<div>').addClass('border-top py-1 text-break').appendTo($block);
+                line($cat,labels[cat],'fw-semibold small');
+                var reports=(x.reports||[]).filter(function(r){return r.category===cat;});
+                if(!reports.length)line($cat,'確認できた電文なし。発表なし・安全を意味しません。','small text-muted');
+                reports.forEach(function(r){
+                    var $r=$('<div>').addClass('border-top py-1 text-break').appendTo($cat);
+                    line($r,(r.title||r.official_title||'公式電文')+(r.info_type==='取消'?'（取消）':r.info_type==='訂正'?'（訂正）':''),'small fw-semibold');
+                    line($r,'発表：'+time(r.reported_at)+(r.data_status==='stale'?'（取得情報が古い）':''),'small text-muted');
+                    if(r.validity==='expired')line($r,'電文の有効期限経過（警報解除とは別）','small text-warning');
+                    if(r.valid_until)line($r,'有効期限：'+time(r.valid_until),'small text-muted');
+                    if(r.info_type==='取消'){
+                        line($r,'電文の取消。警報解除や安全を意味しません。','small fw-semibold');line($r,r.headline,'small');sourceLink($r,r.source_url);return;
+                    }
+                    if(r.region_match==='official_municipality')line($r,'登録地域との公式コード一致','small fw-semibold');
+                    else if(r.region_match==='official_area_context')line($r,'登録地域に関連する公式地域区分（対象範囲は公式情報を確認）','small');
+                    else line($r,'全国情報・登録地域との関連未確認','small text-muted');
+                    if(cat==='typhoon'){
+                        var points=Array.isArray(r.typhoon_points)?r.typhoon_points:[];
+                        var $points=$('<details>').appendTo($r);
+                        $('<summary>').text('実況・推定・予報 '+points.length+'時点').appendTo($points);
+                        $points.prop('open',true);
+                        points.forEach(function(p){
+                            var $p=$('<div>').addClass('border-top py-1').appendTo($points);
+                            line($p,p.official_type+'：'+time(p.at),'small fw-semibold');
+                            line($p,[p.number?'台風番号 '+p.number:'',p.name_kana||p.name,p.class,p.size,p.intensity].filter(Boolean).join(' / '),'small');
+                            line($p,p.remark,'small');
+                            line($p,p.location||p.position_description,'small');
+                            if(p.location&&p.position_description)line($p,p.position_description,'small');
+                            if(p.direction||extraMeasure(p.speed))line($p,'進行：'+[p.direction,extraMeasure(p.speed)].filter(Boolean).join(' / '),'small');
+                            [['中心気圧',p.pressure],['最大風速',p.max_wind],['最大瞬間風速',p.max_gust],['予報円半径',p.forecast_radius]].forEach(function(v){var t=extraMeasure(v[1]);if(t)line($p,v[0]+'：'+t,'small');});
+                        });
+                        line($r,'予報円は中心位置の予想範囲です。登録地域への接近・上陸を独自判定しません。','small text-muted');
+                    }else if(cat==='volcano'){
+                        (r.volcanoes||[]).forEach(function(v){
+                            line($r,v.name+'：'+(v.official_name||'種別不明')+(v.condition?' / '+v.condition:''),(Number.isFinite(v.alert_level)&&v.alert_level>=3?'fw-bold text-danger':'fw-semibold')+' small');
+                            if(v.previous_name)line($r,'前回：'+v.previous_name,'small text-muted');
+                        });
+                    }else if(r.advisory_name){
+                        line($r,'公式分類：'+r.advisory_name,'small fw-semibold');
+                    }
+                    (r.local_areas||[]).forEach(function(a){line($r,a.name+'：'+[a.official_name,a.condition].filter(Boolean).join(' / '),'small');});
+                    line($r,r.headline,'small');
+                    if(r.body_text){
+                        var $details=$('<details>').appendTo($r);$('<summary>').text('公式本文・解説').appendTo($details);
+                        $('<div>').addClass('small text-break').css('white-space','pre-wrap').text(r.body_text).appendTo($details);
+                    }
+                    sourceLink($r,r.source_url);
+                });
+            });
+            line($block,'補助情報です。最新の発表・避難判断は公式情報を確認してください。','small text-muted');
+            var $links=$('<div>').addClass('small').appendTo($block);
+            var links={typhoon:['台風情報','https://www.jma.go.jp/bosai/map.html#contents=typhoon'],volcano:['火山情報','https://www.data.jma.go.jp/vois/data/report/volinfo/volinfo.php'],other:['南海トラフ地震関連情報','https://www.data.jma.go.jp/eew/data/nteq/index.html']};
+            (x.categories||[]).forEach(function(cat){if(Object.prototype.hasOwnProperty.call(links,cat))$('<a>',{href:links[cat][1],target:'_blank',rel:'noopener noreferrer'}).addClass('me-2').text(links[cat][0]).appendTo($links);});
+        }
         function render($card,d){
             var $body=$card.find('.disaster-seismic-status').empty();
             if(!d||!Array.isArray(d.reports)){line($body,'災害情報を取得できません。安全を示すものではありません。','information-widget-state');return;}
             renderWeather($body,d.weather);
-            if(d.data_status==='not_configured'){line($body,'地震・津波は表示対象外です。未対応の災害種別は開発中です。','information-widget-state');return;}
+            renderExtra($body,d.extra);
+            if(d.data_status==='not_configured'){line($body,'地震・津波は表示対象外です。補助情報のため、最新の発表は公式情報で確認してください。','information-widget-state');return;}
             line($body,'気象庁の最終確認電文（現在の発表状況は公式情報で確認）','small text-muted');
             if(d.data_status!=='retrieved')line($body,'一部取得失敗・古い情報を含む可能性があります。','small fw-semibold text-warning');
             if(d.limited)line($body,'取得件数に上限があり、すべての電文を確認した結果ではありません。','small text-muted');

@@ -663,7 +663,7 @@
                     <div id="disasterSelected" class="list-group mb-3" aria-label="登録地域"></div>
                     <div class="fw-semibold mb-1">表示対象</div>
                     <div id="disasterCategories" class="mb-3"></div>
-                    <p class="small text-muted mb-0">地域一覧の出典：気象庁。地震・津波・気象警報・指定河川洪水予報に対応。その他の災害種別は後続工程で追加します。</p>
+                    <p class="small text-muted mb-0">地域一覧の出典：気象庁。地震・津波・気象警報・指定河川洪水予報・台風・火山・その他の防災電文を表示します。避難判断には公式情報を確認してください。</p>
                 </fieldset>
             </div>
             <div class="modal-footer"><button type="button" id="disasterDelete" class="btn btn-outline-danger me-auto" hidden disabled>削除</button><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">閉じる</button><button type="submit" class="btn btn-primary" disabled>保存</button></div>
