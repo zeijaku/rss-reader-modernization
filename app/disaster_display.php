@@ -34,7 +34,7 @@ function disaster_display_item(string $category,string $identity,array $r,string
     // Repeated aggregate snapshots with the same official warning state and issue
     // time are one revision, not a new history entry every hour.
     $rev=hash('sha256',json_encode([$key,$stamp,$title,$summary,$rank,$state,$r['info_type']??'発表',
-        $r['official_code']??null,$r['serial']??null],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+        $r['official_code']??null,$r['serial']??null,$ref['kind']==='weather'?null:$url],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
     return ['key'=>$key,'revision'=>$rev,'category'=>$category,'title'=>$title,'summary'=>$summary,
         'priority'=>$rank,'region_rank'=>$local,'state'=>$state,'reported_at'=>$stamp,'source_url'=>$url,
         'region_labels'=>array_slice(array_values(array_unique(array_filter(array_map(static fn($v)=>disaster_display_text($v,100),$regions)))),0,10),
@@ -153,7 +153,7 @@ const DISASTER_HISTORY_LIMIT=120;
 function disaster_history_record_valid(array $r,int $now): bool
 {
     foreach(['key','revision'] as $k)if(!is_string($r[$k]??null)||preg_match('/\A[a-f0-9]{64}\z/D',$r[$k])!==1)return false;
-    if(!isset(disaster_categories()[$r['category']??''])||!is_string($r['title']??null)||strlen($r['title'])>720
+    if(!is_string($r['category']??null)||!isset(disaster_categories()[$r['category']])||!is_string($r['title']??null)||strlen($r['title'])>720
         ||!is_string($r['summary']??null)||strlen($r['summary'])>2000||!is_int($r['priority']??null)||$r['priority']<1||$r['priority']>4
         ||!is_int($r['region_rank']??null)||$r['region_rank']<0||$r['region_rank']>2
         ||!in_array($r['state']??null,['reported','warning_reported','unconfirmed','lifted','cancelled','expired'],true)

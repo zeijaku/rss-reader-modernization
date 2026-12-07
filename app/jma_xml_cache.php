@@ -78,9 +78,9 @@ final class JmaXmlCache
         } finally { if (is_file($tmp)) { @unlink($tmp); } }
     }
 
-    private function lock(): ?FeedCacheLock
+    private function lock(string $name='refresh.lock'): ?FeedCacheLock
     {
-        $path=$this->dir.'/refresh.lock';
+        $path=$this->dir.'/'.$name;
         clearstatcache(true,$path);
         if (is_link($path)||(file_exists($path)&&!is_file($path))) { return null; }
         $h=@fopen($path,'c+b');
@@ -193,6 +193,60 @@ final class JmaXmlCache
             if($old!==null&&strtotime($old['reported_at'])>=$stamp)return true;
             $raw=json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
             return strlen($raw)<=524288&&$this->atomic($this->dir.'/region-catalog.json',$raw);
+        }finally{$lock->release();}
+    }
+
+    /** Private, bounded acquired-evidence history. No network I/O or owner identifiers.
+     * Use a separate lock so history writes cannot delay a JMA refresh. */
+    public function mergeDisasterHistory(array $cfg,array $items): array
+    {
+        require_once __DIR__.'/disaster_display.php';
+        $now=$this->now();$empty=disaster_history_merge([],$items,$now);
+        if(!$this->directory())return $empty+['storage_status'=>'unavailable'];
+        $key=disaster_history_key($cfg);$path=$this->dir.'/history-'.$key.'.json';
+        $read=function()use($path,$key,$now): array {
+            clearstatcache(true,$path);
+            if(!file_exists($path)&&!is_link($path))return ['records'=>[],'status'=>'new'];
+            $h=$this->openRead($path);if($h===null)return ['records'=>[],'status'=>'corrupt'];
+            try{$raw=stream_get_contents($h,524289);}finally{fclose($h);}
+            if(!is_string($raw)||strlen($raw)>524288)return ['records'=>[],'status'=>'corrupt'];
+            try{
+                $s=json_decode($raw,true,16,JSON_THROW_ON_ERROR);
+                if(!is_array($s)||($s['schema']??null)!==1||($s['key']??null)!==$key
+                    ||!is_array($s['records']??null)||!array_is_list($s['records'])||count($s['records'])>DISASTER_HISTORY_LIMIT
+                    ||!is_string($s['sha256']??null)||!hash_equals($s['sha256'],hash('sha256',json_encode($s['records'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE))))throw new RuntimeException('History invalid.');
+                foreach($s['records'] as $r)if(!is_array($r)||!disaster_history_record_valid($r,$now))throw new RuntimeException('History record invalid.');
+                return ['records'=>$s['records'],'status'=>'stored'];
+            }catch(RuntimeException|JsonException|TypeError){return ['records'=>[],'status'=>'corrupt'];}
+        };
+        $lock=$this->lock('history.lock');
+        if($lock===null){$r=$read();return disaster_history_merge($r['records'],$items,$now)+['storage_status'=>'busy'];}
+        try{
+            $r=$read();$merged=disaster_history_merge($r['records'],$items,$now);
+            // At most 64 selections, each <=512 KiB, at most 30 days after last use.
+            $files=glob($this->dir.'/history-*.json',GLOB_NOSORT);
+            if(!is_array($files))return $merged+['storage_status'=>'unavailable'];
+            $keep=[];
+            foreach($files as $f){
+                if($f===$path)continue;
+                clearstatcache(true,$f);
+                if(is_link($f)||!is_file($f)||preg_match('/\Ahistory-[a-f0-9]{64}\.json\z/D',basename($f))!==1)return $merged+['storage_status'=>'unavailable'];
+                $mtime=filemtime($f);if($mtime===false)return $merged+['storage_status'=>'unavailable'];
+                if($mtime<$now-DISASTER_HISTORY_TTL){if(!@unlink($f))return $merged+['storage_status'=>'unavailable'];continue;}
+                $keep[$f]=$mtime;
+            }
+            asort($keep,SORT_NUMERIC);
+            while(count($keep)>=64){$f=array_key_first($keep);if(!@unlink($f))return $merged+['storage_status'=>'unavailable'];unset($keep[$f]);}
+            $records=$merged['records'];
+            do{
+                $raw=json_encode(['schema'=>1,'key'=>$key,'records'=>$records,
+                    'sha256'=>hash('sha256',json_encode($records,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE))],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+                if(strlen($raw)<=524288)break;
+                array_pop($records);$merged['truncated']=true;
+            }while($records!==[]);
+            if(strlen($raw)>524288||!$this->atomic($path,$raw))return $merged+['storage_status'=>'unavailable'];
+            $merged['records']=$records;
+            return $merged+['storage_status'=>$r['status']==='corrupt'?'rebuilt':'stored'];
         }finally{$lock->release();}
     }
 

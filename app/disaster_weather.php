@@ -298,5 +298,9 @@ function disaster_combined_snapshot(array $cfg): array
     $seismic=disaster_seismic_snapshot($cfg,$source);
     $seismic['weather']=$weather;
     $seismic['extra']=disaster_extra_snapshot($cfg,$source);
+    require_once __DIR__.'/disaster_display.php';
+    $display=disaster_display_index($seismic,$cfg);
+    $history=(new JmaXmlCache())->mergeDisasterHistory($cfg,$display['items']);
+    $seismic['presentation']=$display+['history'=>$history,'schema'=>1,'retention_days'=>30,'history_limit'=>120];
     return $seismic;
 }
