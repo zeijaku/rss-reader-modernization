@@ -50,7 +50,7 @@ jobs:
           print('COUNTS',dict(counts))
           html=get('https://xml.kishou.go.jp/tec_material.html').decode('utf-8','replace')
           from urllib.parse import urljoin
-          for match in re.finditer(r'<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>',html,re.S|re.I):
+          for match in re.finditer(r"""<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""",html,re.S|re.I):
               label=re.sub('<[^>]+>','',match.group(2)).strip()
               if any(w in label for w in ['南海','後発地震','地震火山','地震・津波','サンプル']):print('TECH_LINK',urljoin('https://xml.kishou.go.jp/tec_material.html',match.group(1)),label[:200])
           base='https://www.data.jma.go.jp/developer/xml/'
