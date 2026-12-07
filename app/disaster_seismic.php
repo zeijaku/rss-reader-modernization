@@ -27,17 +27,45 @@ function disaster_seismic_number(mixed $value,float $min,float $max): ?float
     return is_numeric($v)&&is_finite((float)$v)&&(float)$v>=$min&&(float)$v<=$max?(float)$v:null;
 }
 
-/** Use code systems explicitly. Only exact municipality matches are asserted here.
- * Other region scopes are retained as unconfirmed, never treated as outside an alert.
- */
-function disaster_seismic_matches(array $regions,array $cities): array
+/** Official crosswalk from code table sheets and boundary table. No runtime name or prefix inference. */
+function disaster_seismic_region_map(): array
 {
-    $codes=array_fill_keys(array_column($cities,'code'),true);
-    $matches=[];
-    foreach($regions as $r) {
-        if ($r['scope']==='municipality'&&isset($codes[$r['code']])) $matches[]=$r;
+    static $map=null;
+    if ($map!==null) return $map;
+    $raw=file_get_contents(__DIR__.'/data/disaster_jma_seismic_regions.json',false,null,0,524289);
+    if (!is_string($raw)||strlen($raw)>524288) throw new RuntimeException('Seismic region map unavailable.');
+    $data=json_decode($raw,true,8,JSON_THROW_ON_ERROR);
+    if (($data['schema']??null)!==1||!is_array($data['regions']??null)||count($data['regions'])<1700) throw new RuntimeException('Seismic region map invalid.');
+    $out=[];
+    foreach ($data['regions'] as $r) {
+        if (!is_array($r)||count($r)!==6||!is_string($r[0]??null)||preg_match('/\A[0-9]{7}\z/D',$r[0])!==1
+            ||isset($out[$r[0]])||!is_array($r[4]??null)||!is_array($r[5]??null)) throw new RuntimeException('Seismic region row invalid.');
+        for($i=1;$i<=3;$i++)if(!is_string($r[$i]??null)||preg_match('/\A[0-9]{6}\z/D',$r[$i])!==1)throw new RuntimeException('Seismic parent code invalid.');
+        foreach(array_merge($r[4],$r[5]) as $code)if(!is_string($code)||preg_match('/\A[0-9]{3}\z/D',$code)!==1)throw new RuntimeException('Seismic area code invalid.');
+        $out[$r[0]]=$r;
     }
-    return $matches;
+    return $map=$out;
+}
+
+function disaster_seismic_region_context(array $regions): array
+{
+    $map=disaster_seismic_region_map();
+    $wanted=[];$city=[];$quake=[];$tsunami=[];
+    foreach($regions as $r) $wanted[$r['scope'].':'.$r['code']]=$r;
+    foreach($map as $row) {
+        $matches=[];
+        foreach (['municipality'=>0,'group'=>1,'primary'=>2,'office'=>3] as $scope=>$i) {
+            $key=$scope.':'.$row[$i];
+            if (isset($wanted[$key])) $matches[]=$wanted[$key];
+        }
+        if ($matches===[]) continue;
+        $city[$row[0]]=$matches;
+        foreach($row[4] as $c)$quake[$c]=true;
+        foreach($row[5] as $c)$tsunami[$c]=true;
+    }
+    // Exact municipality observation remains usable for retired or unmapped stored codes.
+    foreach($regions as $r)if($r['scope']==='municipality'&&!isset($city[$r['code']]))$city[$r['code']]=[$r];
+    return ['cities'=>$city,'quake'=>$quake,'tsunami'=>$tsunami];
 }
 
 function disaster_tsunami_kind(string $code): string
@@ -206,12 +234,23 @@ function disaster_seismic_reduce(array $reports,array $regions): array
     }
     $events=array_values($latest);
     usort($events,static fn($a,$b)=>[$b['reported_at'],$b['published_at'],$b['source_url']]<=>[$a['reported_at'],$a['published_at'],$a['source_url']]);
+    $context=disaster_seismic_region_context($regions);
     foreach ($events as &$r) {
-        $r['matched_regions']=disaster_seismic_matches($regions,$r['cities']);
-        $r['local_observations']=array_values(array_filter($r['cities'],static fn($c)=>in_array(['scope'=>'municipality','code'=>$c['code']],$r['matched_regions'],true)));
-        $r['region_match']=$r['matched_regions']!==[]?'exact_municipality':'unconfirmed';
-        // A displayed warning describes the latest acquired report, never a live safety guarantee.
-        unset($r['cities']); // no national municipality payload; keep regional measurements and official regional summaries.
+        $matches=[];$local=[];
+        foreach($r['cities'] as $c) {
+            foreach($context['cities'][$c['code']]??[] as $region) $matches[$region['scope'].':'.$region['code']]=$region;
+            if(isset($context['cities'][$c['code']]))$local[]=$c;
+        }
+        $r['matched_regions']=array_values($matches);
+        $r['local_observation_count']=count($local);
+        $r['local_observations']=array_slice($local,0,100);
+        $r['regional_observations']=array_values(array_filter($r['intensity_areas'],static fn($a)=>isset($context['quake'][$a['code']])));
+        $r['region_match']=$matches!==[]?'municipality_observation':($r['regional_observations']!==[]?'earthquake_area_context':'unconfirmed');
+        foreach (['tsunami_areas','prior_tsunami_areas'] as $field) {
+            foreach ($r[$field] as &$area) $area['region_context']=isset($context['tsunami'][$area['code']]);
+            unset($area);
+        }
+        unset($r['cities'],$r['intensity_areas']);
     }
     unset($r);
     return ['reports'=>$events,'conflict'=>$conflict];
