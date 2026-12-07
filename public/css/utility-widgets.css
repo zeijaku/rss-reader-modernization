@@ -824,3 +824,30 @@
 #registerDisasterWidget .disaster-region-option:has(input:checked) { background-color: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); }
 #registerDisasterWidget .disaster-region-summary:focus-visible, #registerDisasterWidget .disaster-region-option:focus-within { outline: 2px solid currentColor; outline-offset: -2px; }
 @media (pointer: coarse), (max-width: 575.98px) { #registerDisasterWidget .disaster-region-summary,#registerDisasterWidget .disaster-region-option { min-height: 44px; } }
+
+/* V1.60.0: shared compact monitor presentation, scoped to two status widgets. */
+:is(.disaster-card,.traffic-card) .monitor-meta { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem; }
+:is(.disaster-card,.traffic-card) .monitor-overview { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; padding:.35rem .5rem; border-radius:.3rem; margin:.25rem 0 .35rem; font-size:.82rem; font-weight:600; overflow-wrap:anywhere; }
+:is(.disaster-card,.traffic-card) .monitor-row { border:0; border-bottom:1px solid var(--bs-border-color); margin:0; padding:0; min-width:0; }
+:is(.disaster-card,.traffic-card) .monitor-heading { display:flex; list-style:none; align-items:center; flex-wrap:wrap; gap:.3rem; min-height:32px; padding:.3rem .1rem; cursor:pointer; overflow-wrap:anywhere; }
+:is(.disaster-card,.traffic-card) .monitor-heading::-webkit-details-marker { display:none; }
+:is(.disaster-card,.traffic-card) .monitor-heading::after { content:'▸'; margin-left:auto; }
+:is(.disaster-card,.traffic-card) .monitor-row[open] > .monitor-heading::after { content:'▾'; }
+:is(.disaster-card,.traffic-card) .monitor-name { flex:1 1 5rem; min-width:0; font-weight:600; font-size:.85rem; overflow-wrap:anywhere; }
+:is(.disaster-card,.traffic-card) .monitor-icon { flex:0 0 1.1rem; width:1.1rem; height:1.1rem; border-radius:50%; text-align:center; line-height:1.1rem; font-size:.78rem; font-weight:700; }
+:is(.disaster-card,.traffic-card) .monitor-chip { font-size:.72rem; font-weight:600; border-radius:.25rem; padding:.15rem .3rem; white-space:normal; overflow-wrap:anywhere; }
+:is(.disaster-card,.traffic-card) .monitor-high { background:#6d1b7b; color:#fff; }
+:is(.disaster-card,.traffic-card) .monitor-warning { background:#a51d2d; color:#fff; }
+:is(.disaster-card,.traffic-card) .monitor-attention { background:#fff3cd; color:#664d03; }
+:is(.disaster-card,.traffic-card) .monitor-info { background:#cff4fc; color:#055160; }
+:is(.disaster-card,.traffic-card) .monitor-ok { background:#d1e7dd; color:#0f5132; }
+:is(.disaster-card,.traffic-card) .monitor-unknown { background:#e2e3e5; color:#343a40; }
+:is(.disaster-card,.traffic-card) .monitor-detail { padding:.35rem .2rem .45rem .45rem; min-width:0; overflow-wrap:anywhere; }
+:is(.disaster-card,.traffic-card) .monitor-source > summary { font-size:.8rem; cursor:pointer; padding:.2rem 0; }
+:is(.disaster-card,.traffic-card) .monitor-heading:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+#main-content .traffic-card .traffic-route.monitor-row { padding:0; }
+#main-content .traffic-card .traffic-route .monitor-chip.text-bg-danger { background:#a51d2d!important; color:#fff!important; }
+#main-content .traffic-card .traffic-route > .monitor-heading { min-height:32px; padding:.3rem .1rem; }
+@media (pointer:coarse),(max-width:575.98px) {
+    :is(.disaster-card,.traffic-card) .monitor-heading, #main-content .traffic-card .traffic-route > .monitor-heading, :is(.disaster-card,.traffic-card) .monitor-source > summary { min-height:44px; }
+}

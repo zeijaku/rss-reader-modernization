@@ -207,8 +207,8 @@
             else if(r.region_rank===1)$('<span>').addClass('disaster-pill disaster-tone-local').text('地域関連').appendTo($labels);
             else $('<span>').addClass('small text-muted').text('地域未確認').appendTo($labels);
             line($row,r.title,'fw-semibold text-break');
-            line($row,r.summary,'small text-break');
-            if(Array.isArray(r.region_labels)&&r.region_labels.length)line($row,r.region_labels.join(' / '),'small text-break');
+            if(r.summary&&r.summary!==r.title)line($row,r.summary,'small text-break');
+            if(Array.isArray(r.region_labels)&&r.region_labels.length){var labels=r.region_labels.filter(function(a){return !String(r.summary||'').includes(a);});if(labels.length)line($row,labels.join(' / '),'small text-break');}
             line($row,'発表：'+time(r.reported_at)+(r.stale?'（取得状態未確認・古い情報を含む）':''),'small text-muted');
             if(r.state==='unconfirmed')line($row,'以前の警報・現在の発表状況は未確認です。解除を意味しません。','small fw-semibold');
             if(r.state==='cancelled')line($row,'電文の取消。警報解除や安全を意味しません。','small fw-semibold');
@@ -227,22 +227,30 @@
             s.display=s.display||{category:'all',region:'all',tab:'current'};
             var view=s.display,$body=$card.find('.disaster-seismic-status');
             var openKeys=new Set($body.find('.disaster-entry-details[open]').map(function(){return $(this).closest('.disaster-entry').attr('data-disaster-revision');}).get());
+            var openedCategories=new Set($body.find('.disaster-category[open]').map(function(){return $(this).attr('data-category');}).get());
+            var healthOpen=$body.find('.disaster-source-health').prop('open')===true;
+            var controlsOpen=$body.find('.disaster-controls').prop('open')===true;
             var focus=document.activeElement,focusKey=$body.has(focus).length?$(focus).attr('data-disaster-control'):null;
             $body.empty().attr('aria-live','off');
             var categories=(Array.isArray(d.categories)?d.categories:Object.keys(categoryNames)).filter(function(c){return Object.prototype.hasOwnProperty.call(categoryNames,c);});
             if(!categories.includes(view.category))view.category='all';
             var $status=$('<div>').addClass('disaster-health small').attr({'role':'status','aria-live':'polite'}).appendTo($body);
             var health=p.health||{},groups={seismic:'地震・津波',weather:'気象・河川',extra:'台風・火山・その他'};
-            var incomplete=Object.keys(health).some(function(k){return health[k].status!=='retrieved'||health[k].limited;});
-            line($status,'最終確認した電文（現在の安全を示すものではありません）','fw-semibold');
-            line($status,'確認時刻：'+time(d.evaluated_at),'text-muted');
+            var categoryGroup={earthquake:'seismic',tsunami:'seismic',weather:'weather',landslide:'weather',flood:'weather',typhoon:'extra',volcano:'extra',other:'extra'};
+            function incompleteCategory(c){var g=health[categoryGroup[c]];return s.failed||!g||g.status!=='retrieved'||g.limited===true;}
+            var incomplete=categories.some(incompleteCategory);
+            var $statusLine=$('<div>').addClass('monitor-meta').appendTo($status);
+            line($statusLine,'確認：'+time(d.evaluated_at),'text-muted small');
+            if(incomplete)line($statusLine,'一部未確認','monitor-chip monitor-unknown');
+            line($status,'取得した電文の状況（安全を示すものではありません）','small text-muted');
             if(s.failed)line($status,'更新失敗：表示中の情報は最新ではありません。公式情報を確認してください。','fw-semibold');
-            if(incomplete)line($status,'一部未確認・取得失敗・取得上限あり。公式情報を確認してください。','fw-semibold');
+            
             if(h.storage_status!=='stored')line($status,'履歴保存：'+(h.storage_status==='busy'?'他の更新処理中':h.storage_status==='rebuilt'?'破損した履歴を再生成':'利用不可')+'。過去情報が欠ける可能性があります。','fw-semibold');
             if(h.truncated)line($status,'履歴の保存上限に達しています。','text-muted');
             if(h.conflict)line($status,'同じ発表順序で異なる電文が確認されました。最新の状態は公式情報で確認してください。','fw-semibold');
-            var $health=$('<details>').addClass('disaster-source-health').appendTo($status);
-            $('<summary>').text('情報源の取得状況').appendTo($health);
+            var $health=$('<details>').addClass('disaster-source-health monitor-source').prop('open',healthOpen).appendTo($status);
+            if(incomplete)line($health,'一部未確認・取得失敗・取得上限あり。公式情報を確認してください。','small');
+            $('<summary>').text('情報源の取得状況').prependTo($health);
             Object.keys(groups).forEach(function(k){
                 var g=health[k];if(!g)return;
                 line($health,groups[k]+'：'+(g.status==='retrieved'&&!g.limited?'取得済み':'一部未確認'),'fw-semibold');
@@ -250,7 +258,9 @@
                     var f=g.sources[name];line($health,name+'：'+(f.data_status==='retrieved'?'取得済み':f.data_status==='stale'?'前回データ':'未取得')+' / '+time(f.fetched_at),'small text-break');
                 });
             });
-            var $filters=$('<div>').addClass('disaster-filters').appendTo($body);
+            var $controls=$('<details>').addClass('disaster-controls monitor-source').prop('open',controlsOpen||view.category!=='all'||view.region!=='all').appendTo($body);
+            $('<summary>').text('表示の絞り込み').appendTo($controls);
+            var $filters=$('<div>').addClass('disaster-filters').appendTo($controls);
             function select(label,key,opts,value){
                 var $s=$('<select>').addClass('form-select form-select-sm').attr({'aria-label':label,'data-disaster-control':key}).appendTo($filters);
                 opts.forEach(function(o){$('<option>').val(o[0]).text(o[1]).appendTo($s);});$s.val(value);
@@ -277,19 +287,53 @@
                 // Never silently hide a potentially important report merely because region matching was unavailable.
                 return view.region==='all'||r.region_rank>0||r.priority>=2||r.state==='unconfirmed'||r.state==='cancelled'||r.state==='lifted';
             });
-            line($body,visible.length+'件表示 / '+all.length+'件'+(visible.length<all.length?'（絞り込み中）':''),'small text-muted');
+            line($controls,visible.length+'件表示 / '+all.length+'件'+(visible.length<all.length?'（絞り込み中）':''),'small text-muted');
             var hiddenImportant=all.some(function(r){return r.priority>=3&&!visible.includes(r);});
             if(hiddenImportant)line($body,'選択外カテゴリにも重要な電文があります。全カテゴリに戻して確認してください。','small fw-semibold');
-            if(view.region==='related')line($body,'地域未確認でも注意・警報等の重要情報は残します。','small text-muted');
+            if(view.region==='related')line($controls,'地域未確認でも注意・警報等の重要情報は残します。','small text-muted');
             var $list=$('<div>').addClass('disaster-entry-list').appendTo($body);
             if(!visible.length)line($list,'確認できた表示対象の電文はありません。安全を示すものではありません。','information-widget-state');
-            visible.forEach(function(r){displayEntry($list,d,r,openKeys);});
+            if(view.tab==='history'){
+                visible.forEach(function(r){displayEntry($list,d,r,openKeys);});
+            }else{
+                // A category summary is a count of acquired evidence, not a safety or
+                // alert-level determination. Keep urgent stale evidence prominent.
+                function labelRank(r){return r.priority>=4?4:r.priority===3?3:r.priority===2?2:1;}
+                function tone(rank){return rank>=4?'high':rank===3?'warning':rank===2?'attention':rank===1?'info':'unknown';}
+                function icon(rank){return rank>=3?'!':rank===2?'▲':rank===1?'i':'?';}
+                var urgent=all.filter(function(r){return r.priority>=3;}),attention=all.filter(function(r){return r.priority===2;});
+                var count=urgent.length||attention.length,rank=urgent.length?Math.max.apply(null,urgent.map(labelRank)):attention.length?2:all.length?1:0;
+                var text=urgent.length?'重要な電文 '+urgent.length+'件':attention.length?'注意・関連情報 '+attention.length+'件':all.length?'発表情報 '+all.length+'件':incomplete?'発表状況未確認':'確認できた電文なし';
+                var $overview=$('<div>').addClass('monitor-overview monitor-'+tone(rank)).prependTo($list);
+                $('<span>').addClass('monitor-icon').attr('aria-hidden','true').text(icon(rank)).appendTo($overview);
+                $('<span>').addClass('fw-semibold').text(text).appendTo($overview);
+                if((urgent.length||attention.length)&&all.some(function(r){return r.stale||r.state==='unconfirmed';}))line($overview,'以前の電文・状態未確認を含む','small');
+                var cats=categories.filter(function(c){return view.category==='all'||view.category===c;}).map(function(c,i){
+                    var rows=visible.filter(function(r){return r.category===c;});
+                    return {category:c,rows:rows,first:rows[0],order:i};
+                }).sort(function(a,b){return (b.first?b.first.priority:0)-(a.first?a.first.priority:0)||(b.first?b.first.region_rank:0)-(a.first?a.first.region_rank:0)||a.order-b.order;});
+                cats.forEach(function(c){
+                    var rows=c.rows,highest=c.first?labelRank(c.first):0,unknown=incompleteCategory(c.category)||rows.some(function(r){return r.stale||r.state==='unconfirmed';});
+                    var warnings=rows.filter(function(r){return r.state==='warning_reported'||r.state==='unconfirmed';});
+                    var label=rows.length?(warnings.length?'警報・注意等 '+warnings.length+'件':'発表 '+rows.length+'件'):(unknown?'未確認':'該当電文なし');
+                    if(warnings.length&&rows.length>warnings.length)label+=' / 他'+(rows.length-warnings.length);
+                    var $cat=$('<details>').addClass('disaster-category monitor-row').attr('data-category',c.category).prop('open',openedCategories.has(c.category)||view.category===c.category).appendTo($list);
+                    var $head=$('<summary>').addClass('monitor-heading').attr('data-disaster-control','category-'+c.category).appendTo($cat);
+                    $('<span>').addClass('monitor-icon monitor-'+tone(highest)).attr('aria-hidden','true').text(icon(highest)).appendTo($head);
+                    $('<span>').addClass('monitor-name').text(categoryNames[c.category]).appendTo($head);
+                    $('<span>').addClass('monitor-chip monitor-'+tone(highest)).text(label).appendTo($head);
+                    if(unknown&&rows.length)$('<span>').addClass('monitor-chip monitor-unknown').text('未確認含む').appendTo($head);
+                    var $detail=$('<div>').addClass('monitor-detail').appendTo($cat);
+                    if(!rows.length)line($detail,unknown?'発表状況は未確認です。安全を示すものではありません。':'確認範囲内に該当電文なし。安全を示すものではありません。','small text-muted');
+                    rows.forEach(function(r){displayEntry($detail,d,r,openKeys);});
+                });
+            }
             if(view.tab==='current'&&d.weather&&Array.isArray(d.weather.regions)&&d.weather.regions.length){
                 var $regions=$('<details>').addClass('disaster-region-summary').appendTo($body);
                 $('<summary>').text('登録地域の気象情報確認状況').appendTo($regions);
                 d.weather.regions.forEach(function(r){line($regions,(r.region.name||r.region.code)+'：'+(r.data_status==='retrieved'&&d.weather.data_status==='retrieved'?'取得済み':'未確認')+' / 電文 '+(r.warnings||[]).length+'件','small text-break');});
             }
-            line($body,'防災情報は補助情報です。避難判断は気象庁・自治体等の公式情報に従ってください。','small text-muted');
+            line($body,'避難判断は気象庁・自治体等の公式情報を確認してください。','small text-muted');
             if(focusKey)$body.find('[data-disaster-control]').filter(function(){return $(this).attr('data-disaster-control')===focusKey;}).first().trigger('focus');
         }
         function stop(el,s){s.epoch++;if(s.req&&typeof s.req.abort==='function')s.req.abort();s.req=null;$(el).find('.disaster-refresh-trigger').prop('disabled',false);}
@@ -315,6 +359,7 @@
             }).fail(function(xhr,status){
                 if(epoch!==s.epoch||!el.isConnected||status==='abort')return;
                 s.failed=true;
+                if(s.snapshot&&s.snapshot.presentation){render($card,s.snapshot);return;}
                 $body.find('.disaster-refresh-note').remove();
                 line($body,'更新失敗：表示中の情報は最新ではありません。公式情報を確認してください。','small fw-semibold text-warning disaster-refresh-note');
             }).always(function(){
