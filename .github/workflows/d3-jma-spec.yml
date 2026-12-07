@@ -60,4 +60,30 @@ jobs:
           print('COUNTS',counts)
           c=archive('Code')
           for z in c.infolist():print('CODEFILE',z.filename,z.file_size)
+          S='{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+          R='{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
+          P='{http://schemas.openxmlformats.org/package/2006/relationships}'
+          for z in c.infolist():
+              if not ('AreaInformationCity' in z.filename or '地震火山関連' in z.filename):continue
+              book=zipfile.ZipFile(io.BytesIO(c.read(z)))
+              wb=E.fromstring(book.read('xl/workbook.xml'))
+              rel={x.get('Id'):x.get('Target') for x in E.fromstring(book.read('xl/_rels/workbook.xml.rels'))}
+              strings=[]
+              if 'xl/sharedStrings.xml' in book.namelist():
+                  strings=[''.join(t.text or '' for t in si.iter(S+'t')) for si in E.fromstring(book.read('xl/sharedStrings.xml'))]
+              for sheet in wb.findall(S+'sheets/'+S+'sheet'):
+                  name=sheet.get('name')
+                  print('SHEET',z.filename,name)
+                  target=rel[sheet.get(R+'id')]
+                  root=E.fromstring(book.read(target.lstrip('/') if target.startswith('/') else 'xl/'+target))
+                  def cv(cell):
+                      v=cell.findtext(S+'v','')
+                      if cell.get('t')=='s':v=strings[int(v)]
+                      if cell.get('t')=='inlineStr':v=''.join(t.text or '' for t in cell.iter(S+'t'))
+                      return cell.get('r')+'='+v
+                  for row in root.findall(S+'sheetData/'+S+'row'):
+                      vals=[cv(cell) for cell in row if cell.find(S+'v') is not None or cell.find(S+'is') is not None]
+                      if int(row.get('r'))<=10 or any('広島市中区' in v or '広島県南西部' in v or '広島県' in v and len(v)<25 for v in vals):
+                          print('ROW',name,' | '.join(vals)[:900])
+          
           PY
