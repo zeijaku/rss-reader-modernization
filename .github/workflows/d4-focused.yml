@@ -1,0 +1,98 @@
+name: D4 warning and flood focused checks
+on:
+  push:
+    branches: [test/v1.60-d4-focused]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        php: ['8.1','8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 89987da75f1c5215f93f6a2d29750bcaa2e70a6a
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, mbstring, pdo_sqlite, simplexml
+          coverage: none
+      - run: |
+          php -l app/disaster_weather.php
+          php tests/test_current_disaster_weather.php
+          php tests/test_current_disaster_widget.php
+          php tests/test_current_disaster_seismic.php
+          node --check public/js/disaster-status.js
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 89987da75f1c5215f93f6a2d29750bcaa2e70a6a
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.1'
+          extensions: curl, mbstring, simplexml, zip
+          coverage: none
+      - name: Retrieve official sample timelines
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.parse,re,os
+          base='https://www.jma.go.jp/jma/kishou/know/bosai/keiho-update2026/tech-info/index.html'
+          req=urllib.request.Request(base,headers={'User-Agent':'iGuguru-RSS/1.0 (+Secure-Baseline)'})
+          html=urllib.request.urlopen(req,timeout=20).read().decode('utf-8','replace')
+          for name in ['heavyrain','landslide','stormsurge']:
+              links=re.findall(r'href=["\']([^"\']*20260323_sample_timeline_'+name+r'\.zip)["\']',html)
+              assert links,(name,html[:200])
+              url=urllib.parse.urljoin(base,links[0]);assert urllib.parse.urlsplit(url).hostname=='www.jma.go.jp'
+              with urllib.request.urlopen(url,timeout=20) as r:b=r.read(8388609)
+              assert len(b)<=8388608
+              open(os.environ['RUNNER_TEMP']+'/'+name+'.zip','wb').write(b)
+          PY
+      - name: Official timeline parser and live data
+        run: |
+          php -d memory_limit=128M <<'PHP'
+          <?php
+          require 'app/common/common_conf.php';
+          require 'app/disaster_weather.php';
+          $region=[['scope'=>'municipality','code'=>'1410011']];
+          foreach(['heavyrain'=>'VPWW55','landslide'=>'VPWW56','stormsurge'=>'VPWW57'] as $name=>$code){
+              $z=new ZipArchive();if($z->open(getenv('RUNNER_TEMP').'/'.$name.'.zip')!==true)throw new RuntimeException('archive failed');
+              $reports=[];for($i=0;$i<$z->numFiles;$i++){
+                  if(!str_ends_with($z->getNameIndex($i),'.xml'))continue;
+                  $url=JMA_XML_BASE.'data/20261207000000_'.$i.'_'.$code.'_140000.xml';
+                  $r=disaster_weather_report($z->getFromIndex($i),$url,$region);
+                  if($r===null)throw new RuntimeException('unexpected excluded sample');
+                  $reports[]=$r;
+                  $w=array_values($r['rows']['municipality:1410011']['kinds']);
+                  echo 'TIMELINE '.$name.' '.json_encode(array_map(fn($a)=>[$a['official_code'],$a['status'],$a['official_level']],$w),JSON_UNESCAPED_UNICODE).PHP_EOL;
+              }
+              $z->close();$a=disaster_weather_reduce(null,$reports,$region,['weather','landslide']);
+              $b=disaster_weather_reduce(null,array_merge(array_reverse($reports),$reports),$region,['weather','landslide']);
+              if($a!==$b||array_filter($a['regions'][0]['warnings'],fn($w)=>$w['status']==='active'))throw new RuntimeException('timeline invalid');
+              echo 'TIMELINE_PASS '.$name.' count='.count($reports).PHP_EOL;
+          }
+          $dir=sys_get_temp_dir().'/d4-live-'.bin2hex(random_bytes(8));$calls=0;
+          $cache=new JmaXmlCache($dir,null,static function($url)use(&$calls){$calls++;return jma_xml_fetch($url);});
+          try{
+              $s=disaster_weather_snapshot(['categories'=>['weather','landslide','flood'],'regions'=>[['scope'=>'municipality','code'=>'3410100'],['scope'=>'office','code'=>'340000'],['scope'=>'office','code'=>'011000']]],new DisasterSource($cache));
+              echo 'LIVE_WEATHER '.json_encode(array_diff_key($s,['sources'=>true]),JSON_UNESCAPED_UNICODE).PHP_EOL;
+              echo 'LIVE_METRICS calls='.$calls.' memory='.memory_get_peak_usage(true).PHP_EOL;
+              if($s['catalog_count']<2000||count($s['regions'])!==3||$s['aggregate_at']===null)throw new RuntimeException('live aggregate missing');
+              $source=new DisasterSource($cache);$feed=$source->feed('extra_l.xml');$done=0;
+              foreach($feed['entries']??[] as $e){
+                  if(!preg_match('/^VXKO[5-8][0-9]$/D',$e['code']))continue;
+                  $d=$source->detail($e['url']);if(!is_string($d['xml']))continue;
+                  $r=disaster_flood_report($d['xml'],$e['url'],[['scope'=>'office','code'=>'340000']]);
+                  if($r!==null){echo 'LIVE_FLOOD '.$e['code'].' '.json_encode($r,JSON_UNESCAPED_UNICODE).PHP_EOL;$done++;}
+                  if($done>=3)break;
+              }
+              echo 'LIVE_FLOOD_COUNT '.$done.PHP_EOL;
+          }finally{foreach(glob($dir.'/*')?:[] as $p)@unlink($p);@rmdir($dir);}
+          PHP
