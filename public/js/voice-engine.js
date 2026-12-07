@@ -146,7 +146,7 @@
             const Recognition = constructor();
             rec = new Recognition();
             rec.lang = 'ja-JP';
-            rec.continuous = mode === 'dictation';
+            rec.continuous = mode === 'dictation' && opts.continuous !== false;
             rec.interimResults = true;
             rec.maxAlternatives = 1;
         } catch (ignore) { return {ok:false, code:'start-failed'}; }

@@ -43,7 +43,7 @@ const html = '<!doctype html><html lang="ja"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="fixture">'
     + ['bootstrap-5.3.8.min', 'all', 'dashboard', 'notification-center', 'utility-widgets', 'mini-game', 'game-widget', 'cursor-field', 'game-2048', 'reversi', 'clock-timer', 'memo-widget', 'openai-widget'].map(name => '<link rel="stylesheet" href="/css/' + name + '.css">').join('')
     + '</head><body><main id="main-content">' + card + '</main>'
-    + ['jquery-3.7.1.min', 'bootstrap.bundle-5.3.8.min', 'dashboard-core', 'openai-widget'].map(name => '<script src="/js/' + name + '.js"></script>').join('')
+    + ['jquery-3.7.1.min', 'bootstrap.bundle-5.3.8.min', 'dashboard-core', 'voice-engine', 'openai-widget'].map(name => '<script src="/js/' + name + '.js"></script>').join('')
     + '</body></html>';
 
 // A bounding box/visibility assertion alone does not detect an overflow-clipped
@@ -96,7 +96,9 @@ async function verify(browser, width) {
             window.SpeechRecognition = undefined;
             window.webkitSpeechRecognition = class {
                 start() {
+                    window.speechInstance = this;
                     window.speechLanguage = this.lang;
+                    window.speechContinuous = this.continuous;
                     if (window.speechError) {
                         this.onerror({error: window.speechError});
                     } else if (!window.speechPending) {
@@ -108,7 +110,7 @@ async function verify(browser, width) {
                     this.onend();
                 }
                 abort() {
-                    this.onend();
+                    if (!window.speechAbortPending) this.onend();
                 }
             };
         });
@@ -271,9 +273,44 @@ async function verify(browser, width) {
         await mic.click();
         await page.getByText('聞き取り中… もう一度押すと停止します').waitFor();
         assert.equal(await page.evaluate(() => window.speechLanguage), 'ja-JP');
+        assert.equal(await page.evaluate(() => window.speechContinuous), false);
+        assert.equal(await page.evaluate(() => window.IGuguruVoiceEngine.state().mode), 'dictation');
         assert(await send.isDisabled());
         await panel.getByRole('button', {name: '音声入力を停止'}).click();
         assert.equal(await prompt.inputValue(), '下書き\n音声の入力');
+        assert.deepEqual(sent, []);
+        // Natural native end appends raw text, even when it resembles a command.
+        await mic.click();
+        await page.evaluate(() => {
+            const r=window.speechInstance;
+            r.onresult({resultIndex:0,results:[Object.assign([{transcript:'今日の天気を教えて'}],{isFinal:true})]});
+            r.onend();
+        });
+        assert.equal(await prompt.inputValue(), '下書き\n音声の入力\n今日の天気を教えて');
+        // Shared lease: an independent consumer cannot start another recognition.
+        await mic.click();
+        assert.equal(await page.evaluate(() => window.IGuguruVoiceEngine.start().code), 'busy');
+        await page.evaluate(() => {
+            window.speechAbortPending=true;
+            window.dispatchEvent(new Event('pagehide'));
+        });
+        assert(await send.isDisabled());
+        await page.evaluate(() => {
+            const r=window.speechInstance;
+            r.onresult({resultIndex:0,results:[Object.assign([{transcript:'破棄対象'}],{isFinal:true})]});
+            r.onend();
+            window.speechAbortPending=false;
+            window.dispatchEvent(new Event('pageshow'));
+        });
+        assert.equal(await prompt.inputValue(), '下書き\n音声の入力\n今日の天気を教えて');
+        assert(await send.isEnabled());
+        assert.deepEqual(sent, []);
+        // A second consumer's lease is never stopped by the GPT button.
+        await page.evaluate(() => { window.IGuguruVoiceEngine.start(); });
+        await mic.click();
+        await status.getByText('別のWidgetで音声入力中です。').waitFor();
+        assert.equal(await page.evaluate(() => window.IGuguruVoiceEngine.state().state), 'LISTENING');
+        await page.evaluate(() => window.IGuguruVoiceEngine.abort());
         assert.deepEqual(sent, []);
         await prompt.fill('');
 

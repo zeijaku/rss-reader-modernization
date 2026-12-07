@@ -107,6 +107,12 @@ function runTests(load) {
         check(f.engine.state().state==='BLOCKED'&&f.results[0].code==='stop-timeout','throwing abort remains blocked');r.onend();
         check(f.engine.state().state==='IDLE'&&f.results.length===1,'throwing abort late recovery');
     }
+    {
+        const f=fixture();f.begin({mode:'dictation',continuous:false});const r=f.instances[0];
+        check(!r.continuous,'single utterance dictation preserves legacy behavior');
+        r.onstart();f.advance(20000);check(f.engine.state().state==='LISTENING','single utterance dictation retains dictation deadline');
+        r.result(['原文',true]);r.onend();check(f.results[0].transcript==='原文','single utterance dictation commits at end');
+    }
     return count;
 }
 const count = runTests((window, document) => { vm.runInNewContext(source, {window, document}); return window.IGuguruVoiceEngine; });

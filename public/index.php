@@ -641,6 +641,7 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo app_html(app_asset_url('js/article-openai.js')); ?>"></script>
 <?php } ?>
 <?php if ($showOpenaiWidget): ?>
+<script src="<?php echo app_html(app_asset_url('js/voice-engine.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/openai-widget.js')); ?>"></script>
 <?php endif; ?>
 <?php $dashboardBundleControllers = 'js/dashboard-controllers.bundle.' . APP_ASSET_REVISION . '.js'; ?>
