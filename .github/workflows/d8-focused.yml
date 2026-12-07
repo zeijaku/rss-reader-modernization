@@ -1,0 +1,27 @@
+name: D8 HTTP and package security checks
+on:
+  push:
+    branches: [test/v1.60-d8-focused]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 030a925d4079d5813a2be47edf1d865dcdaa82fb
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          coverage: none
+      - run: |
+          set -eu
+          python3 tests/test_current_disaster_http.py
+          python3 tests/test_current_package_private_state.py
+          python3 tests/test_current_authorization_inventory.py
+          python3 tests/test_release_flow.py
+          python3 tests/test_workflow_hygiene.py
