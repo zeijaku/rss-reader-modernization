@@ -1,0 +1,74 @@
+name: D0 JMA live fetch probe
+on:
+  push:
+    branches:
+      - test/v1.60-d0-jma-live-fetch
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Fetch official Atom feeds and representative XML
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import collections, datetime, hashlib, re, socket, ssl, urllib.request, urllib.parse, xml.etree.ElementTree as ET
+          host = 'www.data.jma.go.jp'
+          base = 'https://' + host + '/developer/xml/'
+          ua = 'RSSReaderModernization/1.60.0 (JMA live compatibility probe)'
+          atom = '{http://www.w3.org/2005/Atom}'
+          rootns = '{http://xml.kishou.go.jp/jmaxml1/}'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def fetch(url, limit):
+              p=urllib.parse.urlsplit(url)
+              assert p.scheme=='https' and p.netloc==host and not p.query and not p.fragment
+              assert re.fullmatch(r'/developer/xml/(?:feed|data)/[A-Za-z0-9_.-]+\.xml',p.path)
+              req=urllib.request.Request(url,headers={'User-Agent':ua,'Accept':'application/atom+xml, application/xml, text/xml'})
+              with opener.open(req,timeout=12) as r:
+                  body=r.read(limit+1)
+                  assert r.status==200 and len(body)<=limit and body
+                  assert not re.search(br'<!\s*(?:DOCTYPE|ENTITY)',body,re.I)
+                  print('HTTP',r.status,'bytes',len(body),'type',r.headers.get('Content-Type'),'url',url,flush=True)
+                  return ET.fromstring(body),body
+          print('UTC',datetime.datetime.now(datetime.timezone.utc).isoformat(),flush=True)
+          print('DNS resolved',bool(socket.getaddrinfo(host,443)),flush=True)
+          found={}
+          failed=[]
+          for feed in ['extra.xml','eqvol.xml','regular.xml','extra_l.xml','eqvol_l.xml','regular_l.xml']:
+              try:
+                  root,body=fetch(base+'feed/'+feed,16*1024*1024)
+                  assert root.tag==atom+'feed'
+                  entries=root.findall(atom+'entry')
+                  codes=collections.Counter()
+                  for e in entries:
+                      for link in e.findall(atom+'link'):
+                          url=link.get('href','')
+                          m=re.search(r'_([A-Z]{4}\d{2})_',urllib.parse.urlsplit(url).path)
+                          if m:
+                              code=m.group(1)
+                              codes[code]+=1
+                              found.setdefault(code,url)
+                              break
+                  print('FEED',feed,'updated',root.findtext(atom+'updated'),'entries',len(entries),'codes',dict(sorted(codes.items())),flush=True)
+              except Exception as exc:
+                  failed.append(feed)
+                  print('FEED_ERROR',feed,type(exc).__name__,str(exc),flush=True)
+          for code in ['VPWS50','VPWW55','VPWW56','VPWW57','VPWW58','VPWW59','VPWW60','VPWW61','VXSE53','VTSE41','VFVO50','VPTW60']:
+              if code not in found:
+                  print('NOT_OBSERVED',code,flush=True)
+                  continue
+              try:
+                  root,body=fetch(found[code],8*1024*1024)
+                  assert root.tag==rootns+'Report'
+                  control=root.find(rootns+'Control')
+                  assert control is not None
+                  print('DETAIL',code,'status',control.findtext(rootns+'Status'),'title',control.findtext(rootns+'Title'),'sha256',hashlib.sha256(body).hexdigest(),flush=True)
+              except Exception as exc:
+                  failed.append(code)
+                  print('DETAIL_ERROR',code,type(exc).__name__,str(exc),flush=True)
+          if failed: raise SystemExit('Failed: '+','.join(failed))
+          PY
