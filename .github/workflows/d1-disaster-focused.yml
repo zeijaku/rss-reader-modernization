@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 36fd1e24af9b8a0278565bc8687869def4d1523a
+          ref: 15073fb67a5a7334b59c0bc638847b189173b141
           persist-credentials: false
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 36fd1e24af9b8a0278565bc8687869def4d1523a
+          ref: 15073fb67a5a7334b59c0bc638847b189173b141
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
