@@ -1,0 +1,87 @@
+name: D6 display and history focused checks
+on:
+  push:
+    branches: [test/v1.60-d6-focused]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1','8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 04ce0cd81f43463592e0c06f8b70b37c8ea51c8a
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, mbstring, pdo_sqlite, simplexml
+          coverage: none
+      - run: |
+          set -eu
+          php -l app/disaster_display.php
+          php -l app/jma_xml_cache.php
+          php tests/test_current_disaster_display.php
+          php tests/test_current_disaster_extra.php
+          php tests/test_current_disaster_weather.php
+          php tests/test_current_disaster_seismic.php
+          php tests/test_current_disaster_widget.php
+          php tests/test_current_jma_cache.php
+          python3 tests/test_current_authorization_inventory.py
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 04ce0cd81f43463592e0c06f8b70b37c8ea51c8a
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+      - run: |
+          set -eu
+          node --check public/js/disaster-status.js
+          test_dir="$RUNNER_TEMP/rss-disaster-browser"
+          npm install --prefix "$test_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CODEX_PRIMARY_RUNTIME_NODE_MODULES="$test_dir/node_modules"
+          if command -v google-chrome >/dev/null 2>&1; then
+            export GAME_TEST_CHROME="$(command -v google-chrome)"
+          else
+            "$test_dir/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          node tests/test_current_disaster_status_browser.js
+          node tests/test_current_disaster_display_browser.js
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 04ce0cd81f43463592e0c06f8b70b37c8ea51c8a
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.1'
+          extensions: curl, mbstring, simplexml
+          coverage: none
+      - run: |
+          /usr/bin/time -v php -d memory_limit=128M <<'PHP'
+          <?php
+          require 'app/common/common_conf.php';
+          require 'app/disaster_extra.php';
+          require 'app/disaster_display.php';
+          $cfg=['schema'=>1,'title'=>'D6','regions'=>[['scope'=>'municipality','code'=>'3410100'],['scope'=>'office','code'=>'340000']],'categories'=>array_keys(disaster_categories())];
+          $s=disaster_combined_snapshot($cfg);$p=$s['presentation'];
+          echo 'LIVE_DISPLAY '.json_encode(['counts'=>array_count_values(array_column($p['items'],'category')),'health'=>array_map(fn($g)=>[$g['status'],$g['limited']],$p['health']),'history_count'=>count($p['history']['records']),'history_storage'=>$p['history']['storage_status'],'bytes'=>strlen(json_encode($s,JSON_UNESCAPED_UNICODE)),'memory'=>memory_get_peak_usage(true)]).PHP_EOL;
+          if(!$p['items']||$p['history']['storage_status']!=='stored'||!$p['history']['records'])throw new RuntimeException('empty or unavailable integrated result');
+          $cache=new JmaXmlCache();
+          $h=$cache->mergeDisasterHistory($cfg,[]);
+          echo 'LIVE_HISTORY_RELOAD '.json_encode(['records'=>count($h['records']),'unconfirmed'=>count($h['unconfirmed']),'storage'=>$h['storage_status']]).PHP_EOL;
+          if(!$h['records']||$h['storage_status']!=='stored')throw new RuntimeException('history reload failed');
+          PHP
