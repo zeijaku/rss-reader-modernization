@@ -45,6 +45,13 @@ foreach($invalids as $label=>$bad) check_disaster($call('widget.disaster.create'
 $created=$call('widget.disaster.create',7,$input);check_disaster($created['status']===201,'create valid settings');
 $id=$created['body']['data']['widget_id'];$req=['widget_id'=>$id];
 check_disaster($call('widget.disaster.get',7,$req)['body']['data']['config']===$config,'round trip and leading zero preservation');
+$calls=0;
+$probe=static function($cfg)use(&$calls){$calls++;return ['reports'=>[],'complete'=>false,'data_status'=>'retrieved','selected'=>$cfg['regions']];};
+check_disaster(api_disaster_dispatch('disaster.status',8,$req,$probe)['status']===404&&$calls===0,'foreign owner status denied before network');
+check_disaster(api_disaster_dispatch('disaster.status',7,$req+['force'=>'bad'],$probe)['status']===422&&$calls===0,'invalid force denied before network');
+$status=api_disaster_dispatch('disaster.status',7,$req+['regions'=>[['scope'=>'office','code'=>'340000']]],$probe);
+check_disaster($status['status']===200&&$status['body']['data']['selected']===$config['regions']&&$calls===1,'status uses stored owner selection only');
+
 $row=$pdo->query('SELECT * FROM dashboard_widget WHERE widget_id='.(int)$id)->fetch();
 check_disaster(dashboard_widget_normalize_row($row)['widget_config_data']===$config,'dashboard type and config');
 foreach(['widget.disaster.get','widget.disaster.update','widget.disaster.delete'] as $a) check_disaster($call($a,8,$req+$input)['status']===404,'foreign owner denied '.$a);
