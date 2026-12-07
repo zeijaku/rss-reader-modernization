@@ -1,0 +1,46 @@
+name: D2 JMA focused and live checks
+on:
+  push:
+    branches:
+      - test/v1.60-d2-focused
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        php: ['8.1','8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 35d2c605158779ad2957e0680a6290187ce4c361
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, mbstring, pdo_sqlite, simplexml
+          coverage: none
+      - name: JMA cache and existing Earthquake regression
+        run: |
+          php -l app/jma_xml.php
+          php -l app/jma_xml_cache.php
+          php -l app/earthquake.php
+          php tests/test_current_jma_cache.php
+          php tests/test_v115_information_widgets.php
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 35d2c605158779ad2957e0680a6290187ce4c361
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.1'
+          extensions: curl, mbstring, simplexml
+          coverage: none
+      - name: Actual JMA data, bounded PHP memory, no duplicate downloads
+        run: php -d memory_limit=128M tests/probe_jma_live.php
