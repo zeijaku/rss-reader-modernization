@@ -764,3 +764,39 @@
     min-height: 44px;
     overflow-wrap: anywhere;
 }
+
+/* Disaster D6: isolated styles; card surfaces follow the active Bootstrap theme.
+ * Priority chips use fixed readable foreground/background pairs, not color alone. */
+.disaster-card .information-widget-inner { min-width: 0; }
+.disaster-card .information-widget-body { min-width: 0; overflow-wrap: anywhere; }
+#main-content .dashboard-grid > .disaster-card > .information-widget-inner {
+    height: var(--dashboard-card-height, 24rem);
+    min-height: 0;
+    max-height: 70vh;
+    display: flex;
+    flex-direction: column;
+}
+#main-content .dashboard-grid > .disaster-card[data-widget-height="2"] > .information-widget-inner {
+    height: calc(2 * var(--dashboard-card-height, 24rem));
+    max-height: 85vh;
+}
+#main-content .disaster-card .information-widget-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.disaster-card .disaster-filters,.disaster-card .disaster-view-buttons { display: flex; flex-wrap: wrap; gap: .35rem; margin-block: .5rem; }
+.disaster-card .disaster-filters > select { flex: 1 1 9rem; min-width: 0; max-width: 100%; }
+.disaster-card .disaster-view-buttons > button { flex: 1 1 auto; white-space: normal; }
+.disaster-card .disaster-entry-labels { display: flex; gap: .3rem; flex-wrap: wrap; align-items: center; margin-bottom: .25rem; }
+.disaster-card .disaster-pill { display: inline-block; border-radius: .25rem; padding: .18rem .35rem; font-size: .75rem; font-weight: 600; overflow-wrap: anywhere; }
+.disaster-card .disaster-tone-high { background: #6d1b7b; color: #fff; }
+.disaster-card .disaster-tone-warning { background: #a51d2d; color: #fff; }
+.disaster-card .disaster-tone-attention { background: #fff3cd; color: #664d03; }
+.disaster-card .disaster-tone-info { background: #cff4fc; color: #055160; }
+.disaster-card .disaster-tone-unknown { background: #e2e3e5; color: #343a40; border: 1px dashed #343a40; }
+.disaster-card .disaster-tone-history { background: #e2e3e5; color: #41464b; }
+.disaster-card .disaster-tone-local { background: #d1e7dd; color: #0f5132; }
+.disaster-card .disaster-entry-details > summary,.disaster-card .disaster-source-health > summary,.disaster-card .disaster-region-summary > summary { cursor: pointer; padding-block: .35rem; min-height: 32px; }
+.disaster-card .disaster-entry a { overflow-wrap: anywhere; text-decoration: underline; }
+.disaster-card .disaster-entry,.disaster-card .disaster-detail-body { min-width: 0; overflow-wrap: anywhere; }
+.disaster-card :is(button,select,summary,a):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (pointer: coarse), (max-width: 575.98px) {
+    .disaster-card .disaster-filters select,.disaster-card .disaster-view-buttons button,.disaster-card .disaster-entry-details > summary,.disaster-card .disaster-source-health > summary,.disaster-card .disaster-region-summary > summary { min-height: 44px; }
+}

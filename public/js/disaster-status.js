@@ -1,4 +1,4 @@
-/* D3: seismic reports, not a real-time emergency notification system. */
+/* D6: unified disaster evidence, priority and history; not an emergency notification system. */
 (function($,window,document){
     'use strict';
     $(function(){
@@ -128,7 +128,7 @@
             var links={typhoon:['台風情報','https://www.jma.go.jp/bosai/map.html#contents=typhoon'],volcano:['火山情報','https://www.data.jma.go.jp/vois/data/report/volinfo/volinfo.php'],other:['南海トラフ地震関連情報','https://www.data.jma.go.jp/eew/data/nteq/index.html']};
             (x.categories||[]).forEach(function(cat){if(Object.prototype.hasOwnProperty.call(links,cat))$('<a>',{href:links[cat][1],target:'_blank',rel:'noopener noreferrer'}).addClass('me-2').text(links[cat][0]).appendTo($links);});
         }
-        function render($card,d){
+        function renderLegacy($card,d){
             var $body=$card.find('.disaster-seismic-status').empty();
             if(!d||!Array.isArray(d.reports)){line($body,'災害情報を取得できません。安全を示すものではありません。','information-widget-state');return;}
             renderWeather($body,d.weather);
@@ -176,6 +176,119 @@
             });
             line($body,'補助情報です。避難判断は気象庁・自治体等の公式情報に従ってください。','small text-muted');
         }
+        var categoryNames={earthquake:'地震',tsunami:'津波',weather:'気象警報・注意報',landslide:'土砂災害',flood:'河川氾濫',typhoon:'台風',volcano:'火山',other:'その他防災情報'};
+        var stateNames={reported:'発表情報',warning_reported:'警報等の発表電文',unconfirmed:'現状未確認',lifted:'解除電文',cancelled:'取消電文',expired:'有効期限経過'};
+        function historyState(r){return ['lifted','cancelled','expired'].includes(r.state);}
+        function sortItems(a,b){return (b.priority||0)-(a.priority||0)||(b.region_rank||0)-(a.region_rank||0)||(b.reported_at||0)-(a.reported_at||0)||String(a.revision).localeCompare(String(b.revision));}
+        function validRows(rows){return (Array.isArray(rows)?rows:[]).filter(function(r){return r&&Object.prototype.hasOwnProperty.call(categoryNames,r.category)&&typeof r.revision==='string'&&Object.prototype.hasOwnProperty.call(stateNames,r.state);});}
+        function renderReportDetails($target,d,r){
+            var ref=r.ref||{},one,weather=d.weather||{},extra=d.extra||{};
+            if(ref.kind==='seismic'&&(one=(d.reports||[])[ref.index])){
+                var $wrapper=$('<div>'),$status=$('<div>').addClass('disaster-seismic-status').appendTo($wrapper);
+                renderLegacy($wrapper,{reports:[one],data_status:one.data_status||'retrieved'});
+                $target.append($status.children());
+            }else if(ref.kind==='weather'){
+                var region=(weather.regions||[])[ref.region];one=region&&(region.warnings||[])[ref.index];
+                if(one)renderWeather($target,{data_status:weather.data_status,aggregate_at:weather.aggregate_at,regions:[Object.assign({},region,{warnings:[one]})],flood_reports:[],categories:[r.category]});
+            }else if(ref.kind==='flood'&&(one=(weather.flood_reports||[])[ref.index])){
+                renderWeather($target,{data_status:weather.data_status,regions:[],flood_reports:[one],categories:['flood']});
+            }else if(ref.kind==='extra'&&(one=(extra.reports||[])[ref.index])){
+                renderExtra($target,{data_status:extra.data_status,categories:[r.category],reports:[one]});
+            }else line($target,'過去に取得した要約です。電文の全文は公式情報を確認してください。','small text-muted');
+        }
+        function displayEntry($list,d,r,openKeys){
+            var $row=$('<article>').addClass('disaster-entry border rounded p-2 mb-2').attr({'data-disaster-revision':r.revision,'data-disaster-category':r.category,'data-disaster-priority':String(r.priority||1)}).appendTo($list);
+            var tone=r.state==='unconfirmed'||r.stale?'unknown':historyState(r)?'history':r.priority>=4?'high':r.priority===3?'warning':r.priority===2?'attention':'info';
+            var $labels=$('<div>').addClass('disaster-entry-labels').appendTo($row);
+            $('<span>').addClass('disaster-pill disaster-tone-'+tone).text(stateNames[r.state]).appendTo($labels);
+            $('<span>').addClass('small').text(categoryNames[r.category]).appendTo($labels);
+            if(r.region_rank===2)$('<span>').addClass('disaster-pill disaster-tone-local').text('登録地域一致').appendTo($labels);
+            else if(r.region_rank===1)$('<span>').addClass('disaster-pill disaster-tone-local').text('地域関連').appendTo($labels);
+            else $('<span>').addClass('small text-muted').text('地域未確認').appendTo($labels);
+            line($row,r.title,'fw-semibold text-break');
+            line($row,r.summary,'small text-break');
+            if(Array.isArray(r.region_labels)&&r.region_labels.length)line($row,r.region_labels.join(' / '),'small text-break');
+            line($row,'発表：'+time(r.reported_at)+(r.stale?'（取得状態未確認・古い情報を含む）':''),'small text-muted');
+            if(r.state==='unconfirmed')line($row,'以前の警報・現在の発表状況は未確認です。解除を意味しません。','small fw-semibold');
+            if(r.state==='cancelled')line($row,'電文の取消。警報解除や安全を意味しません。','small fw-semibold');
+            if(r.state==='expired')line($row,'電文の有効期限経過。警報解除とは別です。','small fw-semibold');
+            var $details=$('<details>').addClass('disaster-entry-details').appendTo($row);
+            $('<summary>').text('詳細・公式電文').appendTo($details);
+            var $detailBody=$('<div>').addClass('disaster-detail-body').appendTo($details);
+            function populate(){if($details.data('rendered'))return;$details.data('rendered',true);renderReportDetails($detailBody,d,r);sourceLink($detailBody,r.source_url);}
+            $details.on('toggle',function(){if(this.open)populate();});
+            if(openKeys.has(r.revision)){$details.prop('open',true);populate();}
+        }
+        function render($card,d){
+            if(!d||!d.presentation||d.presentation.schema!==1){renderLegacy($card,d);return;}
+            var s=states.get($card[0]);if(!s)return;
+            var p=d.presentation,h=p.history||{},items=validRows(p.items),prior=validRows(h.unconfirmed),history=validRows(h.records);
+            s.display=s.display||{category:'all',region:'all',tab:'current'};
+            var view=s.display,$body=$card.find('.disaster-seismic-status');
+            var openKeys=new Set($body.find('.disaster-entry-details[open]').map(function(){return $(this).closest('.disaster-entry').attr('data-disaster-revision');}).get());
+            var focus=document.activeElement,focusKey=$body.has(focus).length?$(focus).attr('data-disaster-control'):null;
+            $body.empty().attr('aria-live','off');
+            var categories=(Array.isArray(d.categories)?d.categories:Object.keys(categoryNames)).filter(function(c){return Object.prototype.hasOwnProperty.call(categoryNames,c);});
+            if(!categories.includes(view.category))view.category='all';
+            var $status=$('<div>').addClass('disaster-health small').attr({'role':'status','aria-live':'polite'}).appendTo($body);
+            var health=p.health||{},groups={seismic:'地震・津波',weather:'気象・河川',extra:'台風・火山・その他'};
+            var incomplete=Object.keys(health).some(function(k){return health[k].status!=='retrieved'||health[k].limited;});
+            line($status,'最終確認した電文（現在の安全を示すものではありません）','fw-semibold');
+            line($status,'確認時刻：'+time(d.evaluated_at),'text-muted');
+            if(incomplete)line($status,'一部未確認・取得失敗・取得上限あり。公式情報を確認してください。','fw-semibold');
+            if(h.storage_status!=='stored')line($status,'履歴保存：'+(h.storage_status==='busy'?'他の更新処理中':h.storage_status==='rebuilt'?'破損した履歴を再生成':'利用不可')+'。過去情報が欠ける可能性があります。','fw-semibold');
+            if(h.truncated)line($status,'履歴の保存上限に達しています。','text-muted');
+            var $health=$('<details>').addClass('disaster-source-health').appendTo($status);
+            $('<summary>').text('情報源の取得状況').appendTo($health);
+            Object.keys(groups).forEach(function(k){
+                var g=health[k];if(!g)return;
+                line($health,groups[k]+'：'+(g.status==='retrieved'&&!g.limited?'取得済み':'一部未確認'),'fw-semibold');
+                Object.keys(g.sources||{}).forEach(function(name){
+                    var f=g.sources[name];line($health,name+'：'+(f.data_status==='retrieved'?'取得済み':f.data_status==='stale'?'前回データ':'未取得')+' / '+time(f.fetched_at),'small text-break');
+                });
+            });
+            var $filters=$('<div>').addClass('disaster-filters').appendTo($body);
+            function select(label,key,opts,value){
+                var $s=$('<select>').addClass('form-select form-select-sm').attr({'aria-label':label,'data-disaster-control':key}).appendTo($filters);
+                opts.forEach(function(o){$('<option>').val(o[0]).text(o[1]).appendTo($s);});$s.val(value);
+                $s.on('change',function(){view[key]=String(this.value);render($card,d);});
+            }
+            select('災害種別','category',[['all','全カテゴリ']].concat(categories.map(function(c){return [c,categoryNames[c]];})),view.category);
+            select('地域絞り込み','region',[['all','全国・登録地域優先'],['related','登録地域関連＋重要情報']],view.region);
+            var $tabs=$('<div>').addClass('disaster-view-buttons').appendTo($body);
+            [['current','最新・現状未確認'],['history','取得履歴']].forEach(function(t){
+                $('<button>',{type:'button'}).addClass('btn btn-sm '+(view.tab===t[0]?'btn-primary':'btn-outline-secondary')).attr({'aria-pressed':String(view.tab===t[0]),'data-disaster-control':'tab-'+t[0]}).text(t[1]).on('click',function(){view.tab=t[0];render($card,d);}).appendTo($tabs);
+            });
+            var all=[],seen=new Set();
+            if(view.tab==='current'){
+                items.filter(function(r){return !historyState(r);}).concat(prior).forEach(function(r){if(!seen.has(r.revision)){seen.add(r.revision);all.push(r);}});
+                all.sort(sortItems);
+            }else{
+                var present=new Set(items.filter(function(r){return !historyState(r);}).map(function(r){return r.revision;}));
+                items.filter(historyState).concat(history.filter(function(r){return !present.has(r.revision);})).forEach(function(r){if(!seen.has(r.revision)){seen.add(r.revision);all.push(r);}});
+                all.sort(function(a,b){return b.reported_at-a.reported_at||String(a.revision).localeCompare(String(b.revision));});
+                line($body,'取得時に保存した履歴：最大'+(p.retention_days||30)+'日・'+(p.history_limit||120)+'件。未取得期間や削除済み記録は含みません。','small text-muted');
+            }
+            var visible=all.filter(function(r){
+                if(view.category!=='all'&&r.category!==view.category)return false;
+                // Never silently hide a potentially important report merely because region matching was unavailable.
+                return view.region==='all'||r.region_rank>0||r.priority>=2||r.state==='unconfirmed'||r.state==='cancelled'||r.state==='lifted';
+            });
+            line($body,visible.length+'件表示 / '+all.length+'件'+(visible.length<all.length?'（絞り込み中）':''),'small text-muted');
+            var hiddenImportant=all.some(function(r){return r.priority>=3&&!visible.includes(r);});
+            if(hiddenImportant)line($body,'選択外カテゴリにも重要な電文があります。全カテゴリに戻して確認してください。','small fw-semibold');
+            if(view.region==='related')line($body,'地域未確認でも注意・警報等の重要情報は残します。','small text-muted');
+            var $list=$('<div>').addClass('disaster-entry-list').appendTo($body);
+            if(!visible.length)line($list,'確認できた表示対象の電文はありません。安全を示すものではありません。','information-widget-state');
+            visible.forEach(function(r){displayEntry($list,d,r,openKeys);});
+            if(view.tab==='current'&&d.weather&&Array.isArray(d.weather.regions)&&d.weather.regions.length){
+                var $regions=$('<details>').addClass('disaster-region-summary').appendTo($body);
+                $('<summary>').text('登録地域の気象情報確認状況').appendTo($regions);
+                d.weather.regions.forEach(function(r){line($regions,(r.region.name||r.region.code)+'：'+(r.data_status==='retrieved'&&d.weather.data_status==='retrieved'?'取得済み':'未確認')+' / 電文 '+(r.warnings||[]).length+'件','small text-break');});
+            }
+            line($body,'防災情報は補助情報です。避難判断は気象庁・自治体等の公式情報に従ってください。','small text-muted');
+            if(focusKey)$body.find('[data-disaster-control]').filter(function(){return $(this).attr('data-disaster-control')===focusKey;}).first().trigger('focus');
+        }
         function stop(el,s){s.epoch++;if(s.req&&typeof s.req.abort==='function')s.req.abort();s.req=null;$(el).find('.disaster-refresh-trigger').prop('disabled',false);}
         function load(el,s,manual){
             if(document.hidden||!el.isConnected||s.req||now()<s.next)return;
@@ -218,7 +331,7 @@
         $(document).on('click.disasterStatus','.disaster-refresh-trigger',function(){var el=$(this).closest('.disaster-card')[0],s=states.get(el);if(s)load(el,s,true);});
         $(document).on('disaster:settings-changed.disasterStatus','.disaster-card',function(){
             var s=states.get(this);if(!s)return;
-            stop(this,s);s.next=0;s.auto=0;
+            stop(this,s);s.next=0;s.auto=0;s.display=null;
             $(this).find('.disaster-seismic-status').empty().text('設定変更後の情報は未取得です。');load(this,s,false);
         });
         $(document).on('visibilitychange.disasterStatus',function(){
