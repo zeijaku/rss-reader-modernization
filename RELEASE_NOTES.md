@@ -27,3 +27,7 @@ D0–D7 focused and full CI passed before D8 integration; D8 adds HTTP authentic
 ### dev.3 display refinement
 
 Disaster and Traffic show compact category/route status rows and prioritized acquired-report counts. Details, history, source health and official links remain accessible by expansion. The shared semantic palette does not imply live safety or verified normal service; acquisition and status contracts are unchanged.
+
+### dev.4 Traffic aggregate refinement
+
+Official Hiroden bulletins at least 24 hours old are counted as 情報経過, separately from fresh delay/change and unknown routes. Neutral grey status; retain official publication details, expiry rules, links and acquisition contract. Disaster presentation is unchanged.

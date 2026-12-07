@@ -298,6 +298,8 @@ function card(id,kind='traffic') {
                         const body=card.querySelector('.traffic-card-body'), rows=[...body.querySelectorAll('.traffic-route')].sort((a,b)=>Number(a.dataset.routeIndex)-Number(b.dataset.routeIndex));
                         const texts=rows.slice(4).map(r=>r.textContent);
                         return {count:rows.length,badges:rows.slice(4).map(r=>r.querySelector('.badge')?.textContent),
+                            overview:body.querySelector('.monitor-overview').textContent,
+                            elapsedColors:rows.slice(4,6).map(r=>{const badge=r.querySelector('.badge');return [getComputedStyle(badge).backgroundColor,getComputedStyle(badge).color];}),
                             texts,links:rows.slice(4).map(r=>r.querySelector('a')?.getAttribute('href')),
                             noOverflow:body.scrollWidth<=body.clientWidth+2 && rows.every(r=>r.scrollWidth<=r.clientWidth+2),
                             retrieval:body.textContent.includes('運行情報 取得：'),
@@ -306,6 +308,8 @@ function card(id,kind='traffic') {
                 });
                 for(const r of publications){
                     assert.ok(r.count===10 && r.badges.join(',')==='情報経過,情報経過,異常報告なし,運転見合わせ,遅延報告,運休報告' && r.noOverflow && r.retrieval && r.escaped
+                        && r.overview==='取得報告：運休・見合わせ等 3路線 / 遅延・変更等 2路線 / 情報経過 2路線 / お知らせ 1路線 / 異常報告なし 2路線'
+                        && r.elapsedColors.every(c=>c[0]==='rgb(226, 227, 229)'&&c[1]==='rgb(52, 58, 64)')
                         && r.texts[0].includes('公式掲載：遅延報告') && r.texts[0].includes('掲載更新：')
                         && r.texts[0].includes('一部区間に関する掲載') && r.texts[0].includes('掲載から24時間以上経過')
                         && r.texts[1].includes('掲載更新：') && r.texts[1].includes('掲載から24時間以上経過')

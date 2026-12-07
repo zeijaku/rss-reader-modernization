@@ -185,6 +185,39 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
                 assert.ok(await page.evaluate(({label,color})=>$('.traffic-route[data-route-index="2"]').find('.badge').text()===label
                     && $('.traffic-route[data-route-index="2"]').find('.badge').hasClass('text-bg-'+color),{label,color}),status+' '+cacheState);
             }
+            // User's dev.3 scenario: two old Hiroden bulletins and unknown JR.
+            // One bulletin crosses the 24h boundary while the retrieval itself is fresh.
+            await page.evaluate(()=>{
+                const c=JSON.parse($('.traffic-card').attr('data-traffic-config'));
+                c.routes=c.routes.map((r,i)=>i<2?{...r,provider_id:'hiroden_tram',agency_id:'hiroden_tram',route_id:i===0?'city':'miyajima'}:r);
+                const d={widget_id:1,evaluated_at:original.evaluated_at,
+                    providers:[
+                        {provider_id:'hiroden_tram',sources:{rail_status:{state:'missing_timestamp',observed_at:null}},cache:{rail_status:{state:'hit',cached_at:original.evaluated_at}}},
+                        {provider_id:'jr_west',sources:{rail_status:{state:'fetch_failed',observed_at:null}},cache:{rail_status:{state:'refresh_failed'}}}
+                    ],
+                    routes:c.routes.map((r,i)=>({...r,status:'unknown',data_status:'error',notices:[],
+                        rail_report:i<2?{status:'delayed',retrieved_at:original.evaluated_at,bulletin_updated_at:original.evaluated_at-(i===0?86400:86395),current_verified:false}:null
+                    }))
+                };
+                $('.traffic-card').trigger('traffic:settings-changed',[c]);reply(d);
+            });
+            assert.ok(await page.evaluate(()=>$('.monitor-overview').text()==='取得報告：遅延・変更等 1路線 / 情報経過 1路線 / 未確認 1路線'
+                && $('.monitor-overview').hasClass('monitor-attention')
+                && $('.traffic-route[data-route-index="0"] .badge').text()==='情報経過'
+                && $('.traffic-route[data-route-index="0"] .badge').hasClass('monitor-unknown')
+                && $('.traffic-route[data-route-index="1"] .badge').text()==='遅延報告'
+                && $('.traffic-route').first().attr('data-route-index')==='1'),'fresh delay and old bulletin counted separately');
+            const ageBaseline=await page.evaluate(()=>calls.length);
+            await page.clock.runFor(5100);
+            assert.ok(await page.evaluate(()=>$('.monitor-overview').text()==='取得報告：情報経過 2路線 / 未確認 1路線'
+                && $('.monitor-overview').hasClass('monitor-unknown')
+                && !$('.monitor-overview').hasClass('monitor-attention')
+                && $('.traffic-route .badge.monitor-unknown').length===2
+                && $('.traffic-route[data-route-index="0"]').text().includes('公式掲載：遅延報告')
+                && $('.traffic-route[data-route-index="1"]').text().includes('掲載から24時間以上経過')
+                && $('.traffic-route[data-route-index="0"] a').length===1),'24h transition to grey elapsed, original detail retained');
+            assert.equal(await page.evaluate(()=>calls.length),ageBaseline,'age transition needs no extra fetch');
+            console.log('PASS: Traffic '+width+'px distinct elapsed aggregate and automatic 24h boundary');
             console.log('PASS: Traffic rail '+width+'px separate freshness and retrieval timestamp');
             console.log('PASS: Traffic refresh '+width+'px 120s cadence, 30s manual gate, expiry, hidden pause, resume and cancellation races');
             assert.deepEqual(errors,[]);

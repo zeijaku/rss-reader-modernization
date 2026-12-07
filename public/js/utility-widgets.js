@@ -2363,7 +2363,7 @@
         var $body = $card.find('.traffic-card-body'), compact = cfg.display.compact === true;
         var opened=$card.data('traffic-open-keys')||new Set(), sourceOpen=$card.data('traffic-source-open')===true;
         $body.empty();
-        var $overview=$('<div>').addClass('monitor-overview').attr('role','status').appendTo($body), rows=[], counts={danger:0,warning:0,info:0,success:0,secondary:0};
+        var $overview=$('<div>').addClass('monitor-overview').attr('role','status').appendTo($body), rows=[], counts={danger:0,warning:0,info:0,success:0,secondary:0,elapsed:0};
         var pmap = Object.create(null), elapsed = Math.max(0,Date.now()-started.wall,window.performance.now()-started.mono), next = Infinity;
         data.providers.forEach(function(p){if(p && typeof p.provider_id === 'string'){pmap[p.provider_id]=p;}});
         $card.attr('aria-busy','false').toggleClass('traffic-compact',compact);
@@ -2400,20 +2400,21 @@
             if(publicationUsable){
                 next=Math.min(next,publicationLeft);
                 if(bulletinAge!==null && !oldBulletin){next=Math.min(next,86400000-bulletinAge);}
-                state=oldBulletin?['情報経過','warning']:railPublicationBadges[report.status];
+                state=oldBulletin?['情報経過','secondary']:railPublicationBadges[report.status];
             }
             var routeKey=key(saved),tones={danger:'warning',warning:'attention',info:'info',success:'ok',secondary:'unknown'};
             var $route=$('<details>').addClass('traffic-route monitor-row').attr('data-route-index',i).prop('open',opened.has(routeKey));
             var $heading = $('<summary>').addClass('monitor-heading').appendTo($route);
             $('<span>').addClass('monitor-icon monitor-'+tones[state[1]]).attr('aria-hidden','true').text({danger:'!',warning:'▲',info:'i',success:'✓',secondary:'?'}[state[1]]).appendTo($heading);
             $heading.append($('<span>').addClass('monitor-name').text(r.label || saved.label || saved.route_id));
-            $heading.append($('<span>').addClass('badge monitor-chip text-bg-'+state[1]).text(state[0]));
+            $heading.append($('<span>').addClass('badge monitor-chip '+(oldBulletin?'monitor-unknown':'text-bg-'+state[1])).text(state[0]));
             if(publicationUsable)$('<span>').addClass('small text-muted').text('公式掲載').appendTo($heading);
             else if(ds!=='fresh'&&state!==statuses.unknown&&ds!=='not_provided')$('<span>').addClass('monitor-chip monitor-unknown').text('一部情報').appendTo($heading);
             if(usable&&!rail&&Number.isSafeInteger(r.max_delay_seconds)&&r.max_delay_seconds>0)$('<span>').addClass('small').text(Math.ceil(r.max_delay_seconds/60)+'分').appendTo($heading);
             $route.on('toggle',function(){if(this.open)opened.add(routeKey);else opened.delete(routeKey);$card.data('traffic-open-keys',opened);});
             var $row=$('<div>').addClass('monitor-detail').appendTo($route);
-            counts[state[1]]++;
+            // Bulletin age is a separate evidence state, not a present disruption.
+            counts[oldBulletin?'elapsed':state[1]]++;
             rows.push({row:$route,rank:{danger:5,warning:4,secondary:3,info:2,success:1}[state[1]],index:i});
             if (!compact) { line($row,saved.provider_name || saved.provider_id); if(r.agency_name && r.agency_name !== saved.provider_name){line($row,String(r.agency_name));} }
             if (publicationUsable) {
@@ -2464,10 +2465,11 @@
         var overviewParts=[];
         if(counts.danger)overviewParts.push('運休・見合わせ等 '+counts.danger+'路線');
         if(counts.warning)overviewParts.push('遅延・変更等 '+counts.warning+'路線');
+        if(counts.elapsed)overviewParts.push('情報経過 '+counts.elapsed+'路線');
         if(counts.secondary)overviewParts.push('未確認 '+counts.secondary+'路線');
         if(counts.info)overviewParts.push('お知らせ '+counts.info+'路線');
         if(counts.success)overviewParts.push('異常報告なし '+counts.success+'路線');
-        var summaryTone=counts.danger?'warning':counts.warning?'attention':counts.secondary?'unknown':counts.info?'info':'ok';
+        var summaryTone=counts.danger?'warning':counts.warning?'attention':(counts.elapsed||counts.secondary)?'unknown':counts.info?'info':'ok';
         $overview.addClass('monitor-'+summaryTone).text('取得報告：'+overviewParts.join(' / '));
         rows.sort(function(a,b){return b.rank-a.rank||a.index-b.index;}).forEach(function(r){$body.append(r.row);});
         var $source=$('<details>').addClass('monitor-source traffic-source-health').prop('open',sourceOpen).appendTo($body);
