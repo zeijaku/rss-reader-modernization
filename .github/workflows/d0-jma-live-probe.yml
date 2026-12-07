@@ -25,6 +25,8 @@ jobs:
           php <<'PHP'
           <?php
           require 'app/common/common_conf.php';
+          require 'app/validation.php';
+          require 'app/url_normalizer.php';
           require 'app/http_fetch.php';
           const JMA_HOST = 'www.data.jma.go.jp';
           const JMA_BASE = 'https://www.data.jma.go.jp/developer/xml/';
