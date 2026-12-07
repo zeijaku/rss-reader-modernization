@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/js/voice-engine.js'), 'utf8');
+const audioSource = fs.readFileSync(path.join(__dirname, '../public/js/voice-audio.js'), 'utf8');
 function runTests(load) {
     let count=0;
     function check(cond, message) { if(!cond) throw new Error(message); count++; }
@@ -115,5 +116,5 @@ function runTests(load) {
     }
     return count;
 }
-const count = runTests((window, document) => { vm.runInNewContext(source, {window, document}); return window.IGuguruVoiceEngine; });
+const count = runTests((window, document) => { vm.runInNewContext(audioSource + '\n' + source, {window, document}); return window.IGuguruVoiceEngine; });
 console.log('PASS: Voice recognition engine (' + count + ' assertions)');

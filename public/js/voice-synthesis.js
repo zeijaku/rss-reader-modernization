@@ -1,6 +1,7 @@
 (function installVoiceSynthesis(window,document) {
     'use strict';
     if (window.IGuguruVoiceSynthesis) return;
+    const audio=window.IGuguruVoiceAudio;
     const limits=Object.freeze({text:600,start:10000,speech:180000,stop:5000,poll:100});
     const messages=Object.freeze({
         'start-timeout':'読み上げ開始がタイムアウトしました。',
@@ -73,7 +74,7 @@
     }
     function transition(s,next) {
         if(active!==s || s.state===next)return;
-        s.state=next;notify(s,'onState',state());
+        s.state=next;audio.update(s.lease,next);notify(s,'onState',state());
     }
     function clear(s) {
         if(s.timer!==null)window.clearTimeout(s.timer);
@@ -95,7 +96,7 @@
     }
     function finish(s) {
         if(active!==s)return;
-        clear(s);active=null;
+        clear(s);active=null;audio.release(s.lease);
         // Do not retain the utterance or its input after release.
         s.utterance.onstart=null;s.utterance.onend=null;s.utterance.onerror=null;
         s.utterance=null;
@@ -166,14 +167,16 @@
             !Number.isFinite(settings.pitch)||settings.pitch<0.5||settings.pitch>2 ||
             !Number.isFinite(settings.volume)||settings.volume<0||settings.volume>1)return {ok:false,code:'invalid-options'};
         const chosen=choose(opts);if(chosen.code)return {ok:false,code:chosen.code};
+        if(!audio)return {ok:false,code:'audio-unavailable'};
+        const claim=audio.acquire('synthesis');if(!claim.ok)return claim;
         let u;
         try {
             u=new window.SpeechSynthesisUtterance(text.trim());
             u.lang='ja-JP';
             if(chosen.voice)u.voice=chosen.voice;
             u.rate=settings.rate;u.pitch=settings.pitch;u.volume=settings.volume;
-        } catch(ignore){return {ok:false,code:'speak-failed'};}
-        const s={id:++sequence,state:'STARTING',native,utterance:u,invoked:false,ending:false,
+        } catch(ignore){audio.release(claim.lease);return {ok:false,code:'speak-failed'};}
+        const s={id:++sequence,state:'STARTING',native,utterance:u,lease:claim.lease,invoked:false,ending:false,
             terminalSeen:false,cancelSucceeded:false,cancelling:false,reported:false,timer:null,watch:null,
             deadline:deadline(limits.start),callbacks:{onState:opts.onState,onComplete:opts.onComplete}};
         u.onstart=()=>{

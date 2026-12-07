@@ -43,7 +43,7 @@ const html = '<!doctype html><html lang="ja"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="fixture">'
     + ['bootstrap-5.3.8.min', 'all', 'dashboard', 'notification-center', 'utility-widgets', 'mini-game', 'game-widget', 'cursor-field', 'game-2048', 'reversi', 'clock-timer', 'memo-widget', 'openai-widget'].map(name => '<link rel="stylesheet" href="/css/' + name + '.css">').join('')
     + '</head><body><main id="main-content">' + card + '</main>'
-    + ['jquery-3.7.1.min', 'bootstrap.bundle-5.3.8.min', 'dashboard-core', 'voice-engine', 'openai-widget'].map(name => '<script src="/js/' + name + '.js"></script>').join('')
+    + ['jquery-3.7.1.min', 'bootstrap.bundle-5.3.8.min', 'dashboard-core', 'voice-audio', 'voice-engine', 'voice-synthesis', 'openai-widget'].map(name => '<script src="/js/' + name + '.js"></script>').join('')
     + '</body></html>';
 
 // A bounding box/visibility assertion alone does not detect an overflow-clipped
@@ -94,6 +94,13 @@ async function verify(browser, width) {
                 }}
             });
             window.SpeechRecognition = undefined;
+            Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
+                speaking:false,pending:false,paused:false,
+                getVoices(){return [{voiceURI:'test-ja',name:'日本語',lang:'ja-JP',localService:true}];},
+                speak(u){window.testUtterance=u;this.speaking=true;u.onstart();},
+                cancel(){this.speaking=false;this.pending=false;}
+            }});
+            window.SpeechSynthesisUtterance=class {constructor(text){this.text=text;}};
             window.webkitSpeechRecognition = class {
                 start() {
                     window.speechInstance = this;
@@ -311,6 +318,17 @@ async function verify(browser, width) {
         await status.getByText('別のWidgetで音声入力中です。').waitFor();
         assert.equal(await page.evaluate(() => window.IGuguruVoiceEngine.state().state), 'LISTENING');
         await page.evaluate(() => window.IGuguruVoiceEngine.abort());
+        // Shared recognition/synthesis ownership; no audio or paid API side effect.
+        assert.equal(await page.evaluate(()=>window.IGuguruVoiceSynthesis.speak('試験').ok),true);
+        await mic.click();
+        await status.getByText('読み上げ中のため音声入力を開始できません。').waitFor();
+        assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().owner),'synthesis');
+        await page.evaluate(()=>window.IGuguruVoiceSynthesis.stop());
+        await mic.click();
+        assert.equal(await page.evaluate(()=>window.IGuguruVoiceSynthesis.speak('試験').code),'recognition-busy');
+        assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().owner),'recognition');
+        await panel.getByRole('button', {name: '音声入力を停止'}).click();
+        assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().state),'IDLE');
         assert.deepEqual(sent, []);
         await prompt.fill('');
 

@@ -3,6 +3,7 @@
     if (window.IGuguruVoiceEngine) return;
     // Page-local recognition only. No UI, API calls, persistence or parsing.
     // Native end is required before releasing the microphone lease.
+    const audio = window.IGuguruVoiceAudio;
     const limits = Object.freeze({start:10000, command:20000, dictation:60000, stop:5000});
     let pageSuspended = false;
     const errors = Object.freeze({
@@ -18,7 +19,8 @@
         'start-timeout': 'マイクの開始がタイムアウトしました。',
         'recognition-timeout': '音声認識の制限時間を超えました。認識結果は破棄しました。',
         'stop-timeout': '音声認識の終了を確認できません。ページを再読み込みしてください。',
-        'page-hidden': '画面が非表示になったため音声認識を中断しました。'
+        'page-hidden': '画面が非表示になったため音声認識を中断しました。',
+        'native-busy': '読み上げ中のため音声入力を中断しました。'
     });
     let active = null;
     let sequence = 0;
@@ -83,6 +85,7 @@
     function eventAllowed(s) {
         if (active !== s) return false;
         if (hidden() && !s.discarded) discard(s,'cancelled','page-hidden');
+        if (active === s && !s.discarded && audio.nativeSpeechBusy()) discard(s,'cancelled','native-busy');
         if (active !== s || !checkDeadline(s)) return false;
         return active === s;
     }
@@ -99,6 +102,7 @@
     function transition(s, next) {
         if (active !== s || s.state === next) return;
         s.state = next;
+        audio.update(s.lease,next);
         notify(s,'onState',state());
     }
     function report(s,outcome,code,transcript) {
@@ -114,6 +118,7 @@
         if (outcome === 'success' && !transcript) { outcome = 'error'; code = 'no-speech'; }
         clearWatch(s);
         active = null;
+        audio.release(s.lease);
         s.final = [];
         // Terminal notification belongs to this session, even if a consumer starts another.
         notify(s,'onState',state());
@@ -141,6 +146,9 @@
         if (!supported.available) return {ok:false, code:supported.code};
         const mode = opts.mode === undefined ? 'command' : opts.mode;
         if (mode !== 'command' && mode !== 'dictation') return {ok:false, code:'invalid-mode'};
+        if (!audio) return {ok:false, code:'audio-unavailable'};
+        const claim=audio.acquire('recognition');
+        if (!claim.ok) return claim;
         let rec;
         try {
             const Recognition = constructor();
@@ -149,8 +157,8 @@
             rec.continuous = mode === 'dictation' && opts.continuous !== false;
             rec.interimResults = true;
             rec.maxAlternatives = 1;
-        } catch (ignore) { return {ok:false, code:'start-failed'}; }
-        const s = {id:++sequence, mode, rec, state:'STARTING', invoked:false,
+        } catch (ignore) { audio.release(claim.lease); return {ok:false, code:'start-failed'}; }
+        const s = {id:++sequence, mode, rec, lease:claim.lease, state:'STARTING', invoked:false,
             discarded:false, reported:false, outcome:null, code:null, final:[], timer:null, deadline:null,
             callbacks:{onState:opts.onState,onInterim:opts.onInterim,onComplete:opts.onComplete}};
         rec.onstart = function () {
@@ -186,7 +194,7 @@
         watch(s,limits.start,function () { discard(s,'error','start-timeout'); });
         notify(s,'onState',state());
         // A consumer may cancel synchronously while STARTING is reported.
-        if (active !== s || s.discarded) return {ok:true, sessionId:s.id};
+        if (active !== s || s.discarded || !eventAllowed(s)) return {ok:true, sessionId:s.id};
         s.invoked=true;
         try { rec.start(); }
         catch (ignore) {
