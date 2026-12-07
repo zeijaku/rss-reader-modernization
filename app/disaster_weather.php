@@ -223,7 +223,7 @@ function disaster_weather_snapshot(array $cfg,?DisasterSource $source=null,?call
     // Two high-frequency feeds, long feed only to recover baseline or river history.
     if($weatherCats!==[])$load('regular.xml');
     $load('extra.xml');
-    $base=null;$baseFetched=null;$baseFresh=false;$deltas=[];$flood=[];
+    $base=null;$baseFetched=null;$baseFresh=false;$deltas=[];$flood=[];$catalogUpdated=null;
     $get=static function($e)use($source,&$attempts,&$partial,&$limited,$start){
         if(microtime(true)-$start>10||$attempts>=16){$limited=true;$partial=true;return null;}
         $attempts++;$d=$source->detail($e['url']);
@@ -231,13 +231,19 @@ function disaster_weather_snapshot(array $cfg,?DisasterSource $source=null,?call
         return is_string($d['xml'])?$d:null;
     };
     $sort=static function($a,$b){return [$b['updated_at'],$b['url']]<=>[$a['updated_at'],$a['url']];};
-    $tryBase=static function()use(&$entries,$sort,$get,$cfg,&$base,&$baseFetched,&$baseFresh,&$partial){
+    $tryBase=static function()use(&$entries,$sort,$get,$cfg,$source,&$base,&$baseFetched,&$baseFresh,&$partial,&$catalogUpdated){
         $list=array_values(array_filter($entries,static fn($e)=>$e['code']==='VPWS50'));usort($list,$sort);
         foreach(array_slice($list,0,2) as $e){
             $d=$get($e);if($d===null)continue;
             try{$p=disaster_weather_report($d['xml'],$e['url'],$cfg['regions']);
                 if($p===null||$p['info_type']==='取消'){$partial=true;continue;}
-                $base=$p;$baseFetched=$d['fetched_at'];$baseFresh=$d['data_status']==='retrieved';break;
+                $base=$p;$baseFetched=$d['fetched_at'];$baseFresh=$d['data_status']==='retrieved';
+                if($baseFresh&&$p['info_type']!=='取消'){
+                    $snapshot=['schema'=>1,'source_url'=>$p['source_url'],'reported_at'=>gmdate('c',$p['reported_at']),
+                        'regions'=>array_map(static fn($r)=>[$r['scope'],$r['code'],$r['name']],$p['catalog'])];
+                    try{$catalogUpdated=$source->publishRegionCatalog($snapshot);}catch(RuntimeException|JsonException){$catalogUpdated=false;}
+                }
+                break;
             }catch(RuntimeException|InvalidArgumentException){$partial=true;}
         }
     };
@@ -280,7 +286,7 @@ function disaster_weather_snapshot(array $cfg,?DisasterSource $source=null,?call
     $partial=$partial||$reduced['partial']||$limited;
     return ['data_status'=>$partial?'partial':'retrieved','regions'=>$reduced['regions'],'flood_reports'=>disaster_flood_reduce($flood),
         'sources'=>$feeds,'complete'=>false,'limited'=>$limited,'attempted_details'=>$attempts,
-        'aggregate_at'=>$base['reported_at']??null,'aggregate_fetched_at'=>$baseFetched,'catalog_count'=>count($base['catalog']??[])];
+        'aggregate_at'=>$base['reported_at']??null,'aggregate_fetched_at'=>$baseFetched,'catalog_count'=>count($base['catalog']??[]),'catalog_published'=>$catalogUpdated,'categories'=>$cats];
 }
 
 function disaster_combined_snapshot(array $cfg): array

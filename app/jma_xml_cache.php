@@ -175,6 +175,27 @@ final class JmaXmlCache
             'source_updated_at'=>$entry['source_updated_at']??null,'retry_at'=>$retry,'error_code'=>$error];
     }
 
+    /** Publish a derived region catalog only from a fetched, validated normal aggregate.
+     * The common private directory, nonblocking lock and atomic writer are reused.
+     */
+    public function publishRegionCatalog(array $snapshot): bool
+    {
+        require_once __DIR__.'/disaster.php';
+        $valid=disaster_validate_catalog($snapshot);
+        $stamp=jma_timestamp($valid['reported_at']);
+        $url=$snapshot['source_url']??null;
+        if($stamp===null||$stamp>$this->now()+300||!is_string($url)
+            ||(jma_xml_policy($url)['kind']??null)!=='detail'||preg_match('/_VPWS50_[0-9]{6}\.xml$/D',$url)!==1)return false;
+        if(!$this->directory())return false;
+        $lock=$this->lock();if($lock===null)return false;
+        try{
+            $old=disaster_runtime_catalog_read($this->dir);
+            if($old!==null&&strtotime($old['reported_at'])>=$stamp)return true;
+            $raw=json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+            return strlen($raw)<=524288&&$this->atomic($this->dir.'/region-catalog.json',$raw);
+        }finally{$lock->release();}
+    }
+
     /** Only fixed URLs or detail links obtained from validated Atom feeds should reach this method. */
     public function get(string $url): array
     {

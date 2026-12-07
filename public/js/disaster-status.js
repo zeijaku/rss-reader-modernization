@@ -59,7 +59,7 @@
                 else (r.areas||[]).forEach(function(a){line($r,a.name+'：'+a.official_name,(a.status==='reported'?'fw-bold text-danger':'')+' small');});
                 line($r,r.headline,'small');sourceLink($r,r.source_url);
             });
-            if((w.flood_reports||[]).length===0)line($block,'指定河川洪水予報は確認できた電文のみ表示します。','small text-muted');
+            if((w.categories||[]).includes('flood')&&(w.flood_reports||[]).length===0)line($block,'指定河川洪水予報は確認できた電文のみ表示します。','small text-muted');
         }
         function render($card,d){
             var $body=$card.find('.disaster-seismic-status').empty();

@@ -21,29 +21,60 @@ function disaster_widget_defaults(): array
     return ['schema'=>1,'title'=>'Disaster','regions'=>[],'categories'=>array_keys(disaster_categories())];
 }
 
-/** Catalog is a packaged, versioned JMA snapshot, not a request-provided path. */
+/** Strict catalog validation shared by packaged and runtime snapshots. */
+function disaster_validate_catalog(array $data): array
+{
+    if (($data['schema']??null)!==1||!is_array($data['regions']??null)||count($data['regions'])<2000||count($data['regions'])>5000
+        ||!is_string($data['reported_at']??null)||preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:[0-9]{2})\z/D',$data['reported_at'])!==1) {
+        throw new RuntimeException('Region catalog invalid.');
+    }
+    $rows=[];$scopes=[];
+    foreach ($data['regions'] as $row) {
+        if (!is_array($row)||count($row)!==3||!is_string($row[0]??null)||!is_string($row[1]??null)
+            ||!disaster_valid_region_code($row[0],$row[1])||!is_string($row[2]??null)||app_validate_text($row[2],100,false)===null) {
+            throw new RuntimeException('Region catalog invalid.');
+        }
+        $key=$row[0].':'.$row[1];
+        if(isset($rows[$key]))throw new RuntimeException('Duplicate region catalog entry.');
+        $scopes[$row[0]]=true;
+        $rows[$key]=['scope'=>$row[0],'code'=>$row[1],'name'=>$row[2]];
+    }
+    if(count($scopes)!==4)throw new RuntimeException('Region catalog scopes incomplete.');
+    return ['reported_at'=>$data['reported_at'],'regions'=>$rows];
+}
+
+/** Only the fixed private cache location is read by the settings API. */
+function disaster_runtime_catalog_read(string $dir): ?array
+{
+    $path=$dir.'/region-catalog.json';
+    if(realpath($dir)!==$dir||is_link($path)||!is_file($path))return null;
+    $h=@fopen($path,'rb');if($h===false)return null;
+    try{
+        $s=fstat($h);
+        if($s===false||$s['nlink']!==1||($s['mode']&0170000)!==0100000||($s['mode']&0077)!==0||$s['size']>524288)return null;
+        $raw=stream_get_contents($h,524289);
+        if(!is_string($raw)||strlen($raw)>524288)return null;
+        $data=json_decode($raw,true,8,JSON_THROW_ON_ERROR);
+        if(!is_array($data))return null;
+        $valid=disaster_validate_catalog($data);
+        $time=strtotime($valid['reported_at']);
+        if($time===false||$time>time()+300)return null;
+        return $valid;
+    }catch(RuntimeException|JsonException){return null;}
+    finally{fclose($h);}
+}
+
+/** Catalog is a packaged baseline plus a validated, newer runtime snapshot. */
 function disaster_region_catalog(): array
 {
     static $catalog = null;
     if ($catalog !== null) { return $catalog; }
     $raw = file_get_contents(__DIR__.'/data/disaster_jma_regions.json', false, null, 0, 524289);
     if (!is_string($raw) || strlen($raw)>524288) { throw new RuntimeException('Region catalog unavailable.'); }
-    $data = json_decode($raw,true,8,JSON_THROW_ON_ERROR);
-    if (($data['schema']??null)!==1 || !is_array($data['regions']??null) || count($data['regions'])<2000) {
-        throw new RuntimeException('Region catalog invalid.');
-    }
-    $rows=[];
-    foreach ($data['regions'] as $row) {
-        if (!is_array($row) || count($row)!==3 || !is_string($row[0]??null) || !is_string($row[1]??null)
-            || !isset(disaster_region_scopes()[$row[0]]) || !disaster_valid_region_code($row[0],$row[1])
-            || !is_string($row[2]??null) || app_validate_text($row[2],100,false)===null) {
-            throw new RuntimeException('Region catalog invalid.');
-        }
-        $key=$row[0].':'.$row[1];
-        if (isset($rows[$key])) { throw new RuntimeException('Duplicate region catalog entry.'); }
-        $rows[$key]=['scope'=>$row[0],'code'=>$row[1],'name'=>$row[2]];
-    }
-    return $catalog=['reported_at'=>$data['reported_at'],'regions'=>$rows];
+    $packaged=disaster_validate_catalog(json_decode($raw,true,8,JSON_THROW_ON_ERROR));
+    $runtime=disaster_runtime_catalog_read(dirname(__DIR__).'/var/cache/jma');
+    if($runtime!==null&&strtotime($runtime['reported_at'])>strtotime($packaged['reported_at']))return $catalog=$runtime;
+    return $catalog=$packaged;
 }
 
 function disaster_valid_region_code(string $scope, string $code): bool

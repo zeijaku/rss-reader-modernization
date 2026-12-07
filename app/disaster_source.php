@@ -37,6 +37,12 @@ final class DisasterSource
         }
     }
 
+    public function publishRegionCatalog(array $snapshot): bool
+    {
+        if(!isset($this->published[$snapshot['source_url']??'']))return false;
+        return $this->cache->publishRegionCatalog($snapshot);
+    }
+
     /** A detail must have been discovered from a validated Atom index in this instance. */
     public function detail(string $url): array
     {
