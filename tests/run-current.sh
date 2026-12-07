@@ -84,6 +84,7 @@ python3 "$SCRIPT_DIR/test_m1g_concurrency.py"
 echo '== Current regression: Frontend runtime / assets =='
 python3 "$SCRIPT_DIR/test_current_dashboard_core_contract.py"
 node "$SCRIPT_DIR/test_current_dashboard_core_runtime.js"
+node "$SCRIPT_DIR/test_current_voice_engine_runtime.js"
 python3 "$SCRIPT_DIR/test_current_dashboard_split_contract.py"
 node "$SCRIPT_DIR/test_current_dashboard_split_runtime.js"
 node --check "$ROOT/public/js/dashboard-article-menu-position.js"
