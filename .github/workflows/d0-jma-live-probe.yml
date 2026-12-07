@@ -92,3 +92,45 @@ jobs:
           if (!isset($links['VPWS50']) || !isset($links['VXSE53'])) throw new RuntimeException('required live proof unavailable');
           echo "PHP_PROBE_PASS\n";
           PHP
+      - name: Extract current region catalog from official aggregate report
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import urllib.request, xml.etree.ElementTree as ET, json, re, hashlib
+          base='https://www.data.jma.go.jp/developer/xml/'
+          a='{http://www.w3.org/2005/Atom}'
+          r='{http://xml.kishou.go.jp/jmaxml1/}'
+          h='{http://xml.kishou.go.jp/jmaxml1/informationBasis1/}'
+          m='{http://xml.kishou.go.jp/jmaxml1/body/meteorology1/}'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def get(url,limit):
+              assert re.fullmatch(re.escape(base)+r'(?:feed|data)/[A-Za-z0-9_.-]+\.xml',url)
+              with opener.open(urllib.request.Request(url,headers={'User-Agent':'iGuguru-RSS/1.0 (+Secure-Baseline)'}),timeout=12) as response:
+                  b=response.read(limit+1)
+                  assert response.status==200 and 0<len(b)<=limit and not re.search(br'<!\s*(DOCTYPE|ENTITY)',b,re.I)
+                  return b
+          feed=ET.fromstring(get(base+'feed/regular.xml',4*1024*1024))
+          urls=[l.get('href','') for e in feed.findall(a+'entry') for l in e.findall(a+'link') if re.search(r'_VPWS50_\d+\.xml$',l.get('href',''))]
+          assert urls
+          xml=get(urls[0],8*1024*1024); root=ET.fromstring(xml)
+          assert root.findtext(r+'Control/'+r+'Status')=='通常'
+          scopes={'気象警報・注意報（府県予報区等）':'office','気象警報・注意報（一次細分区域等）':'primary','気象警報・注意報（市町村等をまとめた地域等）':'group','気象警報・注意報（市町村等）':'municipality'}
+          rows={}
+          for w in root.findall(m+'Body/'+m+'Warning'):
+              scope=scopes.get(w.get('type'))
+              if not scope: continue
+              for i in w.findall(m+'Item'):
+                  code=i.findtext(m+'Area/'+m+'Code'); name=i.findtext(m+'Area/'+m+'Name')
+                  assert re.fullmatch(r'[0-9]{6,7}',code) and name
+                  key=scope+':'+code
+                  assert key not in rows or rows[key][2]==name
+                  rows[key]=[scope,code,name]
+          assert len(rows)>2000 and 'municipality:3410100' in rows
+          meta={'schema':1,'source_url':urls[0],'reported_at':root.findtext(h+'Head/'+h+'ReportDateTime'),'sha256':hashlib.sha256(xml).hexdigest()}
+          print('CATALOG_META '+json.dumps(meta,ensure_ascii=False,separators=(',',':')))
+          for key,row in sorted(rows.items()):
+              print('CATALOG_ROW '+json.dumps(row,ensure_ascii=False,separators=(',',':')))
+          print('CATALOG_END '+str(len(rows)))
+          PY
