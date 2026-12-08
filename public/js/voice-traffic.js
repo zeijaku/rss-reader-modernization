@@ -80,7 +80,13 @@
         });
         const prefix=time(v.evaluated_at)+' 判定時点の登録路線情報（'+rows.length+'路線）。';
         const suffix='最新の公式運行情報もご確認ください。';
-        const text=prefix+'\n'+lines.map(l=>l.text).join('\n')+'\n'+suffix;
+        let text=prefix,displayed=0;
+        for(const line of lines){
+            if(text.length+line.text.length+suffix.length+60>4000)break;
+            text+='\n'+line.text;displayed++;
+        }
+        if(displayed<lines.length)text+='\n残り'+(lines.length-displayed)+'路線はTraffic Widgetで詳細をご確認ください。';
+        text+='\n'+suffix;
         if(!usable)return fail(text);
         // Bound spoken summaries without cutting a caveat in the middle.
         let speech=prefix,shown=0;

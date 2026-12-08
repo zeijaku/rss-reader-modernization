@@ -34,7 +34,7 @@ async function tests(load){
     }
     const nav=()=>api.navigate(r.resolveTab,modal);
     confirmed=false;check(!nav().ok&&confirmCount===1&&navigations.length===0,'confirmation declined');confirmed=true;
-    for(const [selector,label] of [['data-memo-inline-editing','memo'],['data-memo-inline-saving','memo save'],['compose-mail-submit','mail send'],['widget-sort-saving','sort'],['data-request-pending','mutation']]){
+    for(const [selector,label] of [['data-memo-inline-editing','memo'],['data-memo-inline-saving','memo save'],['data-memo-check-saving','memo checklist save'],['.memo-card[aria-busy','memo pending'],['compose-mail-submit','mail send'],['widget-sort-saving','sort'],['data-request-pending','mutation']]){
         blocker=selector;const before=confirmCount;check(!nav().ok&&confirmCount===before&&navigations.length===0,label+' blocks');
     }blocker='';
     mailValue='draft';check(!nav().ok&&navigations.length===0,'mail draft');mailValue='';

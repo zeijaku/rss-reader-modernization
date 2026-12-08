@@ -358,7 +358,7 @@
             mic.disabled = !canType || speechState === 'STOPPING' || speechState === 'BLOCKED';
             const micLabel = speech ? '音声入力を停止' : '音声入力';
             mic.setAttribute('aria-label', micLabel);
-            mic.title = micLabel;
+            mic.title = speech ? micLabel : '音声入力（ブラウザーの音声サービスに送信される場合があります）';
             mic.setAttribute('aria-pressed', String(speech !== null));
             micIcon.classList.toggle('fa-microphone', !speech);
             micIcon.classList.toggle('fa-stop', !!speech);

@@ -513,7 +513,7 @@ function search_feed_form_fields(string $prefix): string
             <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-outline-primary" data-voice-speak disabled>回答を読み上げ</button></div>
           </div>
         </div>
-        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、情報照会・更新では既存Widgetの取得処理のみを使用します。音声サービスへの送信は利用確認と読み上げ操作が必要です。起動ショートカット：Alt+Shift+V</p>
+        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、情報照会・更新では既存Widgetの取得処理のみを使用します。音声認識・読み上げは利用確認と各開始操作が必要です。端末内音声のみの設定は読み上げに適用され、音声認識の外部送信を制限する設定ではありません。起動ショートカット：Alt+Shift+V</p>
         <details class="voice-assistant-settings mt-3" data-voice-settings>
           <summary>音声設定</summary>
           <p class="small mt-2">共通音声操作（マイク・読み上げ）の設定です。無効にしても文字入力は利用できます。GPT Widgetの音声入力には影響しません。</p>

@@ -10,7 +10,7 @@ async function tests(load){
     doc.querySelectorAll=()=>[main];
     load(w,doc);const api=w.IGuguruVoiceWidgets,ctx={card,widgetId:'17',isCurrent:()=>true},req={intent:'widget.refresh',target:'weather'};
     check(!(await api.refresh(req,ctx)).ok,'missing bridge');
-    let calls=0;w.IGuguruWeatherRead={refresh(c){calls++;check(c===card,'correct card');return {kind:'started',task:Promise.resolve({stale:false})};}};
+    let calls=0;w.IGuguruWeatherRead={isCurrent:()=>true,refresh(c){calls++;check(c===card,'correct card');return {kind:'started',task:Promise.resolve({stale:false})};}};
     check((await api.refresh(req,ctx)).ok&&calls===1,'weather refresh');
     check(!(await api.refresh(req,{...ctx,isCurrent:()=>false})).ok&&calls===1,'stale context');
     check(!(await api.refresh({...req,target:'traffic'},ctx)).ok&&calls===1,'wrong type');
@@ -20,6 +20,9 @@ async function tests(load){
         check(result.ok===ok,'weather '+kind);
         check(!result.speechText,'no operation narration');
     }
+    w.IGuguruWeatherRead.refresh=()=>({kind:'started',task:Promise.resolve({stale:false})});
+    w.IGuguruWeatherRead.isCurrent=()=>false;
+    check(!(await api.refresh(req,ctx)).ok,'superseded Weather refresh');
     for(const [type,key] of [['traffic','IGuguruTrafficRead'],['disaster','IGuguruDisasterRead']]){
         card.dataset.dashboardWidgetType=type;
         const snapshot={data:{}};
@@ -41,6 +44,18 @@ async function tests(load){
     main.dataset.dashboardCurrentTab='1';check(r.revealTarget()===null,'tab changed');main.dataset.dashboardCurrentTab='0';
     card.isConnected=false;check(r.revealTarget()===null,'detached');card.isConnected=true;
     check((await router.execute(parser.parse('天気を更新して'),{confirmed:true})).code==='invalid-response','refresh cannot reveal');
+    // Missing hidden event must release the modal/document/window listeners.
+    const listeners=new Map();let deadline=null,cleared=false,shown=true;
+    const target={classList:{contains:()=>shown},addEventListener(k,v){listeners.set('modal:'+k,v);},removeEventListener(k){listeners.delete('modal:'+k);}};
+    w.addEventListener=(k,v)=>listeners.set('window:'+k,v);
+    w.removeEventListener=k=>listeners.delete('window:'+k);
+    doc.addEventListener=(k,v)=>listeners.set('doc:'+k,v);
+    doc.removeEventListener=k=>listeners.delete('doc:'+k);
+    w.setTimeout=(fn,ms)=>{check(ms===5000,'bounded reveal listener');deadline=fn;return 1;};
+    w.clearTimeout=()=>{cleared=true;};
+    w.bootstrap={Modal:{getInstance:()=>({hide(){shown=false;}})}};
+    check(api.reveal(()=>card,target)&&listeners.size===3,'reveal installs lifecycle guards');
+    deadline();check(cleared&&listeners.size===0,'missing hidden event cleans up');
     return n;
 }
 tests((window,document)=>vm.runInNewContext(source,{window,document})).then(n=>console.log('PASS: Voice Widget operations ('+n+' assertions)')).catch(e=>{console.error(e);process.exitCode=1;});

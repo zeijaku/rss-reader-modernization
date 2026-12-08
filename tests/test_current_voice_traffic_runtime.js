@@ -40,6 +40,9 @@ async function tests(load){
     const bad4=fixture();bad4.data.voice=null;check(!fmt(bad4).ok,'no voice data');
     const many=Array.from({length:10},(_,i)=>({...bus,route_id:String(i),route_name:'路'.repeat(96)}));
     const result=fmt(fixture(many));check(result.ok&&result.speechText.length<=600&&result.speechText.includes('画面をご確認'),'bounded speech');
+    const long=Array.from({length:10},(_,i)=>({...bus,route_id:String(i),provider_name:'社'.repeat(200),route_name:'路'.repeat(200),refresh_failed_or_limited:true}));
+    const longResult=fmt(fixture(long));check(longResult.ok&&longResult.text.length<=4000&&longResult.text.includes('残り')&&longResult.text.endsWith('最新の公式運行情報もご確認ください。'),'bounded display with omissions');
+    check(longResult.speechText.length<=600,'long route speech bounded');
     let reads=0;const card={},ctx={card,isCurrent:()=>true};
     w.IGuguruTrafficRead={read:async()=>{reads++;return null;},isCurrent:()=>false};
     check(!(await api.query({intent:'traffic.query',target:'traffic',params:p},ctx)).ok&&reads===1,'missing bridge result');

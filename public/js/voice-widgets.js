@@ -19,7 +19,7 @@
             return fail(name+' Widgetの更新を開始できません。');
         const data=await operation.task;
         if(!ctx.isCurrent())return fail('更新対象が変更されました。');
-        if(!data||(req.target!=='weather'&&!bridge.isCurrent(ctx.card,data)))return fail(name+' Widgetの情報取得を確認できませんでした。Widgetの表示をご確認ください。');
+        if(!data||typeof bridge.isCurrent!=='function'||!bridge.isCurrent(ctx.card,data))return fail(name+' Widgetの情報取得を確認できませんでした。Widgetの表示をご確認ください。');
         if(req.target==='weather'&&data.stale!==false)return fail('Weather Widgetの取得処理は終了しましたが、最新の予報を確認できません。Widgetをご確認ください。');
         const text=name+' Widgetの'+(operation.kind==='joined'?'進行中の取得処理':'更新処理')+'が完了しました。取得結果はキャッシュや一部未確認の情報を含む場合があります。Widgetで詳細をご確認ください。';
         return {ok:true,text};
@@ -32,10 +32,11 @@
     function reveal(resolveTarget,modal){
         const instance=window.bootstrap?.Modal?.getInstance(modal);
         if(typeof resolveTarget!=='function'||!instance||!modal.classList.contains('show')||!resolveTarget())return false;
-        let cancelled=false;
+        let cancelled=false,timeout=null;
         const cancel=()=>{cancelled=true;cleanup();};
         const visibility=()=>{if(document.hidden)cancel();};
         const cleanup=()=>{
+            if(timeout!==null){window.clearTimeout(timeout);timeout=null;}
             modal.removeEventListener('hidden.bs.modal',hidden);
             window.removeEventListener('pagehide',cancel);
             document.removeEventListener('visibilitychange',visibility);
@@ -64,6 +65,9 @@
         modal.addEventListener('hidden.bs.modal',hidden,{once:true});
         window.addEventListener('pagehide',cancel,{once:true});
         document.addEventListener('visibilitychange',visibility);
+        // If Bootstrap never delivers hidden (e.g. interrupted transition),
+        // do not retain the card/owner closure and listeners indefinitely.
+        timeout=window.setTimeout(cancel,5000);
         try{instance.hide();}catch(ignore){cancel();return false;}
         if(modal.classList.contains('show')){cancel();return false;}
         return true;

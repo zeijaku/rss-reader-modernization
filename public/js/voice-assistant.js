@@ -194,9 +194,14 @@
         if(op.kind==='recognition')rec.abort(op.id);
         else synth.stop(op.id);
     }
-    function close(){
-        visible=false;stopExecution();
+    function stopPolling(){
         if(timer!==null){window.clearInterval(timer);timer=null;}
+    }
+    function startPolling(){
+        if(visible&&!document.hidden&&timer===null)timer=window.setInterval(refresh,250);
+    }
+    function close(){
+        visible=false;stopExecution();stopPolling();
         // Invalidate callbacks before cancellation; no old text after reopening.
         const op=own;own=null;
         if(op&&op.id!==null){
@@ -212,11 +217,21 @@
         visible=true;notice='';consent.checked=prefs().rememberConsent;
         paintSettings();refresh();
         if(!unwatch&&synth)unwatch=synth.onVoicesChanged(()=>{if(visible)voiceOptions(selected.value);});
-        if(timer===null)timer=window.setInterval(refresh,250);
+        startPolling();
     });
     modal.addEventListener('hide.bs.modal',close);
     window.addEventListener('pagehide',close);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden){stopExecution();clearConfirmed();notice='';refresh();}});
+    document.addEventListener('visibilitychange',()=>{
+        if(document.hidden){stopPolling();stopExecution();clearConfirmed();notice='';refresh();}
+        else if(visible){refresh();startPolling();}
+    });
+    // A bfcache restore can retain an open Bootstrap modal even though
+    // pagehide already cleared the Assistant's private state.
+    window.addEventListener('pageshow',event=>{
+        if(event.persisted&&modal.classList.contains('show')){
+            window.bootstrap?.Modal?.getInstance(modal)?.hide();
+        }
+    });
     consent.addEventListener('change',()=>{
         if(!consent.checked){
             const saved=store?.revokeConsent();remember.value='no';

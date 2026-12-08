@@ -1,6 +1,6 @@
 # V1.61 D4-B — command router contract
 
-`IGuguruVoiceRouter.create({owner,document,adapters})` creates a page-scoped router. The UI currently calls only inspect; no production adapter is registered and execute is not wired to the UI. No server calls, navigation, storage, or speech are performed by the router itself.
+`IGuguruVoiceRouter.create({owner,document,adapters})` creates a page-scoped router. The UI calls inspect and explicitly confirmed execute; production adapters are registered for the supported D5/D6 operations. No server calls, navigation, storage, or speech are performed by the router itself.
 
 - inspect(parsed): schema 1 response, no side effects. Reparse raw input and verify exact schema/intent/target/normalized/params. Inspect the live authenticated dashboard's owner, current tab, and current-tab Widget cards. Reject mismatched owner, missing/ambiguous target, malformed IDs and duplicate IDs. No cross-tab discovery or arbitrary selector interpolation.
 - execute(parsed,{confirmed:true}): requires a separate explicit confirmation by the trusted caller (not a field in parsed input). Re-resolve immediately; select only an explicitly registered function under a fixed `intent:target` key. Adapter receives frozen {intent,target,params}, never raw input, and frozen context {requestId,owner,tabIndex,widgetId,card,isCurrent()}. No arbitrary method names or API actions from input.

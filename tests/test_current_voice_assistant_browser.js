@@ -49,6 +49,10 @@ function html(theme,tab='0'){
      // Assistant settings and consent. Observe the actual lifecycle, even
      // after reload, rather than sleeping or changing the application state.
      window.voicePanelPhase='hidden';
+     window.voicePolls=new Set();
+     const setIntervalOriginal=window.setInterval.bind(window),clearIntervalOriginal=window.clearInterval.bind(window);
+     window.setInterval=(fn,delay,...args)=>{const id=setIntervalOriginal(fn,delay,...args);if(delay===250)voicePolls.add(id);return id;};
+     window.clearInterval=id=>{voicePolls.delete(id);return clearIntervalOriginal(id);};
      for(const [event,phase] of [['show.bs.modal','showing'],['shown.bs.modal','shown'],['hide.bs.modal','hiding'],['hidden.bs.modal','hidden']]){
         document.addEventListener(event,e=>{
             if(e.target?.id==='voiceAssistantModal')window.voicePanelPhase=phase;
@@ -134,6 +138,17 @@ function html(theme,tab='0'){
     assert(await trigger.evaluate(n=>{const b=n.getBoundingClientRect();return n.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));}));
     // Shortcut opens the panel but does not activate either audio engine.
     await page.keyboard.press('Alt+Shift+V');await waitModal('shown');
+    assert.equal(await page.evaluate(()=>voicePolls.size),1,'one foreground polling timer');
+    await page.evaluate(()=>{
+        Object.defineProperty(document,'hidden',{configurable:true,value:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await page.evaluate(()=>voicePolls.size),0,'hidden stops polling');
+    await page.evaluate(()=>{
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await page.evaluate(()=>voicePolls.size),1,'visible resumes one timer');
     assert(await get('start').isDisabled());assert(await get('test').isDisabled());
     assert(await get('confirm').isDisabled());
     await get('result').fill('   ');assert(await get('confirm').isDisabled());
@@ -258,6 +273,7 @@ function html(theme,tab='0'){
     await get('test').click();assert(await get('start').isDisabled());assert(await get('cancel').isEnabled());
     await get('cancel').click();
     await get('start').click();await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
+    assert.equal(await page.evaluate(()=>voicePolls.size),0,'closing clears polling timer');
     assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().state),'IDLE');
     await trigger.click();await waitModal('shown');
     assert(!(await get('consent').isChecked()));assert.equal(await get('result').inputValue(),'');

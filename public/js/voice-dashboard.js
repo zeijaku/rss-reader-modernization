@@ -15,7 +15,7 @@
         const overlays=Array.from(document.querySelectorAll('.modal.show,.modal[aria-modal="true"],.offcanvas.show,.offcanvas.showing,.offcanvas.hiding,[aria-modal="true"]'));
         if(overlays.some(n=>n!==modal)||document.querySelector('.widget-dragging,.widget-sort-saving,.game-widget-expanded'))
             return '別の画面操作が進行中です。完了してからタブを切り替えてください。';
-        if(document.querySelector('[data-memo-inline-editing="true"],[data-memo-inline-saving="true"]'))
+        if(document.querySelector('[data-memo-inline-editing="true"],[data-memo-inline-saving="true"],[data-memo-check-saving="true"],.memo-card[aria-busy="true"]'))
             return 'Memoを編集中または保存中です。保存・編集終了後にタブを切り替えてください。';
         if(document.querySelector('#composeMailForm .compose-mail-submit[aria-busy="true"]')||
             Array.from(document.querySelectorAll('#composeMailForm .composeMailTo,#composeMailForm .composeMailSubject,#composeMailForm .composeMailBody')).some(n=>n.value.length>0)||
