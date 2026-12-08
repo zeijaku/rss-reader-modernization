@@ -8,7 +8,8 @@
     const status=get('state'),consent=get('consent'),result=get('result'),interim=get('interim');
     const start=get('start'),stop=get('stop'),cancel=get('cancel'),test=get('test'),clear=get('clear');
     const input=window.IGuguruVoiceInput,parser=window.IGuguruVoiceParser;
-    const confirm=get('confirm'),preview=get('preview'),confirmed=get('confirmed'),analysis=get('analysis');
+    const confirm=get('confirm'),preview=get('preview'),confirmed=get('confirmed'),analysis=get('analysis'),route=get('route');
+    const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document});
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
     const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');
     const volume=get('volume'),rate=get('rate'),pitch=get('pitch'),remember=get('remember'),settingsStatus=get('settings-status');
@@ -65,7 +66,7 @@
         'voice-unavailable':'選択した音声を利用できません。音声設定を確認してください。'
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
-    function clearConfirmed(){confirmed.textContent='';analysis.textContent='';preview.hidden=true;}
+    function clearConfirmed(){confirmed.textContent='';analysis.textContent='';route.textContent='';preview.hidden=true;}
     function confirmInput(){
         if(!visible||own||document.hidden||!input)return;
         if(audio&&audio.state().state!=='IDLE')return;
@@ -74,6 +75,7 @@
         const parsed=parser?.parse(result.value);
         confirmed.textContent=prepared.text;
         analysis.textContent=parsed?parser.describe(parsed):'命令解析を利用できません。';
+        route.textContent=parsed?.ok?(router?.inspect(parsed).text||'処理先を確認できません。'):'';
         preview.hidden=false;
         notice=parsed?.ok?'命令解析完了（命令は未実行）':'入力確定（対応する命令を確認してください）';refresh();
     }

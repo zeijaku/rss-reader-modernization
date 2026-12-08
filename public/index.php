@@ -505,6 +505,7 @@ function search_feed_form_fields(string $prefix): string
           <div class="text-break" data-voice-confirmed style="white-space: pre-wrap;"></div>
           <p class="fw-semibold mt-2 mb-1">命令の解析結果（未実行）</p>
           <div class="text-break" data-voice-analysis role="status" aria-live="polite"></div>
+          <p class="small mt-2 mb-0" data-voice-route role="status" aria-live="polite"></p>
         </div>
         <p class="small mt-3 mb-0" data-voice-note>入力はこのパネル内だけに表示し、保存・送信・命令実行は行いません。起動ショートカット：Alt+Shift+V</p>
         <details class="voice-assistant-settings mt-3" data-voice-settings>
@@ -721,6 +722,7 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo app_html(app_asset_url('js/voice-settings.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-input.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-parser.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-router.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-assistant.js')); ?>"></script>
 <?php endif; ?>
 <?php if ($showOpenaiWidget): ?>

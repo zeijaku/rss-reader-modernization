@@ -30,7 +30,7 @@ function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
 function html(theme){
-    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
+    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
@@ -86,6 +86,7 @@ function html(theme){
     await get('confirm').click();
     assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
     assert.equal(await get('analysis').textContent(),'明日の天気を確認');
+    assert.match(await get('route').textContent(),/まだ接続されていません/);
     assert(await get('preview').isVisible());
     assert.equal(await page.evaluate(()=>window.rec),undefined);
     await get('result').fill('<img src=x> 修正');
@@ -96,6 +97,9 @@ function html(theme){
     assert.match(await get('analysis').textContent(),/対応していない命令/);
     await get('result').fill('天気を更新しないで');await get('confirm').click();
     assert.match(await get('analysis').textContent(),/否定/);
+    assert.equal(await get('route').textContent(),'');
+    await get('result').fill('災害情報を確認して');await get('confirm').click();
+    assert.match(await get('route').textContent(),/対象Widgetがありません/);
     await get('result').fill('タブ２を開いて');await get('confirm').click();
     assert.equal(await get('analysis').textContent(),'タブ 2 に切り替え');
     assert.equal(new URL(page.url()).pathname,'/');

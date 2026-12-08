@@ -1,0 +1,144 @@
+(function installVoiceRouter(window){
+    'use strict';
+    if(window.IGuguruVoiceRouter)return;
+    const parser=window.IGuguruVoiceParser;
+    const targets=['weather','traffic','disaster'];
+    const routes=Object.freeze({
+        'weather.query':['weather'],'traffic.query':['traffic'],'disaster.query':['disaster'],
+        'widget.refresh':targets,'widget.show':targets,'dashboard.switchTab':['dashboard']
+    });
+    const messages=Object.freeze({
+        ready:'処理先を確認しました。','invalid-command':'命令の解析結果を確認できません。',
+        'confirmation-required':'命令の明示的な実行確認が必要です。',
+        'invalid-context':'現在のDashboardまたは利用者を確認できません。',
+        'widget-missing':'現在のタブに対象Widgetがありません。',
+        'widget-ambiguous':'対象Widgetが複数あります。対象を特定してください。',
+        'tab-unavailable':'指定したタブを利用できません。',
+        'adapter-unavailable':'処理先はまだ接続されていません。命令は未実行です。',
+        busy:'別の命令を処理中です。','context-changed':'処理対象が変更されました。',
+        cancelled:'命令処理を中断しました。',timeout:'命令処理がタイムアウトしました。',
+        'adapter-failed':'命令処理に失敗しました。','invalid-response':'処理結果を確認できません。'
+    });
+    const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+    function reply(ok,code,text,speechText=''){
+        return {schema:1,ok,code,text:text||messages[code]||messages['adapter-failed'],speechText};
+    }
+    function shape(o,keys){
+        return !!o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>own(o,k));
+    }
+    function sameFields(a,b){
+        return shape(a,Object.keys(b))&&Object.keys(b).every(k=>a[k]===b[k]);
+    }
+    function validate(command){
+        if(!shape(command,['schema','ok','raw','normalized','intent','target','params'])||
+            command.schema!==1||command.ok!==true||typeof command.raw!=='string'||command.raw.length>600||
+            !own(routes,command.intent)||!routes[command.intent].includes(command.target)||!parser)return null;
+        // Reparse raw text instead of trusting caller-supplied intent or params.
+        const verified=parser.parse(command.raw);
+        if(!verified.ok||verified.intent!==command.intent||verified.target!==command.target||
+            verified.normalized!==command.normalized||!sameFields(command.params,verified.params))return null;
+        return verified;
+    }
+    function positiveId(v){return typeof v==='string'&&/^[1-9]\d{0,19}$/.test(v);}
+    function readContext(document){
+        if(document.hidden)return null;
+        const mains=Array.from(document.querySelectorAll('#main-content'));
+        if(mains.length!==1)return null;
+        const main=mains[0],d=main.dataset;
+        if(!main.isConnected||!positiveId(d.dashboardUserId)||!/^[0-3]$/.test(d.dashboardCurrentTab||'')||d.dashboardTabCount!=='4')return null;
+        const tabIndex=Number(d.dashboardCurrentTab),widgets=[];
+        for(const card of main.querySelectorAll('[data-dashboard-widget-id][data-dashboard-widget-type]')){
+            const w=card.dataset;
+            if(!targets.includes(w.dashboardWidgetType))continue;
+            // A malformed card cannot be silently skipped in an otherwise ambiguous set.
+            if(!card.isConnected||!positiveId(w.dashboardWidgetId)||w.dashboardWidgetLocation!==String(tabIndex))return null;
+            widgets.push({id:w.dashboardWidgetId,type:w.dashboardWidgetType,card});
+        }
+        if(new Set(widgets.map(w=>w.id)).size!==widgets.length)return null;
+        return {main,owner:d.dashboardUserId,tabIndex,tabCount:4,widgets};
+    }
+    function create({owner,document,adapters={}}={}){
+        const handlers=Object.create(null);
+        for(const [intent,types] of Object.entries(routes)){
+            for(const target of types){
+                const key=intent+':'+target;
+                if(own(adapters,key)&&typeof adapters[key]==='function')handlers[key]=adapters[key];
+            }
+        }
+        let active=null,sequence=0;
+        function resolve(command){
+            const verified=validate(command);
+            if(!verified)return {code:'invalid-command'};
+            const ctx=readContext(document);
+            if(!ctx||!positiveId(owner)||ctx.owner!==owner)return {code:'invalid-context'};
+            let widget=null;
+            if(verified.target==='dashboard'){
+                if(verified.params.tabIndex<0||verified.params.tabIndex>=ctx.tabCount)return {code:'tab-unavailable'};
+            }else{
+                const matches=ctx.widgets.filter(w=>w.type===verified.target);
+                if(matches.length===0)return {code:'widget-missing'};
+                if(matches.length!==1)return {code:'widget-ambiguous'};
+                widget=matches[0];
+            }
+            const key=verified.intent+':'+verified.target;
+            return {verified,ctx,widget,handler:handlers[key]||null};
+        }
+        function inspect(command){
+            const plan=resolve(command);
+            if(plan.code)return reply(false,plan.code);
+            return reply(!!plan.handler,plan.handler?'ready':'adapter-unavailable');
+        }
+        function state(){return {state:active?(active.ended?'BLOCKED':'PROCESSING'):'IDLE',requestId:active?.id??null};}
+        function current(s){
+            if(active!==s||s.ended)return false;
+            const next=resolve(s.plan.verified);
+            return !next.code&&next.ctx.main===s.plan.ctx.main&&next.ctx.owner===s.plan.ctx.owner&&next.ctx.tabIndex===s.plan.ctx.tabIndex&&
+                next.widget?.card===s.plan.widget?.card&&next.widget?.id===s.plan.widget?.id;
+        }
+        function finish(s,outcome,settled){
+            if(active!==s)return;
+            if(!s.ended){
+                s.ended=true;
+                window.clearTimeout(s.timer);
+                s.done(outcome);
+            }
+            // A cancelled/timed-out adapter may still be running. Retain the
+            // lease until it settles; never abort an existing shared Widget read.
+            if(settled)active=null;
+        }
+        function cancel(requestId){
+            const s=active;
+            if(!s||s.ended||(requestId!==undefined&&requestId!==s.id))return false;
+            finish(s,reply(false,'cancelled'),false);return true;
+        }
+        function execute(command,options={}){
+            if(options.confirmed!==true)return Promise.resolve(reply(false,'confirmation-required'));
+            if(active)return Promise.resolve(reply(false,'busy'));
+            const plan=resolve(command);
+            if(plan.code)return Promise.resolve(reply(false,plan.code));
+            if(!plan.handler)return Promise.resolve(reply(false,'adapter-unavailable'));
+            return new Promise(done=>{
+                const s={id:++sequence,plan,done,ended:false,timer:null};
+                active=s;
+                s.timer=window.setTimeout(()=>finish(s,reply(false,'timeout'),false),30000);
+                const context=Object.freeze({requestId:s.id,owner,tabIndex:plan.ctx.tabIndex,
+                    widgetId:plan.widget?.id??null,card:plan.widget?.card??null,
+                    isCurrent:()=>current(s)});
+                const request=Object.freeze({intent:plan.verified.intent,target:plan.verified.target,params:Object.freeze({...plan.verified.params})});
+                Promise.resolve().then(()=>{
+                    if(!current(s))return reply(false,'context-changed');
+                    return plan.handler(request,context);
+                }).then(value=>{
+                    if(!current(s)){finish(s,reply(false,'context-changed'),true);return;}
+                    if(!value||typeof value.ok!=='boolean'||typeof value.text!=='string'||!value.text.trim()||value.text.length>4000||
+                        (value.speechText!==undefined&&(typeof value.speechText!=='string'||value.speechText.length>600))){
+                        finish(s,reply(false,'invalid-response'),true);return;
+                    }
+                    finish(s,reply(value.ok,value.ok?'success':'adapter-failed',value.text,value.ok?(value.speechText||''):''),true);
+                },()=>finish(s,reply(false,'adapter-failed'),true));
+            });
+        }
+        return Object.freeze({inspect,execute,cancel,state});
+    }
+    window.IGuguruVoiceRouter=Object.freeze({create});
+})(window);
