@@ -336,12 +336,22 @@
             line($body,'避難判断は気象庁・自治体等の公式情報を確認してください。','small text-muted');
             if(focusKey)$body.find('[data-disaster-control]').filter(function(){return $(this).attr('data-disaster-control')===focusKey;}).first().trigger('focus');
         }
-        function stop(el,s){s.epoch++;if(s.req&&typeof s.req.abort==='function')s.req.abort();s.req=null;$(el).find('.disaster-refresh-trigger').prop('disabled',false);}
+        var voiceSuspended=false;
+        function settleVoice(s,value){
+            if(s.voiceSettle)s.voiceSettle(value);
+            s.voiceSettle=null;s.voiceTask=null;
+        }
+        function stop(el,s){
+            s.epoch++;var req=s.req;s.req=null;s.voiceSnapshot=null;settleVoice(s,null);
+            if(req&&typeof req.abort==='function')req.abort();
+            $(el).attr('aria-busy','false').find('.disaster-refresh-trigger').prop('disabled',false);
+        }
         function load(el,s,manual){
-            if(document.hidden||!el.isConnected||s.req||now()<s.next)return;
+            if(voiceSuspended||document.hidden||!el.isConnected||s.req||now()<s.next)return;
             var $card=$(el),id=String($card.attr('data-dashboard-widget-id')||'');
             if(!/^[1-9][0-9]*$/.test(id))return;
-            var epoch=++s.epoch,core=window.IGuguruDashboardCore;
+            var epoch=++s.epoch,core=window.IGuguruDashboardCore,started={wall:now(),mono:window.performance.now()};
+            s.voiceSnapshot=null;s.voiceTask=new Promise(function(resolve){s.voiceSettle=resolve;});
             s.next=now()+cooldown;
             $card.find('.disaster-refresh-trigger').prop('disabled',true);
             $card.attr('aria-busy','true');
@@ -355,7 +365,9 @@
                 if(epoch!==s.epoch||!el.isConnected)return;
                 var d=common.responseData(response);
                 if(!d||String(d.widget_id)!==id){s.failed=true;if(s.snapshot)render($card,s.snapshot);else render($card,null);return;}
-                s.failed=false;s.snapshot=d;render($card,d);
+                s.failed=false;s.snapshot=d;
+                if(!document.hidden&&!voiceSuspended)s.voiceSnapshot={data:d,started:started,epoch:epoch};
+                render($card,d);
             }).fail(function(xhr,status){
                 if(epoch!==s.epoch||!el.isConnected||status==='abort')return;
                 s.failed=true;
@@ -365,9 +377,35 @@
             }).always(function(){
                 if(epoch!==s.epoch)return;
                 s.req=null;s.next=now()+cooldown;s.auto=now()+interval;
+                settleVoice(s,!s.failed&&el.isConnected&&!document.hidden&&!voiceSuspended?s.voiceSnapshot:null);
                 $card.attr('aria-busy','false');
             });
         }
+        function voiceCurrent(el,snapshot){
+            var s=states.get(el);
+            return !!(!voiceSuspended&&!document.hidden&&el?.isConnected&&s&&!s.req&&!s.failed&&snapshot&&
+                s.voiceSnapshot===snapshot&&snapshot.epoch===s.epoch&&String(snapshot.data.widget_id)===String($(el).attr('data-dashboard-widget-id')));
+        }
+        window.IGuguruDisasterRead=Object.freeze({
+            isCurrent:voiceCurrent,
+            read:function(el){
+                var s=states.get(el);
+                if(!s||voiceSuspended||document.hidden||!el.isConnected)return Promise.resolve(null);
+                if(s.req)return s.voiceTask||Promise.resolve(null);
+                if(voiceCurrent(el,s.voiceSnapshot)){
+                    var v=s.voiceSnapshot.data.voice,started=s.voiceSnapshot.started;
+                    var elapsed=Math.max(now()-started.wall,window.performance.now()-started.mono);
+                    // Reuse only within the projection recheck window; never
+                    // bypass ordinary cooldown for an expired projection.
+                    if(v&&Number.isSafeInteger(v.valid_until)&&Number.isSafeInteger(v.evaluated_at)&&
+                        now()>=started.wall&&window.performance.now()>=started.mono&&
+                        now()<v.valid_until*1000&&elapsed<(v.valid_until-v.evaluated_at)*1000-1000)return Promise.resolve(s.voiceSnapshot);
+                }
+                if(now()<s.next)return Promise.resolve(null);
+                load(el,s,false);
+                return s.voiceTask||Promise.resolve(s.voiceSnapshot||null);
+            }
+        });
         function scan(){
             states.forEach(function(s,el){if(!el.isConnected){stop(el,s);states.delete(el);}});
             $('.disaster-card').each(function(){
@@ -387,8 +425,8 @@
             if(document.hidden){states.forEach(function(s,el){if(s.req){stop(el,s);s.auto=0;}});}
             else scan();
         });
-        $(window).on('pagehide.disasterStatus',function(){states.forEach(function(s,el){if(s.req){stop(el,s);s.auto=0;}});});
-        $(window).on('pageshow.disasterStatus',scan);
+        $(window).on('pagehide.disasterStatus',function(){voiceSuspended=true;states.forEach(function(s,el){if(s.req){stop(el,s);s.auto=0;}else s.voiceSnapshot=null;});});
+        $(window).on('pageshow.disasterStatus',function(){voiceSuspended=false;scan();});
         scan();window.setInterval(scan,1000);
     });
 }(jQuery,window,document));

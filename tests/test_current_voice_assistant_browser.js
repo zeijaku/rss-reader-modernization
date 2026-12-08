@@ -30,7 +30,7 @@ function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
 function html(theme){
-    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
+    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
@@ -64,6 +64,15 @@ function html(theme){
         trafficSnapshot={started:{wall:Date.now(),mono:performance.now()},cfg:{routes:[id]},data:{evaluated_at:now,routes:[id],voice:{schema:1,locale:'ja-JP',timezone:'Asia/Tokyo',evaluated_at:now,valid_until:now+901,routes:[row]}}};
         return Promise.resolve(trafficSnapshot);
      },isCurrent(card,snapshot){return card.isConnected&&snapshot===trafficSnapshot&&!window.invalidateTraffic;}};
+     let disasterSnapshot=null;
+     window.IGuguruDisasterRead={read(card){
+        window.disasterReads=(window.disasterReads||0)+1;
+        if(card.dataset.dashboardWidgetId!=='19')throw Error('wrong disaster card');
+        const now=Math.floor(Date.now()/1000),categories=['weather'];
+        const items=window.disasterEmpty?[]:[{category:'weather',state:'warning_reported',info_type:'発表',data_status:'retrieved',region_match:'matched',historical:false,expired:false,automatic_delivery_allowed:false,priority_kind:'presentation_only',priority:4,reported_at:now-10,title:'レベル４大雨危険警報（テスト）',revision_id:'test-revision',official_valid_until:null}];
+        disasterSnapshot={started:{wall:Date.now(),mono:performance.now()},data:{widget_id:19,categories,voice:{schema:1,type:'disaster',language:'ja-JP',locale:'ja-JP',timezone:'Asia/Tokyo',evaluated_at:now,valid_until:now+60,valid_until_kind:'recheck_deadline',data_status:'retrieved',complete:false,automatic_delivery_allowed:false,regions:[{scope:'municipality',code:'3410100',name:'広島市中区'}],categories,sources:{weather:{data_status:'retrieved',limited:false,complete:false,sources:{'regular.xml':{data_status:'retrieved',fetched_at:now,recheck_at:now+60}}}},history_status:'stored',history_conflict:false,item_count:items.length,items_truncated:false,summary_truncated:false,invalid_item_count:0,items}}};
+        return Promise.resolve(disasterSnapshot);
+     },isCurrent(card,snapshot){return card.isConnected&&snapshot===disasterSnapshot&&!window.invalidateDisaster;}};
      window.SpeechRecognition=undefined;
      window.webkitSpeechRecognition=class{
       start(){window.rec=this;this.onstart();}
@@ -135,7 +144,17 @@ function html(theme){
     assert.match(await get('analysis').textContent(),/否定/);
     assert.equal(await get('route').textContent(),'');
     await get('result').fill('災害情報を確認して');await get('confirm').click();
-    assert.match(await get('route').textContent(),/対象Widgetがありません/);
+    assert.equal(await page.evaluate(()=>window.disasterReads||0),0);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/レベル４大雨危険警報/);
+    assert.match(await get('answer').textContent(),/安全を意味しません/);
+    assert(await get('speak').isDisabled());
+    await page.evaluate(()=>window.disasterEmpty=true);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/0件の電文情報/);
+    assert.match(await get('answer').textContent(),/安全を意味しません/);
+    await page.evaluate(()=>document.querySelector('[data-dashboard-widget-id="19"]').remove());
+    await get('confirm').click();assert.match(await get('route').textContent(),/対象Widgetがありません/);
     await get('result').fill('タブ２を開いて');await get('confirm').click();
     assert.equal(await get('analysis').textContent(),'タブ 2 に切り替え');
     assert.equal(new URL(page.url()).pathname,'/');

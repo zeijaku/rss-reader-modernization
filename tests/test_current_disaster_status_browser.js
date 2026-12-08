@@ -27,7 +27,10 @@ const url='https://www.data.jma.go.jp/developer/xml/data/20261207000000_0_VTSE41
             await page.waitForFunction(()=>calls.length===1);
             assert.equal(await page.evaluate(()=>calls[0].action),'disaster.status');
             const report={category:'tsunami',code:'VTSE41',title:'<img src=x onerror=alert(1)>',info_type:'発表',reported_at:1796600000,data_status:'retrieved',source_url:url,headline:'公式文',tsunami_areas:[{name:'広島県',official_name:'大津波警報：発表',status:'major_warning',height_description:'巨大',region_context:true}],prior_tsunami_areas:[{name:'岩手県',official_name:'津波警報',status:'warning',last_reported_at:1796599000}],tsunami_observations:[]};
+            await page.evaluate(()=>{const card=$('.disaster-card')[0];window.voiceWait=IGuguruDisasterRead.read(card);window.joined=voiceWait===IGuguruDisasterRead.read(card);});
+            assert.ok(await page.evaluate(()=>joined&&calls.length===1));
             await page.evaluate(r=>{reply({widget_id:7,reports:[r],data_status:'retrieved',limited:true});},report);
+            assert.ok(await page.evaluate(async()=>IGuguruDisasterRead.isCurrent($('.disaster-card')[0],await voiceWait)));
             const body=page.locator('.disaster-seismic-status');
             assert.match(await body.innerText(),/大津波警報/);
             assert.match(await body.innerText(),/以前の警報電文・現在の状態未確認/);
@@ -38,7 +41,9 @@ const url='https://www.data.jma.go.jp/developer/xml/data/20261207000000_0_VTSE41
             await page.clock.runFor(31000);
             await page.locator('.disaster-refresh-trigger').click();
             await page.waitForFunction(()=>calls.length===2);
-            await page.evaluate(()=>{fail();});
+            await page.evaluate(()=>{window.voiceWait=IGuguruDisasterRead.read($('.disaster-card')[0]);fail();});
+            assert.equal(await page.evaluate(async()=>await voiceWait),null);
+            assert.equal(await page.evaluate(async()=>await IGuguruDisasterRead.read($('.disaster-card')[0])),null);
             assert.match(await body.innerText(),/更新失敗/);
             assert.match(await body.innerText(),/大津波警報/);
             await page.evaluate(()=>$('.disaster-card').trigger('disaster:settings-changed'));

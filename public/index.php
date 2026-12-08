@@ -479,7 +479,7 @@ function search_feed_form_fields(string $prefix): string
       </div>
       <div class="modal-body">
         <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
-        <p class="small">音声認識または文字入力で命令を入力できます。現在は天気・交通運行情報の照会に対応しています。</p>
+        <p class="small">音声認識または文字入力で命令を入力できます。現在は天気・交通運行・防災情報の照会に対応しています。防災情報は補助情報です。</p>
         <div class="form-check mb-3">
           <input class="form-check-input" type="checkbox" id="voiceAssistantConsent" data-voice-consent>
           <label class="form-check-label" for="voiceAssistantConsent">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があることを確認しました。</label>
@@ -731,6 +731,7 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo app_html(app_asset_url('js/voice-router.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-weather.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-traffic.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-disaster.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-assistant.js')); ?>"></script>
 <?php endif; ?>
 <?php if ($showOpenaiWidget): ?>

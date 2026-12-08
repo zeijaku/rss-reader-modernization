@@ -10,9 +10,9 @@
     const input=window.IGuguruVoiceInput,parser=window.IGuguruVoiceParser;
     const confirm=get('confirm'),preview=get('preview'),confirmed=get('confirmed'),analysis=get('analysis'),route=get('route');
     const execute=get('execute'),answerPanel=get('answer-panel'),answer=get('answer'),speak=get('speak');
-    const weather=window.IGuguruVoiceWeather,traffic=window.IGuguruVoiceTraffic;
+    const weather=window.IGuguruVoiceWeather,traffic=window.IGuguruVoiceTraffic,disaster=window.IGuguruVoiceDisaster;
     const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document,
-        adapters:{...(weather?{'weather.query:weather':weather.query}:{}),...(traffic?{'traffic.query:traffic':traffic.query}:{})}});
+        adapters:{...(weather?{'weather.query:weather':weather.query}:{}),...(traffic?{'traffic.query:traffic':traffic.query}:{}),...(disaster?{'disaster.query:disaster':disaster.query}:{})}});
     let command=null,execution=null,spoken=null;
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
     const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');

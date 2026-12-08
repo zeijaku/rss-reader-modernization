@@ -27,7 +27,7 @@ function names(html) {
         fs.mkdirSync(path.join(tmp,'js'));
         const fallback = names(render(true,true));
         assert.deepEqual(fallback,original,'source checkout retains exact original order');
-        assert.deepEqual(names(render(false,false)),original.filter(x=>!['article-openai.js','voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-assistant.js','openai-widget.js'].includes(x)));
+        assert.deepEqual(names(render(false,false)),original.filter(x=>!['article-openai.js','voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-disaster.js','voice-assistant.js','openai-widget.js'].includes(x)));
         execFileSync('python3',['-B','-c',
             'import sys,pathlib; sys.path.insert(0,sys.argv[1]+"/tools"); from dashboard_bundles import build_dashboard_bundles; r=pathlib.Path(sys.argv[1]); out=pathlib.Path(sys.argv[2]); bundles=build_dashboard_bundles((r/"public/index.php").read_text(),sys.argv[3],lambda p:(r/p).read_bytes()); [(out/pathlib.Path(p).name).write_bytes(v) for p,v in bundles.items()]',
             root,path.join(tmp,'js'),revision]);
@@ -37,17 +37,17 @@ function names(html) {
         for (const name of bundled.filter(x=>x.includes('.bundle.bundle-fixture.js'))) {
             execFileSync(process.execPath,['--check',path.join(tmp,'js',name)]);
         }
-        assert.deepEqual(names(render(false,false)),bundled.filter(x=>!['article-openai.js','voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-assistant.js','openai-widget.js'].includes(x)));
+        assert.deepEqual(names(render(false,false)),bundled.filter(x=>!['article-openai.js','voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-disaster.js','voice-assistant.js','openai-widget.js'].includes(x)));
         assert.ok(!names(render(true,false)).includes('openai-widget.js'));
-        for (const asset of ['voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-assistant.js']) {
+        for (const asset of ['voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-disaster.js','voice-assistant.js']) {
             assert.ok(!names(render(true,false)).includes(asset));
         }
         for (const namesList of [fallback,bundled]) {
             const pos=namesList.indexOf('voice-audio.js');
             assert.ok(pos>=0);
-            assert.deepEqual(namesList.slice(pos,pos+11),['voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-assistant.js','openai-widget.js']);
+            assert.deepEqual(namesList.slice(pos,pos+12),['voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-disaster.js','voice-assistant.js','openai-widget.js']);
         }
-        for (const asset of ['voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-assistant.js']) {
+        for (const asset of ['voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-disaster.js','voice-assistant.js']) {
             assert.ok(names(render(false,false,true)).includes(asset),'ordinary dashboard user receives voice assets');
         }
         assert.ok(!names(render(false,false,true)).includes('openai-widget.js'),'voice does not grant GPT');
@@ -65,7 +65,7 @@ function names(html) {
                 const page=await context.newPage(), errors=[], fetched=[];
                 const scripts=useBundle?render(false,false):'';
                 // Baseline uses the original individually versioned source scripts.
-                const tags=useBundle?scripts:original.filter(x=>!['article-openai.js','voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-assistant.js','openai-widget.js'].includes(x)).map(x=>'<script src="/js/'+x+'?v='+revision+'"></script>').join('');
+                const tags=useBundle?scripts:original.filter(x=>!['article-openai.js','voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-disaster.js','voice-assistant.js','openai-widget.js'].includes(x)).map(x=>'<script src="/js/'+x+'?v='+revision+'"></script>').join('');
                 const html='<!doctype html><html><head><meta name="csrf-token" content="'+'a'.repeat(64)+'"></head><body><div id="app-notice" hidden></div><main id="main-content" data-dashboard-user-id="7"></main><script id="rssHighlightKeywordData" type="application/json">{"available":true,"keywords":[],"max_keywords":20}</script>'+tags+'</body></html>';
                 page.on('pageerror',e=>errors.push(String(e)));
                 await context.route('**/*',async route=>{
@@ -86,7 +86,7 @@ function names(html) {
                 assert.ok(fetched.includes('/js/game-widget.js'));
                 assert.ok(fetched.includes('/js/memo-counter.js'));
                 assert.ok(!fetched.includes('/js/openai-widget.js'));
-                for (const asset of ['voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-assistant.js']) assert.ok(!fetched.includes('/js/'+asset));
+                for (const asset of ['voice-audio.js','voice-engine.js','voice-synthesis.js','voice-settings.js','voice-input.js','voice-parser.js','voice-router.js','voice-weather.js','voice-traffic.js','voice-disaster.js','voice-assistant.js']) assert.ok(!fetched.includes('/js/'+asset));
                 assert.equal(errors.length,0,errors.join('\n'));
                 console.log('PASS: Chromium '+width+'px '+(useBundle?'bundle':'source')+' bootstrap, feature globals, standalone loaders and no uncaught errors');
                 await context.close();

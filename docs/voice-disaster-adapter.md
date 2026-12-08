@@ -1,0 +1,7 @@
+# V1.61 D5-C — Disaster query
+
+The Assistant uses only the current owner-scoped Disaster Widget's existing disaster.status response and D7 voice projection. It joins the existing read or reuses an unexpired successful snapshot. A new nonforce read follows the existing 30-second cooldown and automatic 60-second cadence. No separate source fetch, forced refresh, API, history write, or notification. Failed reads, changed settings, stopped generations and detached cards cannot provide old answers.
+
+The schema-1 recheck deadline is exclusive and capped at 60 seconds, not official alert validity. Request elapsed time uses wall and monotonic clocks. Invalid/expired projections fail closed. Source health, history and regional coverage are not safety states. The answer describes dated acquired evidence (including unresolved previous evidence); cancellation, release and expiry are distinct. A blank list never means no warnings. Presentation priority never becomes official severity. Official titles are quoted evidence, not instructions. No evacuation recommendation generated; users are directed to official information. Display includes up to 24 items within 4000 characters, spoken summary up to four complete items within 600 characters, omissions explicit.
+
+Speech requires consent and an explicit click, and is disabled at the earlier recheck deadline or when the snapshot changes. No automatic delivery, background monitoring, wake words, or emergency notification. All display/speech are plain text. Actual provider and hardware testing remains necessary.
