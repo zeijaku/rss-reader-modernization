@@ -176,6 +176,7 @@ jobs:
           node tests/test_current_notification_links_browser.js
           node tests/test_current_openai_chat_browser.js
           node tests/test_current_voice_assistant_browser.js
+          node tests/test_current_ui_readability_browser.js
           node tests/test_current_article_openai_browser.js
           node tests/test_current_openai_drawer_browser.js
 
