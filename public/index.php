@@ -222,8 +222,9 @@ if ($token === 'login' && !$authCsrfInvalid) {
 $currentUserId = app_session_user_id();
 $ui = $currentUserId !== null ? user_ui_config($currentUserId) : app_safe_ui_config(default_ui_config());
 $tabParam = app_tab_from_query($_GET['tab'] ?? null);
+$showVoiceAssistant = $currentUserId !== null && is_int($tabParam) && $tabParam >= 0 && $tabParam <= 3;
 $showOpenaiWidget = $currentUserId !== null && is_int($tabParam) && openai_widget_allowed_user($currentUserId);
-if ($showOpenaiWidget) {
+if ($showVoiceAssistant) {
     header('Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=()');
 }
 
@@ -286,6 +287,9 @@ if ($tabParam === 'stock') {
     <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/reversi.css'), ENT_QUOTES, 'UTF-8'); ?>">
     <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/clock-timer.css'), ENT_QUOTES, 'UTF-8'); ?>">
     <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/memo-widget.css'), ENT_QUOTES, 'UTF-8'); ?>">
+    <?php if ($showVoiceAssistant): ?>
+    <link rel="stylesheet" href="<?php echo app_html(app_asset_url('css/voice-assistant.css')); ?>">
+    <?php endif; ?>
     <?php if ($showOpenaiWidget): ?>
     <link rel="stylesheet" href="<?php echo app_html(app_asset_url('css/openai-widget.css')); ?>">
     <?php endif; ?>
@@ -426,6 +430,10 @@ function search_feed_form_fields(string $prefix): string
     </span>
   </div>
 
+  <?php if (!empty($showVoiceAssistant)): ?>
+  <button type="button" class="app-voice-button d-lg-none" data-voice-open data-bs-toggle="modal" data-bs-target="#voiceAssistantModal" aria-controls="voiceAssistantModal" aria-label="音声操作を開く" title="音声操作を開く"><i class="fas fa-microphone" aria-hidden="true"></i></button>
+  <?php endif; ?>
+
   <button type="button" class="app-notification-button d-lg-none ms-auto" data-notification-open aria-label="通知センターを開く"><i class="far fa-bell" aria-hidden="true"></i><span class="app-notification-badge" data-notification-badge hidden>0</span></button>
 
   <button class="navbar-toggler drawer-toggle app-navbar-menu-button" type="button" data-bs-toggle="offcanvas" data-bs-target="#drawerMenu" aria-controls="drawerMenu" aria-expanded="false" aria-label="メニューを開く">
@@ -448,6 +456,9 @@ function search_feed_form_fields(string $prefix): string
         }
     ?>
     </ul>
+    <?php if (!empty($showVoiceAssistant)): ?>
+  <button type="button" class="app-voice-button me-1" data-voice-open data-bs-toggle="modal" data-bs-target="#voiceAssistantModal" aria-controls="voiceAssistantModal" aria-label="音声操作を開く" title="音声操作を開く"><i class="fas fa-microphone" aria-hidden="true"></i></button>
+  <?php endif; ?>
     <button type="button" class="app-notification-button me-2" data-notification-open aria-label="通知センターを開く"><i class="far fa-bell" aria-hidden="true"></i><span class="app-notification-badge" data-notification-badge hidden>0</span></button>
     <button class="btn drawer-toggle app-navbar-menu-button app-navbar-menu-button-desktop" type="button" data-bs-toggle="offcanvas" data-bs-target="#drawerMenu" aria-controls="drawerMenu" aria-expanded="false" aria-label="メニューを開く">
       <i class="fas fa-bars" aria-hidden="true"></i>
@@ -456,6 +467,44 @@ function search_feed_form_fields(string $prefix): string
 </nav><!-- /Navbar -->
 </header>
 
+
+<?php if (!empty($showVoiceAssistant)): ?>
+<!-- voice-assistant:begin -->
+<div class="modal fade voice-assistant-modal" id="voiceAssistantModal" tabindex="-1" aria-labelledby="voiceAssistantTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="voiceAssistantTitle"><i class="fas fa-microphone me-2" aria-hidden="true"></i>音声操作</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button>
+      </div>
+      <div class="modal-body">
+        <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
+        <p class="small">現在は音声認識・読み上げの確認用です。認識した命令はまだ実行しません。</p>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="voiceAssistantConsent" data-voice-consent>
+          <label class="form-check-label" for="voiceAssistantConsent">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があることを確認しました。</label>
+        </div>
+        <div class="voice-assistant-controls mb-3">
+          <button type="button" class="btn btn-primary" data-voice-start disabled><i class="fas fa-microphone me-1" aria-hidden="true"></i>認識開始</button>
+          <button type="button" class="btn btn-outline-secondary" data-voice-stop disabled>停止・確定</button>
+          <button type="button" class="btn btn-outline-secondary" data-voice-cancel disabled>中断・破棄</button>
+        </div>
+        <div class="mb-2">
+          <label class="form-label" for="voiceAssistantResult">認識結果</label>
+          <textarea id="voiceAssistantResult" class="form-control" data-voice-result rows="3" readonly></textarea>
+        </div>
+        <div class="voice-assistant-interim small mb-3" data-voice-interim aria-hidden="true"></div>
+        <div class="voice-assistant-controls">
+          <button type="button" class="btn btn-outline-primary" data-voice-test disabled><i class="fas fa-volume-up me-1" aria-hidden="true"></i>読み上げテスト</button>
+          <button type="button" class="btn btn-outline-secondary" data-voice-clear disabled>結果を消去</button>
+        </div>
+        <p class="small mt-3 mb-0" data-voice-note>認識結果はこのパネル内だけに表示し、保存・送信・命令実行は行いません。</p>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- voice-assistant:end -->
+<?php endif; ?>
 
 <div class="modal fade notification-center-modal" id="notificationCenterModal" tabindex="-1" aria-labelledby="notificationCenterModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-scrollable modal-lg">
@@ -640,10 +689,13 @@ function search_feed_form_fields(string $prefix): string
 <?php if (openai_widget_allowed_user((int) $currentUserId)) { ?>
 <script src="<?php echo app_html(app_asset_url('js/article-openai.js')); ?>"></script>
 <?php } ?>
-<?php if ($showOpenaiWidget): ?>
+<?php if ($showVoiceAssistant): ?>
 <script src="<?php echo app_html(app_asset_url('js/voice-audio.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-engine.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-synthesis.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-assistant.js')); ?>"></script>
+<?php endif; ?>
+<?php if ($showOpenaiWidget): ?>
 <script src="<?php echo app_html(app_asset_url('js/openai-widget.js')); ?>"></script>
 <?php endif; ?>
 <?php $dashboardBundleControllers = 'js/dashboard-controllers.bundle.' . APP_ASSET_REVISION . '.js'; ?>

@@ -87,6 +87,8 @@ node --check "$ROOT/public/js/drawer-categories.js"
 node --check "$ROOT/tests/test_current_drawer_browser.js"
 node --check "$ROOT/tests/test_current_openai_drawer_browser.js"
 node --check "$ROOT/tests/test_current_openai_chat_browser.js"
+node --check "$ROOT/public/js/voice-assistant.js"
+node --check "$ROOT/tests/test_current_voice_assistant_browser.js"
 node --check "$ROOT/tests/test_current_article_openai_browser.js"
 node --check "$ROOT/tests/test_current_camera_video_youtube_browser.js"
 if [ -n "${GAME_TEST_CHROME:-}" ]; then

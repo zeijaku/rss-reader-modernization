@@ -1,0 +1,85 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const {chromium}=require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES?path.join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES,'playwright'):'playwright');
+const root=path.resolve(__dirname,'..');
+const index=fs.readFileSync(path.join(root,'public/index.php'),'utf8');
+const source=index.slice(index.indexOf('<header class="app-header">'),index.indexOf('<div class="modal fade notification-center-modal"'));
+const gate=index.slice(index.indexOf('$currentUserId = app_session_user_id();'),index.indexOf("if ($tabParam === 'stock')"));
+const phpGate="function app_session_user_id(){return $GLOBALS['uid'];} function user_ui_config($v){return [];} function app_safe_ui_config($v){return [];} function default_ui_config(){return [];} function app_tab_from_query($v){return $GLOBALS['tab'];} function openai_widget_allowed_user($v){return $v===7;} $uid=json_decode($argv[1]); $tab=json_decode($argv[2]); eval(stream_get_contents(STDIN)); echo json_encode([$showVoiceAssistant,$showOpenaiWidget]);";
+for(const [uid,tab,expected] of [[null,0,[false,false]],[2,0,[true,false]],[7,3,[true,true]],[2,'settings',[false,false]],[7,'stock',[false,false]],[2,4,[false,false]]]){
+    const v=JSON.parse(execFileSync('php',['-r',phpGate,JSON.stringify(uid),JSON.stringify(tab)],{input:gate,encoding:'utf8'}));
+    assert.deepEqual(v,expected);
+}
+function navbar(enabled){
+    const php="function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');} $showVoiceAssistant=$argv[1]==='1'; $navbarBackground='dark';$navbarScheme='dark';$currentViewName='長いダッシュボードの名前';$ui=[];for($i=1;$i<=4;$i++){$ui['conf_style_navlink'.$i]='';} eval('?>'.stream_get_contents(STDIN));";
+    return execFileSync('php',['-r',php,enabled?'1':'0'],{input:source,encoding:'utf8'});
+}
+const markup=navbar(true);
+assert(!navbar(false).includes('data-voice-open'));
+assert(!navbar(false).includes('id="voiceAssistantModal"'));
+const themes=['bootstrap-5.3.8.min.css','bootstrap-flatly-5.3.8.min.css','bootstrap-journal-5.3.8.min.css','bootstrap-minty-5.3.8.min.css','bootstrap-sketchy-5.3.8.min.css','bootstrap-slate-5.3.8.min.css','bootstrap-solar-5.3.8.min.css','bootstrap-yeti-5.3.8.min.css'];
+function html(theme){
+    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
+}
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
+ try{
+  for(const theme of themes)for(const width of [320,1280]){
+   const context=await browser.newContext({viewport:{width,height:720},reducedMotion:'reduce'});
+   try{
+    const page=await context.newPage(),errors=[],requests=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.addInitScript(()=>{
+     window.SpeechRecognition=undefined;
+     window.webkitSpeechRecognition=class{
+      start(){window.rec=this;this.onstart();}
+      stop(){this.onresult({results:[Object.assign([{transcript:'今日の天気を教えて'}],{isFinal:true})]});this.onend();}
+      abort(){window.lastAborted=this;this.onend();}
+     };
+     Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
+      speaking:false,pending:false,paused:false,getVoices(){return [{voiceURI:'test',name:'日本語',lang:'ja-JP',localService:true}];},
+      speak(u){window.utterance=u;this.speaking=true;u.onstart();},
+      cancel(){this.speaking=false;this.pending=false;}
+     }});
+     window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+    });
+    await context.route('**/*',async route=>{
+     const u=new URL(route.request().url());
+     if(u.hostname!=='voice.test'){requests.push(u.href);return route.abort();}
+     if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html(theme),headers:{'Permissions-Policy':'camera=(), microphone=(self), geolocation=(), payment=()'}});
+     const f=path.join(root,'public',u.pathname);
+     if(!fs.existsSync(f)||!fs.statSync(f).isFile()){requests.push(u.pathname);return route.fulfill({status:404});}
+     return route.fulfill({path:f,contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':undefined});
+    });
+    await page.goto('https://voice.test/');
+    const trigger=page.locator('[data-voice-open]:visible'),modal=page.locator('#voiceAssistantModal'),get=n=>modal.locator('[data-voice-'+n+']');
+    assert.equal(await trigger.count(),1);
+    const box=await trigger.boundingBox();assert(box.width>=44&&box.height>=44);
+    assert(await trigger.evaluate(n=>{const b=n.getBoundingClientRect();return n.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));}));
+    await trigger.click();await modal.waitFor({state:'visible'});
+    assert(await get('start').isDisabled());assert(await get('test').isDisabled());
+    assert.equal(await page.evaluate(()=>window.rec),undefined);
+    await get('consent').check();await get('start').click();assert(await get('stop').isEnabled());
+    await get('stop').click();assert.equal(await get('result').inputValue(),'今日の天気を教えて');
+    assert.match(await get('state').textContent(),/命令は未実行/);
+    assert(await get('clear').isEnabled());await get('clear').click();assert.equal(await get('result').inputValue(),'');
+    await get('start').click();await get('cancel').click();assert.equal(await get('result').inputValue(),'');
+    await get('test').click();assert(await get('start').isDisabled());assert(await get('cancel').isEnabled());
+    await get('cancel').click();
+    await get('start').click();await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().state),'IDLE');
+    await trigger.click();await modal.waitFor({state:'visible'});
+    assert(!(await get('consent').isChecked()));assert.equal(await get('result').inputValue(),'');
+    await page.evaluate(()=>window.IGuguruVoiceEngine.start());
+    await get('consent').check();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').disabled);
+    await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().owner),'recognition');
+    await page.evaluate(()=>window.IGuguruVoiceEngine.abort());
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
+    console.log('PASS: voice panel '+theme+' '+width+'px');
+   }finally{await context.close();}
+  }
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
