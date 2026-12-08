@@ -470,7 +470,7 @@ function search_feed_form_fields(string $prefix): string
 
 <?php if (!empty($showVoiceAssistant)): ?>
 <!-- voice-assistant:begin -->
-<div class="modal fade voice-assistant-modal" id="voiceAssistantModal" tabindex="-1" aria-labelledby="voiceAssistantTitle" aria-hidden="true">
+<div class="modal fade voice-assistant-modal" id="voiceAssistantModal" data-voice-owner="<?php echo app_html((string) $currentUserId); ?>" tabindex="-1" aria-labelledby="voiceAssistantTitle" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
@@ -499,6 +499,23 @@ function search_feed_form_fields(string $prefix): string
           <button type="button" class="btn btn-outline-secondary" data-voice-clear disabled>結果を消去</button>
         </div>
         <p class="small mt-3 mb-0" data-voice-note>認識結果はこのパネル内だけに表示し、保存・送信・命令実行は行いません。</p>
+        <details class="voice-assistant-settings mt-3" data-voice-settings>
+          <summary>音声設定</summary>
+          <p class="small mt-2">共通音声操作のみの設定です。保存後に反映されます。GPT Widgetの音声入力には影響しません。</p>
+          <fieldset data-voice-settings-fields>
+            <div class="mb-2"><label class="form-label" for="voiceEnabled">共通音声操作</label><select class="form-select" id="voiceEnabled" data-voice-enabled><option value="on">有効</option><option value="off">無効</option></select></div>
+            <div class="mb-2"><label class="form-label" for="voiceLocalOnly">読み上げ音声の範囲</label><select class="form-select" id="voiceLocalOnly" data-voice-local><option value="any">端末内音声を優先</option><option value="local">端末内音声のみ</option></select></div>
+            <p class="form-text">読み上げ音声の設定です。音声認識の通信方式は変更されません。</p>
+            <div class="mb-2"><label class="form-label" for="voiceSelected">日本語の読み上げ音声</label><select class="form-select" id="voiceSelected" data-voice-selected><option value="">自動選択</option></select></div>
+            <div class="mb-2"><label class="form-label" for="voiceVolume">音量（%）</label><input class="form-control" id="voiceVolume" data-voice-volume type="number" min="0" max="100" step="5" value="100"></div>
+            <div class="mb-2"><label class="form-label" for="voiceRate">速度（倍）</label><input class="form-control" id="voiceRate" data-voice-rate type="number" min="0.5" max="2" step="0.1" value="1"></div>
+            <div class="mb-2"><label class="form-label" for="voicePitch">音程</label><input class="form-control" id="voicePitch" data-voice-pitch type="number" min="0.5" max="2" step="0.1" value="1"></div>
+            <div class="mb-2"><label class="form-label" for="voiceRemember">音声サービス利用確認</label><select class="form-select" id="voiceRemember" data-voice-remember><option value="no">毎回確認</option><option value="yes">このブラウザーに記憶</option></select></div>
+            <p class="form-text">利用確認を済ませてから記憶を選択し、保存してください。</p>
+            <div class="voice-assistant-controls"><button type="button" class="btn btn-primary" data-voice-save>設定を保存</button><button type="button" class="btn btn-outline-secondary" data-voice-reset>初期設定に戻す</button></div>
+          </fieldset>
+          <p class="small mt-2 mb-0" data-voice-settings-status role="status" aria-live="polite"></p>
+        </details>
       </div>
     </div>
   </div>
@@ -693,6 +710,7 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo app_html(app_asset_url('js/voice-audio.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-engine.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-synthesis.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-settings.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-assistant.js')); ?>"></script>
 <?php endif; ?>
 <?php if ($showOpenaiWidget): ?>

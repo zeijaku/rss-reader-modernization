@@ -1,0 +1,30 @@
+'use strict';
+const fs=require('fs'),path=require('path'),vm=require('vm');
+const source=fs.readFileSync(path.join(__dirname,'../public/js/voice-settings.js'),'utf8');
+function tests(load){
+    let count=0;const check=(v,msg)=>{if(!v)throw Error(msg);count++;};
+    const data=new Map();let failRead=false,failWrite=false;
+    const w={localStorage:{getItem(k){if(failRead)throw Error('read');return data.get(k)??null;},setItem(k,v){if(failWrite)throw Error('write');data.set(k,v);},removeItem(k){data.delete(k);}}};
+    load(w);const api=w.IGuguruVoiceSettings,a=api.open('1'),b=api.open('2'),key='iguguru.voice.settings.v1.1';
+    check(a.get().enabled&&!a.get().rememberConsent,'defaults');
+    const v={...a.get(),enabled:false,localOnly:true,voiceURI:'ja-local',rate:1.3,pitch:.8,volume:.75,rememberConsent:true};
+    check(a.save(v).persistent,'save');check(JSON.stringify(api.open('1').get())===JSON.stringify(v),'reload');
+    check(b.get().enabled&&!b.get().rememberConsent&&!data.has('iguguru.voice.settings.v1.2'),'owner separation');
+    const copy=a.get();copy.enabled=true;check(!a.get().enabled,'copy');
+    check(a.revokeConsent().persistent&&!api.open('1').get().rememberConsent,'revoke');
+    check(a.get().voiceURI==='ja-local','revoke retains voice');
+    for(const invalid of [{version:2},{enabled:'true'},{localOnly:1},{rememberConsent:'yes'},{rate:0},{rate:NaN},{pitch:2.1},{volume:-.1},{voiceURI:{}},{voiceURI:'a'.repeat(513)}])check(!a.save({...v,...invalid}).ok,'invalid '+Object.keys(invalid)[0]);
+    check(!a.get().enabled&&!a.get().rememberConsent,'invalid preserves state');
+    a.save({...v,transcript:'private',token:'secret'});check(!data.get(key).includes('private')&&!data.get(key).includes('secret'),'whitelist');
+    a.reset();check(api.open('1').get().enabled&&!api.open('1').get().rememberConsent&&api.open('1').get().voiceURI==='','reset');
+    data.set(key,'{');check(!api.open('1').get().rememberConsent,'broken JSON');
+    data.set(key,JSON.stringify({...v,rate:'1'}));check(api.open('1').get().enabled&&!api.open('1').get().rememberConsent,'invalid record');
+    failRead=true;check(!api.open('1').persistent()&&!api.open('1').get().rememberConsent,'read failure');failRead=false;
+    const c=api.open('3');c.save(v);failWrite=true;check(c.revokeConsent().ok&&!c.persistent()&&!c.get().rememberConsent&&!data.has('iguguru.voice.settings.v1.3'),'failed revoke removes old record');
+    check(c.save(v).ok&&!c.persistent()&&!c.get().rememberConsent&&!c.get().enabled,'write failure session only');failWrite=false;
+    const bad=api.open('../1');check(!bad.save(v).persistent&&!bad.get().rememberConsent,'invalid owner');
+    check(!data.has('iguguru.voice.settings.v1.../1'),'invalid owner not written');
+    return count;
+}
+const count=tests(window=>vm.runInNewContext(source,{window}));
+console.log('PASS: Voice settings ('+count+' assertions)');

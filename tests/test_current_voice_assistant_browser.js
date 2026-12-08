@@ -12,7 +12,7 @@ for(const [uid,tab,expected] of [[null,0,[false,false]],[2,0,[true,false]],[7,3,
     assert.deepEqual(v,expected);
 }
 function navbar(enabled){
-    const php="function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');} $showVoiceAssistant=$argv[1]==='1'; $navbarBackground='dark';$navbarScheme='dark';$currentViewName='長いダッシュボードの名前';$ui=[];for($i=1;$i<=4;$i++){$ui['conf_style_navlink'.$i]='';} eval('?>'.stream_get_contents(STDIN));";
+    const php="function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');} $showVoiceAssistant=$argv[1]==='1'; $currentUserId=2; $navbarBackground='dark';$navbarScheme='dark';$currentViewName='長いダッシュボードの名前';$ui=[];for($i=1;$i<=4;$i++){$ui['conf_style_navlink'.$i]='';} eval('?>'.stream_get_contents(STDIN));";
     return execFileSync('php',['-r',php,enabled?'1':'0'],{input:source,encoding:'utf8'});
 }
 const markup=navbar(true);
@@ -30,7 +30,7 @@ function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
 function html(theme){
-    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
+    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
@@ -52,7 +52,7 @@ function html(theme){
       abort(){window.lastAborted=this;this.onend();}
      };
      Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
-      speaking:false,pending:false,paused:false,getVoices(){return [{voiceURI:'test',name:'日本語',lang:'ja-JP',localService:true}];},
+      speaking:false,pending:false,paused:false,getVoices(){return window.testVoices||[{voiceURI:'test',name:'日本語',lang:'ja-JP',localService:true},{voiceURI:'remote',name:'外部音声',lang:'ja-JP',localService:false}];},
       speak(u){window.utterance=u;this.speaking=true;u.onstart();},
       cancel(){this.speaking=false;this.pending=false;}
      }});
@@ -117,6 +117,34 @@ function html(theme){
     await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().owner),'recognition');
     await page.evaluate(()=>window.IGuguruVoiceEngine.abort());
+    await trigger.click();await modal.waitFor({state:'visible'});
+    await consentLabel.click();assert(await consent.isChecked());
+    await get('settings').locator('summary').click();
+    await get('local').selectOption('local');
+    assert.equal(await get('selected').locator('option[value="remote"]').count(),0);
+    await get('selected').selectOption('test');
+    await get('volume').fill('75');await get('rate').fill('1.3');await get('pitch').fill('0.8');
+    await get('remember').selectOption('yes');await get('save').click();
+    assert.match(await get('settings-status').textContent(),/保存しました/);
+    await get('test').click();
+    assert.deepEqual(await page.evaluate(()=>({voice:window.utterance.voice.voiceURI,volume:window.utterance.volume,rate:window.utterance.rate,pitch:window.utterance.pitch})),{voice:'test',volume:0.75,rate:1.3,pitch:0.8});
+    assert(await get('save').isDisabled());
+    await get('cancel').click();
+    await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
+    await page.reload();await trigger.click();await modal.waitFor({state:'visible'});
+    assert(await consent.isChecked(),'Explicitly remembered consent restored');
+    await get('settings').locator('summary').click();
+    assert.equal(await get('selected').inputValue(),'test');
+    assert.equal(await get('volume').inputValue(),'75');
+    assert.equal(await get('local').inputValue(),'local');
+    await get('enabled').selectOption('off');await get('save').click();
+    assert(await get('start').isDisabled()&&await get('test').isDisabled());
+    await get('reset').click();
+    assert(!await consent.isChecked());
+    assert.equal(await get('enabled').inputValue(),'on');
+    assert.equal(await get('volume').inputValue(),'100');
+    assert(await get('start').isDisabled()&&await get('test').isDisabled());
+    await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
     console.log('PASS: voice panel '+theme+' '+width+'px');

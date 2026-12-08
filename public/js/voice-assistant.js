@@ -7,7 +7,44 @@
     const get=n=>modal.querySelector('[data-voice-'+n+']');
     const status=get('state'),consent=get('consent'),result=get('result'),interim=get('interim');
     const start=get('start'),stop=get('stop'),cancel=get('cancel'),test=get('test'),clear=get('clear');
-    let visible=false,own=null,timer=null,notice='';
+    const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
+    const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');
+    const volume=get('volume'),rate=get('rate'),pitch=get('pitch'),remember=get('remember'),settingsStatus=get('settings-status');
+    let visible=false,own=null,timer=null,notice='',unwatch=null;
+    function prefs(){return store?.get()||{enabled:false,rememberConsent:false};}
+    function voiceOptions(uri){
+        const list=(synth?.voices()||[]).filter(v=>v.voiceURI && (local.value!=='local'||v.localService));
+        const add=(value,text)=>{
+            const option=document.createElement('option');
+            option.value=value;option.textContent=text;selected.appendChild(option);
+        };
+        selected.replaceChildren();
+        add('','自動選択');
+        for(const v of list)add(v.voiceURI,v.name+'（'+(v.localService?'端末内':'外部・不明')+'）');
+        if(uri&&!list.some(v=>v.voiceURI===uri))add(uri,'以前選択した音声（現在利用不可）');
+        selected.value=uri||'';
+    }
+    function paintSettings(){
+        const p=prefs();
+        enabled.value=p.enabled?'on':'off';local.value=p.localOnly?'local':'any';
+        volume.value=String((p.volume??1)*100);rate.value=String(p.rate??1);pitch.value=String(p.pitch??1);
+        remember.value=p.rememberConsent?'yes':'no';voiceOptions(p.voiceURI||'');
+    }
+    function saveSettings(){
+        if(!visible||own||!store)return;
+        if(remember.value==='yes'&&!consent.checked){
+            settingsStatus.textContent='先に音声サービス利用確認を行ってください。';return;
+        }
+        if(![volume,rate,pitch].every(n=>n.value.trim()!==''&&n.checkValidity())){
+            settingsStatus.textContent='音量・速度・音程の入力範囲を確認してください。';return;
+        }
+        const saved=store.save({version:1,enabled:enabled.value==='on',localOnly:local.value==='local',voiceURI:selected.value,
+            rate:Number(rate.value),pitch:Number(pitch.value),volume:Number(volume.value)/100,
+            rememberConsent:remember.value==='yes'&&consent.checked});
+        if(!saved.ok){settingsStatus.textContent='設定値を確認してください。';return;}
+        settingsStatus.textContent=saved.persistent?'設定を保存しました。':'保存できません。このページ内だけに反映します。';
+        paintSettings();notice='';refresh();
+    }
     const labels={
         IDLE:'待機中',STARTING:'開始待ち…',LISTENING:'聞き取り中…',SPEAKING:'読み上げ中…',
         STOPPING:'終了処理中…',BLOCKED:'終了を確認できません。ページを再読み込みしてください。'
@@ -21,12 +58,14 @@
         'recognition-busy':'別の音声入力が動作中です。',
         'synthesis-busy':'読み上げ中です。',
         'page-hidden':'画面が非表示です。',
-        'japanese-voice-unavailable':'日本語の読み上げ音声がありません。'
+        'japanese-voice-unavailable':'日本語の読み上げ音声がありません。',
+        'local-voice-unavailable':'指定した端末内音声を利用できません。音声設定を確認してください。',
+        'voice-unavailable':'選択した音声を利用できません。音声設定を確認してください。'
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
     function refresh(){
         const shared=audio?audio.state():{state:'IDLE',owner:null};
-        const idle=shared.state==='IDLE',local=!!own,allowed=visible&&consent.checked&&!document.hidden;
+        const idle=shared.state==='IDLE',local=!!own,allowed=visible&&prefs().enabled&&consent.checked&&!document.hidden;
         const canRec=supported(rec),canSynth=supported(synth);
         start.disabled=!allowed||!idle||local||!canRec;
         test.disabled=!allowed||!idle||local||!canSynth;
@@ -34,10 +73,12 @@
         cancel.disabled=!visible||!local||!['STARTING','LISTENING','SPEAKING','STOPPING'].includes(shared.state);
         clear.disabled=!visible||local||!result.value;
         consent.disabled=local;
+        fields.disabled=local||!store;
         let label=labels[shared.state]||'音声機能の状態を確認できません。';
         if(!idle&&!local&&shared.state!=='BLOCKED')label='別の音声機能が使用中です。';
         if(idle&&!local){
-            if(notice)label=notice;
+            if(!prefs().enabled)label='共通音声操作は無効です。音声設定で有効にできます。';
+            else if(notice)label=notice;
             else if(!canRec&&!canSynth)label='このブラウザーでは音声機能を利用できません。';
             else if(!canRec)label=errors[rec?.capability().code]||'音声入力を利用できません。';
         }
@@ -71,7 +112,8 @@
                 if(visible&&own===operation&&operation.id===partial.sessionId)
                     interim.textContent=[partial.final,partial.interim].filter(Boolean).join(' ');
             }})
-            :synth.speak('音声読み上げのテストです。',callbacks);
+            :synth.speak('音声読み上げのテストです。',{...callbacks,localOnly:prefs().localOnly,voiceURI:prefs().voiceURI,
+                rate:prefs().rate,pitch:prefs().pitch,volume:prefs().volume});
         if(!accepted.ok&&own===operation){
             own=null;notice=errors[accepted.code]||'音声機能を開始できませんでした。';
         }
@@ -92,16 +134,35 @@
             if(op.kind==='recognition')rec.abort(op.id);
             else synth.stop(op.id);
         }
+        if(unwatch){unwatch();unwatch=null;}
         result.value='';interim.textContent='';consent.checked=false;notice='';
+        settingsStatus.textContent='';get('settings').open=false;
         refresh();
     }
     modal.addEventListener('shown.bs.modal',()=>{
-        visible=true;notice='';refresh();
+        visible=true;notice='';consent.checked=prefs().rememberConsent;
+        paintSettings();refresh();
+        if(!unwatch&&synth)unwatch=synth.onVoicesChanged(()=>{if(visible)voiceOptions(selected.value);});
         if(timer===null)timer=window.setInterval(refresh,250);
     });
     modal.addEventListener('hide.bs.modal',close);
     window.addEventListener('pagehide',close);
-    consent.addEventListener('change',refresh);
+    consent.addEventListener('change',()=>{
+        if(!consent.checked){
+            const saved=store?.revokeConsent();remember.value='no';
+            if(saved&&!saved.persistent)settingsStatus.textContent='利用確認を保存先から削除できませんでした。サイトデータを確認してください。';
+        }
+        refresh();
+    });
+    local.addEventListener('change',()=>voiceOptions(selected.value));
+    get('save').addEventListener('click',saveSettings);
+    get('reset').addEventListener('click',()=>{
+        if(!visible||own||!store)return;
+        consent.checked=false;
+        const saved=store.reset();
+        settingsStatus.textContent=saved.persistent?'初期設定に戻しました。':'初期設定を保存できません。このページ内だけに反映します。';
+        paintSettings();notice='';refresh();
+    });
     start.addEventListener('click',()=>begin('recognition'));
     test.addEventListener('click',()=>begin('synthesis'));
     stop.addEventListener('click',()=>{
