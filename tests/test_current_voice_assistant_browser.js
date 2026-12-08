@@ -45,6 +45,15 @@ function html(theme,tab='0'){
     const page=await context.newPage(),errors=[],requests=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{
+     // Visibility can precede Bootstrap's shown event, which restores the
+     // Assistant settings and consent. Observe the actual lifecycle, even
+     // after reload, rather than sleeping or changing the application state.
+     window.voicePanelPhase='hidden';
+     for(const [event,phase] of [['show.bs.modal','showing'],['shown.bs.modal','shown'],['hide.bs.modal','hiding'],['hidden.bs.modal','hidden']]){
+        document.addEventListener(event,e=>{
+            if(e.target?.id==='voiceAssistantModal')window.voicePanelPhase=phase;
+        },true);
+     }
      window.IGuguruWeatherRead={read(card){
         window.weatherReads=(window.weatherReads||0)+1;
         if(card.dataset.dashboardWidgetId!=='17')throw Error('wrong card');
@@ -112,11 +121,17 @@ function html(theme,tab='0'){
     });
     await page.goto('https://voice.test/');
     const trigger=page.locator('[data-voice-open]:visible'),modal=page.locator('#voiceAssistantModal'),get=n=>modal.locator('[data-voice-'+n+']');
+    async function waitModal(phase){
+        await page.waitForFunction(expected=>window.voicePanelPhase===expected,phase);
+        await modal.waitFor({state:phase==='shown'?'visible':'hidden'});
+    }
+    const savedVoiceSettings=()=>modal.evaluate(n=>JSON.parse(localStorage.getItem('iguguru.voice.settings.v1.'+n.dataset.voiceOwner)));
+
     assert.equal(await trigger.count(),1);
     const box=await trigger.boundingBox();assert(box.width>=44&&box.height>=44);
     assert(await trigger.evaluate(n=>{const b=n.getBoundingClientRect();return n.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));}));
     // Shortcut opens the panel but does not activate either audio engine.
-    await page.keyboard.press('Alt+Shift+V');await modal.waitFor({state:'visible'});
+    await page.keyboard.press('Alt+Shift+V');await waitModal('shown');
     assert(await get('start').isDisabled());assert(await get('test').isDisabled());
     assert(await get('confirm').isDisabled());
     await get('result').fill('   ');assert(await get('confirm').isDisabled());
@@ -181,10 +196,10 @@ function html(theme,tab='0'){
     const beforeShow=await page.evaluate(()=>widgetRefreshes.length);
     for(const [command,id] of [['天気を表示して','17'],['運行情報を表示して','18'],['防災情報を表示して','19']]){
         await get('result').fill(command);await get('confirm').click();await get('execute').click();
-        await modal.waitFor({state:'hidden'});
+        await waitModal('hidden');
         await page.waitForFunction(id=>document.activeElement?.dataset.dashboardWidgetId===id,id);
         assert.equal(await page.evaluate(()=>widgetRefreshes.length),beforeShow);
-        await trigger.click();await modal.waitFor({state:'visible'});
+        await trigger.click();await waitModal('shown');
     }
     await get('result').fill('災害情報を確認して');
     await page.evaluate(()=>document.querySelector('[data-dashboard-widget-id="19"]').remove());
@@ -237,19 +252,19 @@ function html(theme,tab='0'){
     await get('start').click();await get('cancel').click();assert.equal(await get('result').inputValue(),'');
     await get('test').click();assert(await get('start').isDisabled());assert(await get('cancel').isEnabled());
     await get('cancel').click();
-    await get('start').click();await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
+    await get('start').click();await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
     assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().state),'IDLE');
-    await trigger.click();await modal.waitFor({state:'visible'});
+    await trigger.click();await waitModal('shown');
     assert(!(await get('consent').isChecked()));assert.equal(await get('result').inputValue(),'');
     await page.evaluate(()=>window.IGuguruVoiceEngine.start());
     await consentLabel.click();
     assert(await consent.isChecked(),'Consent can be granted again after reopening');
     await page.waitForFunction(()=>document.querySelector('[data-voice-start]').disabled);
     assert(await get('test').isDisabled(),'Other owner prevents synthesis despite consent');
-    await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
+    await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
     assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().owner),'recognition');
     await page.evaluate(()=>window.IGuguruVoiceEngine.abort());
-    await trigger.click();await modal.waitFor({state:'visible'});
+    await trigger.click();await waitModal('shown');
     await consentLabel.click();assert(await consent.isChecked());
     await get('settings').locator('summary').click();
     await get('local').selectOption('local');
@@ -258,12 +273,16 @@ function html(theme,tab='0'){
     await get('volume').fill('75');await get('rate').fill('1.3');await get('pitch').fill('0.8');
     await get('remember').selectOption('yes');await get('save').click();
     assert.match(await get('settings-status').textContent(),/保存しました/);
+    assert.equal((await savedVoiceSettings()).rememberConsent,true,'Explicit consent persisted before reload');
     await get('test').click();
     assert.deepEqual(await page.evaluate(()=>({voice:window.utterance.voice.voiceURI,volume:window.utterance.volume,rate:window.utterance.rate,pitch:window.utterance.pitch})),{voice:'test',volume:0.75,rate:1.3,pitch:0.8});
     assert(await get('save').isDisabled());
     await get('cancel').click();
-    await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
-    await page.reload();await trigger.click();await modal.waitFor({state:'visible'});
+    await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
+    assert.equal((await savedVoiceSettings()).rememberConsent,true,'Closing the panel preserves explicitly remembered consent');
+    await page.reload();
+    assert.equal((await savedVoiceSettings()).rememberConsent,true,'Consent record survives reload');
+    await trigger.click();await waitModal('shown');
     assert(await consent.isChecked(),'Explicitly remembered consent restored');
     await get('settings').locator('summary').click();
     assert.equal(await get('selected').inputValue(),'test');
@@ -280,17 +299,17 @@ function html(theme,tab='0'){
     assert.equal(await get('enabled').inputValue(),'on');
     assert.equal(await get('volume').inputValue(),'100');
     assert(await get('start').isDisabled()&&await get('test').isDisabled());
-    await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
+    await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
     // Actual editable focus outside the panel must not be interrupted.
     await page.evaluate(()=>{const n=document.createElement('input');n.id='outside-editor';document.body.appendChild(n);n.focus();});
     await page.keyboard.press('Alt+Shift+V');assert(!await modal.isVisible());
     await page.locator('#outside-editor').evaluate(n=>n.remove());
-    await page.keyboard.press('Alt+Shift+V');await modal.waitFor({state:'visible'});
+    await page.keyboard.press('Alt+Shift+V');await waitModal('shown');
     assert.equal(await get('result').inputValue(),'');assert(!await get('preview').isVisible());
-    await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
+    await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     // Use the real shared swipe navigator and a real browser navigation.
-    await trigger.click();await modal.waitFor({state:'visible'});
+    await trigger.click();await waitModal('shown');
     await get('result').fill('タブ3を開いて');await get('confirm').click();
     page.once('dialog',async dialog=>{assert.match(dialog.message(),/タブ 3/);await dialog.accept();});
     await Promise.all([page.waitForURL('**/?tab=2'),get('execute').click()]);
