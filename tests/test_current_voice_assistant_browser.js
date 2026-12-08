@@ -139,6 +139,9 @@ function html(theme,tab='0'){
     // Shortcut opens the panel but does not activate either audio engine.
     await page.keyboard.press('Alt+Shift+V');await waitModal('shown');
     assert.equal(await page.evaluate(()=>voicePolls.size),1,'one foreground polling timer');
+    assert(await get('note').isVisible(),'Speech service disclosure is visible');
+    assert.match(await get('note').textContent(),/音声認識・読み上げは利用確認と各開始操作が必要/);
+    assert.match(await get('note').textContent(),/端末内音声のみの設定は読み上げに適用され、音声認識の外部送信を制限する設定ではありません/);
     await page.evaluate(()=>{
         Object.defineProperty(document,'hidden',{configurable:true,value:true});
         document.dispatchEvent(new Event('visibilitychange'));
@@ -329,6 +332,26 @@ function html(theme,tab='0'){
     assert.equal(await get('result').inputValue(),'');assert(!await get('preview').isVisible());
     await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    // Deterministic persisted page lifecycle: an open Modal can survive pagehide.
+    // This exercises the restore handler, not the browser's actual cache eligibility.
+    await trigger.click();await waitModal('shown');
+    await get('consent').check();
+    await get('result').fill('明日の天気を教えて');await get('confirm').click();
+    assert(await get('preview').isVisible());
+    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+    assert(await modal.isVisible(),'Fixture retains open Modal after pagehide');
+    assert.equal(await page.evaluate(()=>voicePolls.size),0,'pagehide clears polling');
+    assert.equal(await get('result').inputValue(),'','pagehide clears command');
+    assert(!await get('preview').isVisible(),'pagehide clears confirmation');
+    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+    await waitModal('hidden');
+    assert.equal(await page.evaluate(()=>voicePolls.size),0,'restore must not restart polling');
+    assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().state),'IDLE');
+    await trigger.click();await waitModal('shown');
+    assert.equal(await get('result').inputValue(),'');
+    assert(!await get('consent').isChecked(),'Unremembered consent is not restored');
+    assert(await get('start').isDisabled()&&await get('test').isDisabled());
+    await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
     // Use the real shared swipe navigator and a real browser navigation.
     await trigger.click();await waitModal('shown');
     await get('result').fill('タブ3を開いて');await get('confirm').click();
