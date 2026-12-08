@@ -141,7 +141,19 @@
                     if(value.showWidget!==undefined&&(value.showWidget!==true||!value.ok||plan.verified.intent!=='widget.show'||!plan.widget)){
                         finish(s,reply(false,'invalid-response'),true);return;
                     }
+                    if(value.switchTab!==undefined&&(!value.ok||plan.verified.intent!=='dashboard.switchTab'||plan.widget||
+                        !Number.isInteger(value.switchTab)||value.switchTab!==plan.verified.params.tabIndex||value.switchTab===plan.ctx.tabIndex||value.showWidget!==undefined)){
+                        finish(s,reply(false,'invalid-response'),true);return;
+                    }
                     const response=reply(value.ok,value.ok?'success':'adapter-failed',value.text,value.ok?(value.speechText||''):'');
+                    if(value.switchTab!==undefined){
+                        response.resolveTab=()=>{
+                            const next=resolve(plan.verified);
+                            return !next.code&&next.ctx.main===plan.ctx.main&&next.ctx.owner===plan.ctx.owner&&
+                                next.ctx.tabIndex===plan.ctx.tabIndex&&next.verified.params.tabIndex===value.switchTab?
+                                Object.freeze({main:plan.ctx.main,owner:plan.ctx.owner,fromTab:plan.ctx.tabIndex,tabIndex:value.switchTab}):null;
+                        };
+                    }
                     if(value.showWidget===true){
                         // Resolve again after modal hide, with the original
                         // owner/tab/card identity. No late lookup by type alone.

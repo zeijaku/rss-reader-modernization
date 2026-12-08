@@ -339,6 +339,8 @@
         function syncControls() {
             const canType = !busy && state?.can_send && Boolean(active);
             const locked = busy || speech !== null;
+            // Boolean only: include inactive thread drafts/attachments, never expose their contents.
+            card.setAttribute('data-voice-navigation-blocked',String(locked||prompt.value.length>0||attachments.size>0||Array.from(drafts.values()).some(v=>v.length>0)));
             const length = encoder.encode(prompt.value.trim()).length;
             refresh.disabled = locked;
             settings.disabled = locked || !state;

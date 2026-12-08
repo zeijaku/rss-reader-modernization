@@ -29,8 +29,8 @@ function themeFontImports(css){
 function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
-function html(theme){
-    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
+function html(theme,tab='0'){
+    return ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-dashboard','voice-assistant','jquery-3.7.1.min','dashboard-tab-swipe'].map(x=>'<script src="/js/'+x+'.js"></script>') .join('')+'</body></html>').replaceAll('data-dashboard-current-tab="0"','data-dashboard-current-tab="'+tab+'"').replaceAll('data-dashboard-widget-location="0"','data-dashboard-widget-location="'+tab+'"');
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
@@ -105,7 +105,7 @@ function html(theme){
      if(route.request().method()!=='GET'||u.pathname==='/api_v1.php'){
       requests.push(route.request().method()+' '+u.pathname);return route.abort();
      }
-     if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html(theme),headers:{'Permissions-Policy':'camera=(), microphone=(self), geolocation=(), payment=()'}});
+     if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html(theme,u.searchParams.get('tab')||'0'),headers:{'Permissions-Policy':'camera=(), microphone=(self), geolocation=(), payment=()'}});
      const f=path.join(root,'public',u.pathname);
      if(!fs.existsSync(f)||!fs.statSync(f).isFile()){requests.push(u.pathname);return route.fulfill({status:404});}
      return route.fulfill({path:f,contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':undefined});
@@ -192,6 +192,18 @@ function html(theme){
     await get('result').fill('タブ２を開いて');await get('confirm').click();
     assert.equal(await get('analysis').textContent(),'タブ 2 に切り替え');
     assert.equal(new URL(page.url()).pathname,'/');
+    assert(await get('execute').isEnabled());
+    await get('result').fill('タブ1を開いて');await get('confirm').click();await get('execute').click();
+    await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/すでにタブ 1/);
+    assert.equal(new URL(page.url()).search,'');
+    await get('result').fill('タブ2に切り替えて');await get('confirm').click();
+    await page.evaluate(()=>{const n=document.createElement('div');n.id='memo-navigation-fixture';n.dataset.memoInlineEditing='true';document.querySelector('#main-content').appendChild(n);});
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});assert.match(await get('answer').textContent(),/Memoを編集中/);
+    await page.evaluate(()=>document.getElementById('memo-navigation-fixture').remove());
+    page.once('dialog',async dialog=>{assert.match(dialog.message(),/未保存/);await dialog.dismiss();});
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});assert.match(await get('answer').textContent(),/タブ移動を中止/);
+    assert.equal(new URL(page.url()).search,'');
     await get('clear').click();assert(!await get('preview').isVisible());
     assert.equal(await page.evaluate(()=>window.rec),undefined);
     // Sketchy deliberately paints the checkbox with pseudo-elements on a
@@ -277,6 +289,13 @@ function html(theme){
     assert.equal(await get('result').inputValue(),'');assert(!await get('preview').isVisible());
     await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    // Use the real shared swipe navigator and a real browser navigation.
+    await trigger.click();await modal.waitFor({state:'visible'});
+    await get('result').fill('タブ3を開いて');await get('confirm').click();
+    page.once('dialog',async dialog=>{assert.match(dialog.message(),/タブ 3/);await dialog.accept();});
+    await Promise.all([page.waitForURL('**/?tab=2'),get('execute').click()]);
+    await page.waitForFunction(()=>document.querySelector('#main-content')?.dataset.dashboardCurrentTab==='2');
+    assert(!await modal.isVisible());
     assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
     console.log('PASS: voice panel '+theme+' '+width+'px');
    }catch(error){

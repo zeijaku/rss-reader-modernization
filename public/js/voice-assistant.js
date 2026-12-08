@@ -15,6 +15,8 @@
     if(widgets)for(const target of ['weather','traffic','disaster']){
         adapters['widget.refresh:'+target]=widgets.refresh;adapters['widget.show:'+target]=widgets.show;
     }
+    const dashboard=window.IGuguruVoiceDashboard;
+    if(dashboard)adapters['dashboard.switchTab:dashboard']=dashboard.switchTab;
     const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document,adapters});
     let command=null,execution=null,spoken=null;
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
@@ -96,9 +98,13 @@
             if(widgets?.reveal(reply.revealTarget,modal))return;
             reply={ok:false,text:'Widgetを表示できませんでした。'};
         }
+        if(reply.ok&&reply.resolveTab){
+            try{reply=dashboard?.navigate(reply.resolveTab,modal)||{ok:false,text:'タブ切替機能を利用できません。'};}
+            catch(ignore){reply={ok:false,text:'タブ移動を開始できませんでした。'};}
+        }
         answer.textContent=reply.text;answerPanel.hidden=false;
         if(reply.ok&&reply.speechText)spoken={text:reply.speechText,wall:Date.now(),mono:window.performance.now(),ttl:reply.speechValidForMs??60000,check:reply.speechCheck};
-        notice=reply.ok?(command?.intent==='widget.refresh'?'更新処理が完了しました。':'回答を取得しました。'):'命令処理を完了できませんでした。';refresh();
+        notice=reply.ok?(command?.intent==='widget.refresh'?'更新処理が完了しました。':command?.intent==='dashboard.switchTab'?'タブ操作を受け付けました。':'回答を取得しました。'):'命令処理を完了できませんでした。';refresh();
     }
     function confirmInput(){
         if(!visible||own||document.hidden||!input)return;
