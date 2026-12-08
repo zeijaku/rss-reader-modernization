@@ -48,7 +48,7 @@ async function tests(load){
 }
 async function bridgeTests(source){
     let n=0;const check=(v,m)=>{if(!v)throw Error(m);n++;};
-    let mono=1000,wire=0,aborts=0,callbacks=[],voice=true;
+    let mono=1000,wire=0,aborts=0,callbacks=[],voice=true,expectedManual=false;
     const card={isConnected:true},data=new Map(),attrs=new Map(),id={provider_id:'hiroden',agency_id:'001',route_id:'001'};
     const cfg={routes:[id],display:{compact:false}};
     attrs.set('data-dashboard-widget-id','17');attrs.set('data-traffic-config',JSON.stringify(cfg));
@@ -57,7 +57,7 @@ async function bridgeTests(source){
         find(){return {prop(){return this;},attr(){return this;}};},toggleClass(){return this;}};
     const doc={hidden:false,getElementById:()=>voice?{}:null};
     const w={performance:{now:()=>mono},setTimeout:()=>1,clearTimeout(){},IGuguruDashboardCore:{scheduleDashboardRead(action,payload,timeout,element,manual){
-        check(action==='traffic.status'&&payload.widget_id==='17'&&element===card&&!manual,'ordinary owner-scoped read');
+        check(action==='traffic.status'&&payload.widget_id==='17'&&element===card&&manual===expectedManual&&payload.force===(expectedManual?'1':'0'),'owner-scoped read and force');
         check((payload.include_voice==='1')===voice,'conditional voice projection');
         wire++;const c={};callbacks.push(c);
         const request={done(fn){c.done=fn;return request;},fail(fn){c.fail=fn;return request;},always(fn){c.always=fn;return request;},abort(){aborts++;}};
@@ -89,6 +89,11 @@ async function bridgeTests(source){
     check(await read.read(card)===null,'detached no read');
     voice=false;api.attach(card);finish(5);
     check(wire===6,'ordinary nonvoice page remains compatible');
+    check(read.refresh(card).kind==='blocked'&&wire===6,'manual cooldown');
+    mono+=30001;expectedManual=true;const manual=read.refresh(card);check(manual.kind==='started'&&wire===7,'manual starts');
+    const joined=read.refresh(card);check(joined.kind==='joined'&&joined.task===manual.task&&wire===7,'manual joins');
+    finish(6);check(read.isCurrent(card,await manual.task),'manual result');
+    doc.hidden=true;check(read.refresh(card).kind==='unavailable'&&wire===7,'hidden refresh');
     return n;
 }
 const utility=fs.readFileSync(path.join(__dirname,'../public/js/utility-widgets.js'),'utf8');

@@ -61,6 +61,5 @@
 .voice-assistant-settings .form-select, .voice-assistant-settings .form-control { min-width:0; max-width:100%; }
 
 /* Focused voice display target; no permanent layout or motion change. */
-.dashboard-widget[data-dashboard-widget-type]:focus { scroll-margin-top: 5rem; }
-.dashboard-widget[data-dashboard-widget-type]:focus-visible,
-.dashboard-widget[data-dashboard-widget-type]:focus { outline: 2px solid var(--bs-primary, currentColor); outline-offset: 2px; }
+.voice-widget-target { scroll-margin-top: 5rem; }
+.voice-widget-target:focus { outline: 2px solid var(--bs-primary, currentColor); outline-offset: 2px; }

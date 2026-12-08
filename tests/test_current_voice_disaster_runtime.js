@@ -41,10 +41,10 @@ async function tests(load,bridgeSource){
     check(!(await api.query(req,ctx)).ok&&reads===1,'read failure');
     check(!(await api.query(req,{...ctx,isCurrent:()=>false})).ok&&reads===1,'stale context no read');
     // Exercise the real widget bridge functions with a Deferred fixture.
-    let t=wall,m=mono,wire=0,aborts=0;const callbacks=[],states=new Map(),card={isConnected:true},doc={hidden:false};
+    let t=wall,m=mono,wire=0,aborts=0,expectedManual=false;const callbacks=[],states=new Map(),card={isConnected:true},doc={hidden:false};
     const $card={attr(k,v){return arguments.length===1?'19':this;},find(){return this;},prop(){return this;},remove(){return this;}};
     const win={performance:{now:()=>m},IGuguruDashboardCore:{scheduleDashboardRead(action,payload,timeout,el,manual){
-        check(action==='disaster.status'&&payload.widget_id==='19'&&payload.force==='0'&&el===card&&!manual,'ordinary owner-scoped read');
+        check(action==='disaster.status'&&payload.widget_id==='19'&&payload.force===(expectedManual?'1':'0')&&el===card&&manual===expectedManual,'owner-scoped read and force');
         wire++;const c={};callbacks.push(c);const r={done(fn){c.done=fn;return r;},fail(fn){c.fail=fn;return r;},always(fn){c.always=fn;return r;},abort(){aborts++;c.fail({},'abort');c.always();}};return r;
     }}};
     const bridge=new Function('window','document','$','states','now','cooldown','interval','line','render','common',bridgeSource+'\nreturn {load,stop};')(
@@ -58,7 +58,12 @@ async function tests(load,bridgeSource){
     t+=30001;m+=30001;const pending=read.read(card);check(wire===3,'new ordinary request');
     bridge.stop(card,state);check(await pending===null&&aborts===1,'stop settles');
     callbacks[2].done({ok:true,data:fixture().data});callbacks[2].always();check(!state.voiceSnapshot,'late ignored');
-    doc.hidden=true;check(await read.read(card)===null&&wire===3,'hidden no read');
+    check(read.refresh(card).kind==='blocked'&&wire===3,'manual cooldown');
+    t+=30001;m+=30001;expectedManual=true;const manual=read.refresh(card);check(manual.kind==='started'&&wire===4,'manual starts');
+    const joined=read.refresh(card);check(joined.kind==='joined'&&joined.task===manual.task&&wire===4,'manual joins');
+    callbacks[3].done({ok:true,data:fixture().data});callbacks[3].always();check(read.isCurrent(card,await manual.task),'manual result');
+    doc.hidden=true;check(await read.read(card)===null&&wire===4,'hidden no read');
+    check(read.refresh(card).kind==='unavailable'&&wire===4,'hidden refresh');
     return n;
 }
 tests(window=>vm.runInNewContext(source,{window,Intl,Date}),widget.slice(begin,end)).then(n=>console.log('PASS: Voice disaster adapter and shared read ('+n+' assertions)')).catch(e=>{console.error(e);process.exitCode=1;});

@@ -49,8 +49,15 @@
                 const card=resolveTarget();
                 if(!card?.isConnected||!card.getClientRects().length||window.getComputedStyle(card).visibility!=='visible')return;
                 const had=card.hasAttribute('tabindex');
-                if(!had){card.setAttribute('tabindex','-1');card.addEventListener('blur',()=>{if(card.getAttribute('tabindex')==='-1')card.removeAttribute('tabindex');},{once:true});}
+                if(!had)card.setAttribute('tabindex','-1');
+                card.classList.add('voice-widget-target');
+                const clear=()=>{
+                    card.classList.remove('voice-widget-target');
+                    if(!had&&card.getAttribute('tabindex')==='-1')card.removeAttribute('tabindex');
+                };
+                card.addEventListener('blur',clear,{once:true});
                 card.focus({preventScroll:true});
+                if(document.activeElement!==card){clear();card.removeEventListener('blur',clear);return;}
                 card.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
             });
         };

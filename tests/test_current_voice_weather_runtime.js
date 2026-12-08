@@ -42,24 +42,32 @@ async function tests(load,bridgeSource){
     check(!(await a.query({intent:'weather.query',target:'weather',params:{}},{...ctx,isCurrent:()=>false})).ok&&reads===1,'invalid context no read');
     // Exercise the actual Widget read bridge, including the ordinary initial
     // request, using a minimal jQuery/card and Deferred fixture.
-    const data=new Map(),$card={0:card,attr:()=> '17',find:()=>({}),data(k,v){if(arguments.length===1)return data.get(k);data.set(k,v);return this;},removeData(k){data.delete(k);return this;}};
+    let disabled=false,expectedManual=false;const doc={hidden:false};
+    const data=new Map(),$card={0:card,attr:()=> '17',find:()=>({prop:()=>disabled}),data(k,v){if(arguments.length===1)return data.get(k);data.set(k,v);return this;},removeData(k){data.delete(k);return this;}};
     let wire=0,callbacks;
     w.IGuguruDashboardCore={scheduleDashboardRead(action,payload,timeout,c,manual){
         check(action==='weather.forecast'&&payload.widget_id==='17'&&c===card,'owner-scoped existing request');
+        check(manual===expectedManual&&payload.force===(expectedManual?'1':'0'),'expected force flag');
         wire++;const list={};callbacks=list;
         const req={done(fn){list.done=fn;return req;},fail(fn){list.fail=fn;return req;},always(fn){list.always=fn;return req;}};return req;
     }};
-    const loadWidget=new Function('window','$','common','start','end','apiRequest','responseOk','renderForecast','setWeatherError','showNotice','errorMessage',bridgeSource+'\nreturn loadWeather;')(w,()=> $card,{setState(){}},()=>true,()=>{},()=>{throw Error('unexpected fallback');},r=>r.ok,($c,forecast)=>$c.data('weather-last-forecast',forecast),()=>{},()=>{},()=> '');
+    const loadWidget=new Function('window','document','$','common','start','end','apiRequest','responseOk','renderForecast','setWeatherError','showNotice','errorMessage',bridgeSource+'\nreturn loadWeather;')(w,doc,()=> $card,{setState(){}},()=>true,()=>{},()=>{throw Error('unexpected fallback');},r=>r.ok,($c,forecast)=>$c.data('weather-last-forecast',forecast),()=>{},()=>{},()=> '');
     const initial=loadWidget($card,false),join=w.IGuguruWeatherRead.read(card);
     check(initial===join&&wire===1,'joins ordinary pending read');
     const forecast=fixture();callbacks.done({ok:true,data:{forecast}});callbacks.always();
     check(await join===forecast&&!data.get('weather-read-pending'),'shared response');
     const fresh=w.IGuguruWeatherRead.read(card);check(wire===2,'new nonforce read revalidates server cache');
     callbacks.fail({},'error');callbacks.always();check(await fresh===null&&!data.has('weather-last-forecast'),'failure never uses old snapshot');
-    const invalid=w.IGuguruWeatherRead.read(card);data.set('weather-reload-after-read',true);callbacks.done({ok:true,data:{forecast}});callbacks.always();
+    const invalid=w.IGuguruWeatherRead.read(card);data.set('weather-reload-after-read',true);expectedManual=true;callbacks.done({ok:true,data:{forecast}});callbacks.always();
     check(await invalid===null&&wire===4,'configuration change rejects old result and reloads');
     callbacks.fail({},'error');callbacks.always();
     check(await w.IGuguruWeatherRead.read({...card,isConnected:false})===null&&wire===4,'detached no read');
+    const refresh=w.IGuguruWeatherRead.refresh;
+    disabled=true;check(refresh(card).kind==='blocked'&&wire===4,'disabled manual refresh');
+    disabled=false;const manual=refresh(card);check(manual.kind==='started'&&wire===5,'manual refresh starts');
+    const joined=refresh(card);check(joined.kind==='joined'&&joined.task===manual.task&&wire===5,'manual joins pending');
+    callbacks.done({ok:true,data:{forecast}});callbacks.always();check(await manual.task===forecast,'manual result');
+    doc.hidden=true;check(refresh(card).kind==='unavailable'&&wire===5,'hidden refresh');
     return count;
 }
 tests(window=>vm.runInNewContext(source,{window,Intl,Date}),bridge).then(count=>console.log('PASS: Voice weather adapter and shared read ('+count+' assertions)')).catch(e=>{console.error(e);process.exitCode=1;});
