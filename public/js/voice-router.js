@@ -134,7 +134,14 @@
                         (value.speechText!==undefined&&(typeof value.speechText!=='string'||value.speechText.length>600))){
                         finish(s,reply(false,'invalid-response'),true);return;
                     }
-                    finish(s,reply(value.ok,value.ok?'success':'adapter-failed',value.text,value.ok?(value.speechText||''):''),true);
+                    if(value.speechValidForMs!==undefined&&(!Number.isFinite(value.speechValidForMs)||value.speechValidForMs<0||value.speechValidForMs>60000)||
+                        value.speechCheck!==undefined&&typeof value.speechCheck!=='function'){
+                        finish(s,reply(false,'invalid-response'),true);return;
+                    }
+                    const response=reply(value.ok,value.ok?'success':'adapter-failed',value.text,value.ok?(value.speechText||''):'');
+                    if(value.ok&&value.speechValidForMs!==undefined)response.speechValidForMs=value.speechValidForMs;
+                    if(value.ok&&value.speechCheck)response.speechCheck=value.speechCheck;
+                    finish(s,response,true);
                 },()=>finish(s,reply(false,'adapter-failed'),true));
             });
         }

@@ -2549,6 +2549,7 @@
         var req=s.request;
         if(!req){return;}
         s.generation++; s.request=null;
+        if(s.voiceSettle){s.voiceSettle(null);s.voiceSettle=null;s.voiceTask=null;}
         $card.data('traffic-read-pending',false).attr('aria-busy','false');
         s.coolUntil=clock()+MANUAL_MS; s.nextAuto=s.coolUntil; s.lastComplete=clock();
         if(typeof req.abort==='function'){req.abort();}
@@ -2584,6 +2585,8 @@
         $card.data('traffic-read-pending',true);
         common.setState($card,'.traffic-card-body','運行情報を取得しています',true);
         var started={wall:Date.now(),mono:clock()}, core=window.IGuguruDashboardCore, payload={widget_id:id,force:force?'1':'0'};
+        if(document.getElementById('voiceAssistantModal')){payload.include_voice='1';}
+        s.voiceTask=new Promise(function(resolve){s.voiceSettle=resolve;});
         var request=core && typeof core.scheduleDashboardRead==='function' ? core.scheduleDashboardRead('traffic.status',payload,60000,$card[0],force===true) : common.apiRequest('traffic.status',payload,60000);
         s.request=request;syncButton($card,s);
         function current(){return activeCards.get($card[0])===s && s.generation===generation && $card[0].isConnected;}
@@ -2599,6 +2602,7 @@
         }).always(function(){
             if(!current()){return;}
             s.request=null;s.lastComplete=clock();s.coolUntil=s.lastComplete+MANUAL_MS;s.nextAuto=s.lastComplete+AUTO_MS;
+            if(s.voiceSettle){s.voiceSettle(visible()&&sameConfig()?$card.data('traffic-snapshot')||null:null);s.voiceSettle=null;s.voiceTask=null;}
             $card.data('traffic-read-pending',false).attr('aria-busy','false');schedule($card,s);
         });
     }
@@ -2618,6 +2622,7 @@
         // Invalidate the old generation before abort: late replies cannot repaint the new routes.
         clearRefresh(s);clearExpiry($card);$card.removeData('traffic-open-keys').removeData('traffic-source-open');
         var req=s.request;s.generation++;s.request=null;
+        if(s.voiceSettle){s.voiceSettle(null);s.voiceSettle=null;s.voiceTask=null;}
         $card.data('traffic-read-pending',false).attr('aria-busy','false');
         if(req && typeof req.abort==='function'){req.abort();}
         s.coolUntil=0;s.nextAuto=0;
@@ -2634,8 +2639,29 @@
         var s=activeCards.get(element);if(!s){return;}
         var $card=$(element);activeCards.delete(element);clearRefresh(s);clearExpiry($card);
         s.generation++;var req=s.request;s.request=null;
+        if(s.voiceSettle){s.voiceSettle(null);s.voiceSettle=null;s.voiceTask=null;}
         if(req && typeof req.abort==='function'){req.abort();}
     }
+    // Voice joins the normal card lifecycle; no independent requests or
+    // cancellation, no bypass of the completion-based refresh cadence.
+    function voiceCurrent(card,snapshot){
+        return !!(visible()&&card?.isConnected&&activeCards.has(card)&&snapshot&&
+            $(card).data('traffic-snapshot')===snapshot&&snapshot.raw===$(card).attr('data-traffic-config'));
+    }
+    window.IGuguruTrafficRead=Object.freeze({
+        isCurrent:voiceCurrent,
+        read:function(card){
+            var s=activeCards.get(card);
+            if(!s||!visible()||!card.isConnected)return Promise.resolve(null);
+            var $card=$(card);
+            if(s.request)return s.voiceTask||Promise.resolve(null);
+            var snapshot=$card.data('traffic-snapshot');
+            if(voiceCurrent(card,snapshot))return Promise.resolve(snapshot);
+            if(clock()<s.coolUntil)return Promise.resolve(null);
+            load($card,false);
+            return s.voiceTask||Promise.resolve($card.data('traffic-snapshot')||null);
+        }
+    });
     function reconcile() {
         activeCards.forEach(function(s,element){if(!element.isConnected){detach(element);}});
         $('.traffic-card').each(function(){attach(this);});

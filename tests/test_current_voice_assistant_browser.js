@@ -30,7 +30,7 @@ function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
 function html(theme){
-    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
+    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
@@ -55,6 +55,15 @@ function html(theme){
         const day=date=>({date,condition:'晴れ',temperature_max_c:18,temperature_min_c:5,precipitation_probability_percent:20,rain:{as_of:asOf,status:'low',coverage_complete:true,umbrella_advice:'not_needed'}});
         return Promise.resolve({timezone:zone,updated_at:updated,stale:false,forecast_context:{local_date:today,reference_date:today,date_status:'same_day'},voice:{schema:1,type:'weather',language:'ja-JP',timezone:zone,location_name:'広島',stale:false,reference_date:today,date_status:'same_day',current:{as_of:asOf,condition:'晴れ',temperature_c:12},today:day(today),tomorrow:day(tomorrow)}});
      }};
+     let trafficSnapshot=null;
+     window.IGuguruTrafficRead={read(card){
+        window.trafficReads=(window.trafficReads||0)+1;
+        if(card.dataset.dashboardWidgetId!=='18')throw Error('wrong traffic card');
+        const now=Math.floor(Date.now()/1000),id={provider_id:'jr_west',agency_id:'jr_west',route_id:'sanyo_hiroshima'};
+        const row={...id,provider_name:'JR西日本',route_name:'山陽本線（広島地区）',status:'delayed',data_status:'fresh',max_delay_minutes:null,observed_at:now,valid_until:now+901,sources:{rail_status:{state:'fresh',observed_at:now,valid_until:now+901}}};
+        trafficSnapshot={started:{wall:Date.now(),mono:performance.now()},cfg:{routes:[id]},data:{evaluated_at:now,routes:[id],voice:{schema:1,locale:'ja-JP',timezone:'Asia/Tokyo',evaluated_at:now,valid_until:now+901,routes:[row]}}};
+        return Promise.resolve(trafficSnapshot);
+     },isCurrent(card,snapshot){return card.isConnected&&snapshot===trafficSnapshot&&!window.invalidateTraffic;}};
      window.SpeechRecognition=undefined;
      window.webkitSpeechRecognition=class{
       start(){window.rec=this;this.onstart();}
@@ -105,6 +114,15 @@ function html(theme){
     assert.equal(await page.evaluate(()=>window.weatherReads),1);
     assert(await get('speak').isDisabled(),'No consent, no answer speech');
     assert.equal(await page.evaluate(()=>window.utterance),undefined,'No auto speech');
+    await get('result').fill('山陽本線の運行情報を確認して');await get('confirm').click();
+    assert.equal(await page.evaluate(()=>window.trafficReads||0),0);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/山陽本線（広島地区）.*遅延/);
+    assert.equal(await page.evaluate(()=>window.trafficReads),1);
+    assert(await get('speak').isDisabled());
+    await get('result').fill('呉線の運行情報を確認して');await get('confirm').click();
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/登録対象にありません/);
     assert(await get('preview').isVisible());
     assert.equal(await page.evaluate(()=>window.rec),undefined);
     await get('result').fill('<img src=x> 修正');

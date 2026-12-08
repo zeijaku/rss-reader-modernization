@@ -10,9 +10,9 @@
     const input=window.IGuguruVoiceInput,parser=window.IGuguruVoiceParser;
     const confirm=get('confirm'),preview=get('preview'),confirmed=get('confirmed'),analysis=get('analysis'),route=get('route');
     const execute=get('execute'),answerPanel=get('answer-panel'),answer=get('answer'),speak=get('speak');
-    const weather=window.IGuguruVoiceWeather;
+    const weather=window.IGuguruVoiceWeather,traffic=window.IGuguruVoiceTraffic;
     const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document,
-        adapters:weather?{'weather.query:weather':weather.query}:{}});
+        adapters:{...(weather?{'weather.query:weather':weather.query}:{}),...(traffic?{'traffic.query:traffic':traffic.query}:{})}});
     let command=null,execution=null,spoken=null;
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
     const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');
@@ -76,8 +76,9 @@
         if(execution){execution=null;router?.cancel();}
     }
     function freshSpeech(){
-        return spoken&&Date.now()>=spoken.wall&&Date.now()-spoken.wall<60000&&
-            window.performance.now()>=spoken.mono&&window.performance.now()-spoken.mono<60000&&command&&router?.inspect(command).ok;
+        return spoken&&Date.now()>=spoken.wall&&Date.now()-spoken.wall<spoken.ttl&&
+            window.performance.now()>=spoken.mono&&window.performance.now()-spoken.mono<spoken.ttl&&command&&router?.inspect(command).ok&&
+            (!spoken.check||spoken.check());
     }
     async function executeCommand(){
         if(!visible||document.hidden||own||execution||!command||!router)return;
@@ -88,7 +89,7 @@
         catch(ignore){reply={ok:false,text:'命令処理に失敗しました。'};}
         if(execution!==pending||!visible||document.hidden)return;
         execution=null;answer.textContent=reply.text;answerPanel.hidden=false;
-        if(reply.ok&&reply.speechText)spoken={text:reply.speechText,wall:Date.now(),mono:window.performance.now()};
+        if(reply.ok&&reply.speechText)spoken={text:reply.speechText,wall:Date.now(),mono:window.performance.now(),ttl:reply.speechValidForMs??60000,check:reply.speechCheck};
         notice=reply.ok?'回答を取得しました。':'命令処理を完了できませんでした。';refresh();
     }
     function confirmInput(){
