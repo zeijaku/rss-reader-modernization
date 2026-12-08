@@ -202,6 +202,7 @@ async function verify(browser, width) {
                 && parseFloat(style.borderBottomLeftRadius) === 0 && parseFloat(style.borderBottomRightRadius) === 0;
         }), 'The shared square header rule does not override the GPT card top corners');
         await status.getByText('Shift＋Enterで送信', {exact: true}).waitFor();
+        assert.match(await mic.getAttribute('title'),/ブラウザーの音声サービスに送信される場合があります/,'GPT microphone discloses possible external processing');
         assert.equal(await panel.locator('header [data-openai-delete]').count(), 0);
         assert.equal(await panel.getByRole('button', {name: '会話を更新'}).locator('.fa-sync-alt').count(), 1);
         const settings = panel.getByRole('button', {name: 'GPT Widgetの設定'});
