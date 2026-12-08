@@ -335,7 +335,7 @@ function html(theme,tab='0'){
     // Deterministic persisted page lifecycle: an open Modal can survive pagehide.
     // This exercises the restore handler, not the browser's actual cache eligibility.
     await trigger.click();await waitModal('shown');
-    await get('consent').check();
+    await consentLabel.click();assert(await consent.isChecked(),'Consent granted before persisted pagehide');
     await get('result').fill('明日の天気を教えて');await get('confirm').click();
     assert(await get('preview').isVisible());
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
