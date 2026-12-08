@@ -9,7 +9,11 @@
     const start=get('start'),stop=get('stop'),cancel=get('cancel'),test=get('test'),clear=get('clear');
     const input=window.IGuguruVoiceInput,parser=window.IGuguruVoiceParser;
     const confirm=get('confirm'),preview=get('preview'),confirmed=get('confirmed'),analysis=get('analysis'),route=get('route');
-    const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document});
+    const execute=get('execute'),answerPanel=get('answer-panel'),answer=get('answer'),speak=get('speak');
+    const weather=window.IGuguruVoiceWeather;
+    const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document,
+        adapters:weather?{'weather.query:weather':weather.query}:{}});
+    let command=null,execution=null,spoken=null;
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
     const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');
     const volume=get('volume'),rate=get('rate'),pitch=get('pitch'),remember=get('remember'),settingsStatus=get('settings-status');
@@ -66,13 +70,35 @@
         'voice-unavailable':'選択した音声を利用できません。音声設定を確認してください。'
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
-    function clearConfirmed(){confirmed.textContent='';analysis.textContent='';route.textContent='';preview.hidden=true;}
+    function clearAnswer(){spoken=null;answer.textContent='';answerPanel.hidden=true;}
+    function clearConfirmed(){command=null;confirmed.textContent='';analysis.textContent='';route.textContent='';preview.hidden=true;clearAnswer();}
+    function stopExecution(){
+        if(execution){execution=null;router?.cancel();}
+    }
+    function freshSpeech(){
+        return spoken&&Date.now()>=spoken.wall&&Date.now()-spoken.wall<60000&&
+            window.performance.now()>=spoken.mono&&window.performance.now()-spoken.mono<60000&&command&&router?.inspect(command).ok;
+    }
+    async function executeCommand(){
+        if(!visible||document.hidden||own||execution||!command||!router)return;
+        refresh();if(execute.disabled)return;
+        const pending={};execution=pending;clearAnswer();notice='命令処理中…';refresh();
+        let reply;
+        try{reply=await router.execute(command,{confirmed:true});}
+        catch(ignore){reply={ok:false,text:'命令処理に失敗しました。'};}
+        if(execution!==pending||!visible||document.hidden)return;
+        execution=null;answer.textContent=reply.text;answerPanel.hidden=false;
+        if(reply.ok&&reply.speechText)spoken={text:reply.speechText,wall:Date.now(),mono:window.performance.now()};
+        notice=reply.ok?'回答を取得しました。':'命令処理を完了できませんでした。';refresh();
+    }
     function confirmInput(){
         if(!visible||own||document.hidden||!input)return;
         if(audio&&audio.state().state!=='IDLE')return;
         const prepared=input.prepare(result.value);
         if(!prepared.ok){notice='空欄または入力範囲を確認してください。';refresh();return;}
+        clearAnswer();
         const parsed=parser?.parse(result.value);
+        command=parsed?.ok?parsed:null;
         confirmed.textContent=prepared.text;
         analysis.textContent=parsed?parser.describe(parsed):'命令解析を利用できません。';
         route.textContent=parsed?.ok?(router?.inspect(parsed).text||'処理先を確認できません。'):'';
@@ -81,21 +107,26 @@
     }
     function refresh(){
         const shared=audio?audio.state():{state:'IDLE',owner:null};
-        const idle=shared.state==='IDLE',local=!!own,allowed=visible&&prefs().enabled&&consent.checked&&!document.hidden;
+        const idle=shared.state==='IDLE',local=!!own,processing=!!execution,allowed=visible&&prefs().enabled&&consent.checked&&!document.hidden;
+        const routable=!!(command&&router?.inspect(command).ok),routerIdle=router?.state().state==='IDLE';
         const canRec=supported(rec),canSynth=supported(synth);
-        start.disabled=!allowed||!idle||local||!canRec;
-        test.disabled=!allowed||!idle||local||!canSynth;
+        start.disabled=!allowed||!idle||local||processing||!canRec;
+        test.disabled=!allowed||!idle||local||processing||!canSynth;
         stop.disabled=!visible||!local||own.kind!=='recognition'||shared.state!=='LISTENING';
-        cancel.disabled=!visible||!local||!['STARTING','LISTENING','SPEAKING','STOPPING'].includes(shared.state);
-        result.readOnly=!visible||local;
-        confirm.disabled=!visible||local||!idle||document.hidden||!input||!input.prepare(result.value).ok;
-        clear.disabled=!visible||local||!result.value;
-        consent.disabled=local;
-        fields.disabled=local||!store;
+        cancel.disabled=!visible||(!processing&&(!local||!['STARTING','LISTENING','SPEAKING','STOPPING'].includes(shared.state)));
+        result.readOnly=!visible||local||processing;
+        confirm.disabled=!visible||local||processing||!idle||document.hidden||!input||!input.prepare(result.value).ok;
+        execute.hidden=!routable;
+        execute.disabled=!visible||local||processing||!idle||!routerIdle||document.hidden||!routable;
+        speak.disabled=!allowed||!idle||local||processing||!canSynth||!freshSpeech();
+        clear.disabled=!visible||local||processing||!result.value;
+        consent.disabled=local||processing;
+        fields.disabled=local||processing||!store;
         let label=labels[shared.state]||'音声機能の状態を確認できません。';
         if(!idle&&!local&&shared.state!=='BLOCKED')label='別の音声機能が使用中です。';
         if(idle&&!local){
-            if(notice)label=notice;
+            if(processing)label='命令処理中…';
+            else if(notice)label=notice;
             else if(!prefs().enabled)label='共通音声操作は無効です。文字入力は利用できます。';
             else if(!canRec&&!canSynth)label='音声機能を利用できません。文字入力は利用できます。';
             else if(!canRec)label=(errors[rec?.capability().code]||'音声入力を利用できません。')+' 文字入力は利用できます。';
@@ -104,7 +135,7 @@
     }
     function begin(kind){
         if(!visible||!consent.checked||own||document.hidden)return;
-        const button=kind==='recognition'?start:test;
+        const button=kind==='recognition'?start:kind==='answer'?speak:test;
         refresh();if(button.disabled)return;
         notice='';
         // Keep the typed draft on failed/cancelled recognition; only a successful
@@ -132,7 +163,7 @@
                 if(visible&&own===operation&&operation.id===partial.sessionId)
                     interim.textContent=[partial.final,partial.interim].filter(Boolean).join(' ');
             }})
-            :synth.speak('音声読み上げのテストです。',{...callbacks,localOnly:prefs().localOnly,voiceURI:prefs().voiceURI,
+            :synth.speak(kind==='answer'?spoken.text:'音声読み上げのテストです。',{...callbacks,localOnly:prefs().localOnly,voiceURI:prefs().voiceURI,
                 rate:prefs().rate,pitch:prefs().pitch,volume:prefs().volume});
         if(!accepted.ok&&own===operation){
             own=null;notice=errors[accepted.code]||'音声機能を開始できませんでした。';
@@ -146,7 +177,7 @@
         else synth.stop(op.id);
     }
     function close(){
-        visible=false;
+        visible=false;stopExecution();
         if(timer!==null){window.clearInterval(timer);timer=null;}
         // Invalidate callbacks before cancellation; no old text after reopening.
         const op=own;own=null;
@@ -167,6 +198,7 @@
     });
     modal.addEventListener('hide.bs.modal',close);
     window.addEventListener('pagehide',close);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden){stopExecution();clearConfirmed();notice='';refresh();}});
     consent.addEventListener('change',()=>{
         if(!consent.checked){
             const saved=store?.revokeConsent();remember.value='no';
@@ -189,10 +221,12 @@
         if(own?.kind==='recognition'&&own.id!==null)rec.stop(own.id);
         refresh();
     });
-    cancel.addEventListener('click',()=>{cancelOwn();refresh();});
-    result.addEventListener('input',()=>{clearConfirmed();notice='';refresh();});
+    cancel.addEventListener('click',()=>{if(execution){stopExecution();clearAnswer();notice='命令処理を中断しました。';}else cancelOwn();refresh();});
+    execute.addEventListener('click',executeCommand);
+    speak.addEventListener('click',()=>begin('answer'));
+    result.addEventListener('input',()=>{stopExecution();clearConfirmed();notice='';refresh();});
     confirm.addEventListener('click',confirmInput);
-    clear.addEventListener('click',()=>{if(!own){result.value='';interim.textContent='';clearConfirmed();notice='';refresh();}});
+    clear.addEventListener('click',()=>{if(!own&&!execution){result.value='';interim.textContent='';clearConfirmed();notice='';refresh();}});
     document.addEventListener('keydown',event=>{
         if(visible||!input?.shortcut(event,document))return;
         const trigger=Array.from(document.querySelectorAll('[data-voice-open]')).find(n=>!n.disabled&&n.getClientRects().length&&window.getComputedStyle(n).visibility==='visible');

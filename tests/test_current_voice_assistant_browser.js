@@ -30,7 +30,7 @@ function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
 function html(theme){
-    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
+    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
@@ -45,6 +45,16 @@ function html(theme){
     const page=await context.newPage(),errors=[],requests=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{
+     window.IGuguruWeatherRead={read(card){
+        window.weatherReads=(window.weatherReads||0)+1;
+        if(card.dataset.dashboardWidgetId!=='17')throw Error('wrong card');
+        const now=new Date(),zone='Asia/Tokyo',p=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+        const today=['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-');
+        const tomorrow=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+        const updated=now.toISOString().replace(/\.\d{3}Z$/,'Z'),asOf=today+'T00:00';
+        const day=date=>({date,condition:'晴れ',temperature_max_c:18,temperature_min_c:5,precipitation_probability_percent:20,rain:{as_of:asOf,status:'low',coverage_complete:true,umbrella_advice:'not_needed'}});
+        return Promise.resolve({timezone:zone,updated_at:updated,stale:false,forecast_context:{local_date:today,reference_date:today,date_status:'same_day'},voice:{schema:1,type:'weather',language:'ja-JP',timezone:zone,location_name:'広島',stale:false,reference_date:today,date_status:'same_day',current:{as_of:asOf,condition:'晴れ',temperature_c:12},today:day(today),tomorrow:day(tomorrow)}});
+     }};
      window.SpeechRecognition=undefined;
      window.webkitSpeechRecognition=class{
       start(){window.rec=this;this.onstart();}
@@ -86,7 +96,15 @@ function html(theme){
     await get('confirm').click();
     assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
     assert.equal(await get('analysis').textContent(),'明日の天気を確認');
-    assert.match(await get('route').textContent(),/まだ接続されていません/);
+    assert.match(await get('route').textContent(),/処理先を確認/);
+    assert.equal(await page.evaluate(()=>window.weatherReads||0),0);
+    assert(await get('execute').isEnabled());
+    await get('execute').click();
+    await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/最高気温 18℃/);
+    assert.equal(await page.evaluate(()=>window.weatherReads),1);
+    assert(await get('speak').isDisabled(),'No consent, no answer speech');
+    assert.equal(await page.evaluate(()=>window.utterance),undefined,'No auto speech');
     assert(await get('preview').isVisible());
     assert.equal(await page.evaluate(()=>window.rec),undefined);
     await get('result').fill('<img src=x> 修正');
@@ -129,6 +147,9 @@ function html(theme){
     await get('result').fill('明日の天気を教えて');
     await get('confirm').click();
     assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    await get('speak').click();assert.match(await page.evaluate(()=>window.utterance.text),/最高気温 18度/);
+    await get('cancel').click();
     assert(await get('clear').isEnabled());await get('clear').click();assert.equal(await get('result').inputValue(),'');
     await get('start').click();await get('cancel').click();assert.equal(await get('result').inputValue(),'');
     await get('test').click();assert(await get('start').isDisabled());assert(await get('cancel').isEnabled());

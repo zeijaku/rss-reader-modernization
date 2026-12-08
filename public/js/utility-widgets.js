@@ -750,10 +750,13 @@
             return;
         }
         var $refresh = $card.find('.weather-refresh-trigger');
-        if ($card.data('weather-read-pending') === true || (force && !start($refresh))) {
-            return;
+        if ($card.data('weather-read-pending') === true) {
+            return $card.data('weather-read-task') || Promise.resolve(null);
         }
-        $card.data('weather-read-pending', true).removeData('weather-last-forecast');
+        if (force && !start($refresh)) { return Promise.resolve(null); }
+        var settle;
+        var task = new Promise(function (resolve) { settle = resolve; });
+        $card.data('weather-read-task', task).data('weather-read-pending', true).removeData('weather-last-forecast');
         common.setState($card, '.weather-card-body', '天気を取得しています', true);
         var core = window.IGuguruDashboardCore;
         var payload = {widget_id: widgetId, force: force ? '1' : '0'};
@@ -778,13 +781,24 @@
             })
             .always(function () {
                 var reload = $card.data('weather-reload-after-read') === true;
-                $card.data('weather-read-pending', false).removeData('weather-reload-after-read');
+                var forecast = !reload && $card[0].isConnected ? $card.data('weather-last-forecast') || null : null;
+                $card.data('weather-read-pending', false).removeData('weather-reload-after-read').removeData('weather-read-task');
                 if (force) { end($refresh); }
+                settle(forecast);
                 // The previous scheduler job has settled. Collapse all intervening
                 // saved location/day changes into one read of the latest server config.
                 if (reload && $card[0].isConnected) { loadWeather($card, true); }
             });
+        return task;
     }
+
+    // Use the same card read and server cache. Never force refresh for a query.
+    window.IGuguruWeatherRead = Object.freeze({
+        read: function (card) {
+            if (!card || !card.isConnected || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return Promise.resolve(null);
+            return loadWeather($(card), false) || Promise.resolve(null);
+        }
+    });
 
     function initWeather() {
         $(document)

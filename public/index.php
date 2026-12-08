@@ -479,7 +479,7 @@ function search_feed_form_fields(string $prefix): string
       </div>
       <div class="modal-body">
         <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
-        <p class="small">音声認識または文字入力で命令を入力できます。現在は命令の解析まで対応し、命令はまだ実行しません。</p>
+        <p class="small">音声認識または文字入力で命令を入力できます。現在は天気情報の照会に対応しています。</p>
         <div class="form-check mb-3">
           <input class="form-check-input" type="checkbox" id="voiceAssistantConsent" data-voice-consent>
           <label class="form-check-label" for="voiceAssistantConsent">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があることを確認しました。</label>
@@ -506,8 +506,14 @@ function search_feed_form_fields(string $prefix): string
           <p class="fw-semibold mt-2 mb-1">命令の解析結果（未実行）</p>
           <div class="text-break" data-voice-analysis role="status" aria-live="polite"></div>
           <p class="small mt-2 mb-0" data-voice-route role="status" aria-live="polite"></p>
+          <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-primary" data-voice-execute disabled hidden>命令を実行</button></div>
+          <div class="mt-3" data-voice-answer-panel hidden>
+            <p class="fw-semibold mb-1">回答（取得時点の情報）</p>
+            <div class="text-break" data-voice-answer role="status" aria-live="polite" style="white-space: pre-wrap;"></div>
+            <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-outline-primary" data-voice-speak disabled>回答を読み上げ</button></div>
+          </div>
         </div>
-        <p class="small mt-3 mb-0" data-voice-note>入力はこのパネル内だけに表示し、保存・送信・命令実行は行いません。起動ショートカット：Alt+Shift+V</p>
+        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、天気照会では既存Widgetの取得処理のみを使用します。音声サービスへの送信は利用確認と読み上げ操作が必要です。起動ショートカット：Alt+Shift+V</p>
         <details class="voice-assistant-settings mt-3" data-voice-settings>
           <summary>音声設定</summary>
           <p class="small mt-2">共通音声操作（マイク・読み上げ）の設定です。無効にしても文字入力は利用できます。GPT Widgetの音声入力には影響しません。</p>
@@ -723,6 +729,7 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo app_html(app_asset_url('js/voice-input.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-parser.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-router.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-weather.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-assistant.js')); ?>"></script>
 <?php endif; ?>
 <?php if ($showOpenaiWidget): ?>
