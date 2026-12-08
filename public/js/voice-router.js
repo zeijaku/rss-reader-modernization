@@ -138,7 +138,20 @@
                         value.speechCheck!==undefined&&typeof value.speechCheck!=='function'){
                         finish(s,reply(false,'invalid-response'),true);return;
                     }
+                    if(value.showWidget!==undefined&&(value.showWidget!==true||!value.ok||plan.verified.intent!=='widget.show'||!plan.widget)){
+                        finish(s,reply(false,'invalid-response'),true);return;
+                    }
                     const response=reply(value.ok,value.ok?'success':'adapter-failed',value.text,value.ok?(value.speechText||''):'');
+                    if(value.showWidget===true){
+                        // Resolve again after modal hide, with the original
+                        // owner/tab/card identity. No late lookup by type alone.
+                        response.revealTarget=()=>{
+                            const next=resolve(plan.verified);
+                            return !next.code&&next.ctx.main===plan.ctx.main&&next.ctx.owner===plan.ctx.owner&&
+                                next.ctx.tabIndex===plan.ctx.tabIndex&&next.widget?.card===plan.widget.card&&
+                                next.widget?.id===plan.widget.id?plan.widget.card:null;
+                        };
+                    }
                     if(value.ok&&value.speechValidForMs!==undefined)response.speechValidForMs=value.speechValidForMs;
                     if(value.ok&&value.speechCheck)response.speechCheck=value.speechCheck;
                     finish(s,response,true);

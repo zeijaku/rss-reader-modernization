@@ -797,6 +797,14 @@
         read: function (card) {
             if (!card || !card.isConnected || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return Promise.resolve(null);
             return loadWeather($(card), false) || Promise.resolve(null);
+        },
+        refresh: function (card) {
+            if (!card || !card.isConnected || document.hidden || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return {kind:'unavailable'};
+            var $card=$(card);
+            if ($card.data('weather-read-pending')===true) return {kind:'joined',task:$card.data('weather-read-task')};
+            if ($card.find('.weather-refresh-trigger').prop('disabled')) return {kind:'blocked'};
+            var task=loadWeather($card,true);
+            return task?{kind:'started',task:task}:{kind:'unavailable'};
         }
     });
 
@@ -2660,6 +2668,14 @@
             if(clock()<s.coolUntil)return Promise.resolve(null);
             load($card,false);
             return s.voiceTask||Promise.resolve($card.data('traffic-snapshot')||null);
+        },
+        refresh:function(card){
+            var s=activeCards.get(card);
+            if(!s||!visible()||!card.isConnected)return {kind:'unavailable'};
+            if(s.request)return {kind:'joined',task:s.voiceTask};
+            if(clock()<s.coolUntil)return {kind:'blocked'};
+            load($(card),true);
+            return s.voiceTask?{kind:'started',task:s.voiceTask}:{kind:'unavailable'};
         }
     });
     function reconcile() {

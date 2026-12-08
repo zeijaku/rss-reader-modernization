@@ -404,6 +404,14 @@
                 if(now()<s.next)return Promise.resolve(null);
                 load(el,s,false);
                 return s.voiceTask||Promise.resolve(s.voiceSnapshot||null);
+            },
+            refresh:function(el){
+                var s=states.get(el);
+                if(!s||voiceSuspended||document.hidden||!el.isConnected)return {kind:'unavailable'};
+                if(s.req)return {kind:'joined',task:s.voiceTask};
+                if(now()<s.next)return {kind:'blocked'};
+                load(el,s,true);
+                return s.voiceTask?{kind:'started',task:s.voiceTask}:{kind:'unavailable'};
             }
         });
         function scan(){

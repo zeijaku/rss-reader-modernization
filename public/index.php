@@ -479,7 +479,7 @@ function search_feed_form_fields(string $prefix): string
       </div>
       <div class="modal-body">
         <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
-        <p class="small">音声認識または文字入力で命令を入力できます。現在は天気・交通運行・防災情報の照会に対応しています。防災情報は補助情報です。</p>
+        <p class="small">音声認識または文字入力で命令を入力できます。天気・交通運行・防災情報の照会と、対応Widgetの更新・表示に対応しています。防災情報は補助情報です。</p>
         <div class="form-check mb-3">
           <input class="form-check-input" type="checkbox" id="voiceAssistantConsent" data-voice-consent>
           <label class="form-check-label" for="voiceAssistantConsent">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があることを確認しました。</label>
@@ -513,7 +513,7 @@ function search_feed_form_fields(string $prefix): string
             <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-outline-primary" data-voice-speak disabled>回答を読み上げ</button></div>
           </div>
         </div>
-        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、情報照会では既存Widgetの取得処理のみを使用します。音声サービスへの送信は利用確認と読み上げ操作が必要です。起動ショートカット：Alt+Shift+V</p>
+        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、情報照会・更新では既存Widgetの取得処理のみを使用します。音声サービスへの送信は利用確認と読み上げ操作が必要です。起動ショートカット：Alt+Shift+V</p>
         <details class="voice-assistant-settings mt-3" data-voice-settings>
           <summary>音声設定</summary>
           <p class="small mt-2">共通音声操作（マイク・読み上げ）の設定です。無効にしても文字入力は利用できます。GPT Widgetの音声入力には影響しません。</p>
@@ -732,6 +732,7 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo app_html(app_asset_url('js/voice-weather.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-traffic.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-disaster.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-widgets.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-assistant.js')); ?>"></script>
 <?php endif; ?>
 <?php if ($showOpenaiWidget): ?>

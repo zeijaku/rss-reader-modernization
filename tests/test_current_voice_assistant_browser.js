@@ -30,7 +30,7 @@ function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
 function html(theme){
-    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
+    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
@@ -73,6 +73,16 @@ function html(theme){
         disasterSnapshot={started:{wall:Date.now(),mono:performance.now()},data:{widget_id:19,categories,voice:{schema:1,type:'disaster',language:'ja-JP',locale:'ja-JP',timezone:'Asia/Tokyo',evaluated_at:now,valid_until:now+60,valid_until_kind:'recheck_deadline',data_status:'retrieved',complete:false,automatic_delivery_allowed:false,regions:[{scope:'municipality',code:'3410100',name:'広島市中区'}],categories,sources:{weather:{data_status:'retrieved',limited:false,complete:false,sources:{'regular.xml':{data_status:'retrieved',fetched_at:now,recheck_at:now+60}}}},history_status:'stored',history_conflict:false,item_count:items.length,items_truncated:false,summary_truncated:false,invalid_item_count:0,items}}};
         return Promise.resolve(disasterSnapshot);
      },isCurrent(card,snapshot){return card.isConnected&&snapshot===disasterSnapshot&&!window.invalidateDisaster;}};
+     window.widgetRefreshes=[];
+     for(const [name,id] of [['Weather','17'],['Traffic','18'],['Disaster','19']]){
+        const bridge=window['IGuguru'+name+'Read'];
+        bridge.refresh=card=>{
+            if(card.dataset.dashboardWidgetId!==id)throw Error('wrong refresh target');
+            window.widgetRefreshes.push(name);
+            if(window.blockRefresh)return {kind:'blocked'};
+            return {kind:'started',task:bridge.read(card)};
+        };
+     }
      window.SpeechRecognition=undefined;
      window.webkitSpeechRecognition=class{
       start(){window.rec=this;this.onstart();}
@@ -153,6 +163,30 @@ function html(theme){
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/0件の電文情報/);
     assert.match(await get('answer').textContent(),/安全を意味しません/);
+    // Refresh requires a distinct execution confirmation, and never speaks automatically.
+    for(const [command,name] of [['天気を更新して','Weather'],['交通情報を更新して','Traffic'],['災害情報を更新して','Disaster']]){
+        const before=await page.evaluate(()=>widgetRefreshes.length);
+        await get('result').fill(command);await get('confirm').click();
+        assert.equal(await page.evaluate(()=>widgetRefreshes.length),before);
+        await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+        assert.match(await get('answer').textContent(),/更新処理が完了/);
+        assert.equal(await page.evaluate(()=>widgetRefreshes.at(-1)),name);
+        assert(await get('speak').isDisabled());
+    }
+    await page.evaluate(()=>window.blockRefresh=true);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/更新間隔制限中/);
+    await page.evaluate(()=>window.blockRefresh=false);
+    // Show closes the modal and focuses the original card, without reading.
+    const beforeShow=await page.evaluate(()=>widgetRefreshes.length);
+    for(const [command,id] of [['天気を表示して','17'],['運行情報を表示して','18'],['防災情報を表示して','19']]){
+        await get('result').fill(command);await get('confirm').click();await get('execute').click();
+        await modal.waitFor({state:'hidden'});
+        await page.waitForFunction(id=>document.activeElement?.dataset.dashboardWidgetId===id,id);
+        assert.equal(await page.evaluate(()=>widgetRefreshes.length),beforeShow);
+        await trigger.click();await modal.waitFor({state:'visible'});
+    }
+    await get('result').fill('災害情報を確認して');
     await page.evaluate(()=>document.querySelector('[data-dashboard-widget-id="19"]').remove());
     await get('confirm').click();assert.match(await get('route').textContent(),/対象Widgetがありません/);
     await get('result').fill('タブ２を開いて');await get('confirm').click();
