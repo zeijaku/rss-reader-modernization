@@ -7,6 +7,8 @@
     const get=n=>modal.querySelector('[data-voice-'+n+']');
     const status=get('state'),consent=get('consent'),result=get('result'),interim=get('interim');
     const start=get('start'),stop=get('stop'),cancel=get('cancel'),test=get('test'),clear=get('clear');
+    const input=window.IGuguruVoiceInput;
+    const confirm=get('confirm'),preview=get('preview'),confirmed=get('confirmed');
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
     const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');
     const volume=get('volume'),rate=get('rate'),pitch=get('pitch'),remember=get('remember'),settingsStatus=get('settings-status');
@@ -63,6 +65,15 @@
         'voice-unavailable':'選択した音声を利用できません。音声設定を確認してください。'
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
+    function clearConfirmed(){confirmed.textContent='';preview.hidden=true;}
+    function confirmInput(){
+        if(!visible||own||document.hidden||!input)return;
+        if(audio&&audio.state().state!=='IDLE')return;
+        const prepared=input.prepare(result.value);
+        if(!prepared.ok){notice='空欄または入力範囲を確認してください。';refresh();return;}
+        confirmed.textContent=prepared.text;preview.hidden=false;
+        notice='入力確定（命令は未実行）';refresh();
+    }
     function refresh(){
         const shared=audio?audio.state():{state:'IDLE',owner:null};
         const idle=shared.state==='IDLE',local=!!own,allowed=visible&&prefs().enabled&&consent.checked&&!document.hidden;
@@ -71,16 +82,18 @@
         test.disabled=!allowed||!idle||local||!canSynth;
         stop.disabled=!visible||!local||own.kind!=='recognition'||shared.state!=='LISTENING';
         cancel.disabled=!visible||!local||!['STARTING','LISTENING','SPEAKING','STOPPING'].includes(shared.state);
+        result.readOnly=!visible||local;
+        confirm.disabled=!visible||local||!idle||document.hidden||!input||!input.prepare(result.value).ok;
         clear.disabled=!visible||local||!result.value;
         consent.disabled=local;
         fields.disabled=local||!store;
         let label=labels[shared.state]||'音声機能の状態を確認できません。';
         if(!idle&&!local&&shared.state!=='BLOCKED')label='別の音声機能が使用中です。';
         if(idle&&!local){
-            if(!prefs().enabled)label='共通音声操作は無効です。音声設定で有効にできます。';
-            else if(notice)label=notice;
-            else if(!canRec&&!canSynth)label='このブラウザーでは音声機能を利用できません。';
-            else if(!canRec)label=errors[rec?.capability().code]||'音声入力を利用できません。';
+            if(notice)label=notice;
+            else if(!prefs().enabled)label='共通音声操作は無効です。文字入力は利用できます。';
+            else if(!canRec&&!canSynth)label='音声機能を利用できません。文字入力は利用できます。';
+            else if(!canRec)label=(errors[rec?.capability().code]||'音声入力を利用できません。')+' 文字入力は利用できます。';
         }
         if(status.textContent!==label)status.textContent=label;
     }
@@ -89,7 +102,9 @@
         const button=kind==='recognition'?start:test;
         refresh();if(button.disabled)return;
         notice='';
-        if(kind==='recognition'){result.value='';interim.textContent='';}
+        // Keep the typed draft on failed/cancelled recognition; only a successful
+        // recognition replaces it. An older confirmed preview must not survive.
+        if(kind==='recognition'){clearConfirmed();interim.textContent='';}
         const operation={kind,id:null};own=operation;
         const callbacks={
             onState(next){
@@ -135,7 +150,7 @@
             else synth.stop(op.id);
         }
         if(unwatch){unwatch();unwatch=null;}
-        result.value='';interim.textContent='';consent.checked=false;notice='';
+        result.value='';interim.textContent='';clearConfirmed();consent.checked=false;notice='';
         settingsStatus.textContent='';get('settings').open=false;
         refresh();
     }
@@ -170,6 +185,15 @@
         refresh();
     });
     cancel.addEventListener('click',()=>{cancelOwn();refresh();});
-    clear.addEventListener('click',()=>{if(!own){result.value='';interim.textContent='';notice='';refresh();}});
+    result.addEventListener('input',()=>{clearConfirmed();notice='';refresh();});
+    confirm.addEventListener('click',confirmInput);
+    clear.addEventListener('click',()=>{if(!own){result.value='';interim.textContent='';clearConfirmed();notice='';refresh();}});
+    document.addEventListener('keydown',event=>{
+        if(visible||!input?.shortcut(event,document))return;
+        const trigger=Array.from(document.querySelectorAll('[data-voice-open]')).find(n=>!n.disabled&&n.getClientRects().length&&window.getComputedStyle(n).visibility==='visible');
+        if(!trigger||!window.bootstrap?.Modal)return;
+        event.preventDefault();
+        trigger.click();
+    });
     refresh();
 })(window,document);

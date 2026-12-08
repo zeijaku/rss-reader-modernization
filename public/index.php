@@ -431,7 +431,7 @@ function search_feed_form_fields(string $prefix): string
   </div>
 
   <?php if (!empty($showVoiceAssistant)): ?>
-  <button type="button" class="app-voice-button d-lg-none" data-voice-open data-bs-toggle="modal" data-bs-target="#voiceAssistantModal" aria-controls="voiceAssistantModal" aria-label="音声操作を開く" title="音声操作を開く"><i class="fas fa-microphone" aria-hidden="true"></i></button>
+  <button type="button" class="app-voice-button d-lg-none" data-voice-open data-bs-toggle="modal" data-bs-target="#voiceAssistantModal" aria-controls="voiceAssistantModal" aria-label="音声操作を開く" aria-keyshortcuts="Alt+Shift+V" title="音声操作を開く (Alt+Shift+V)"><i class="fas fa-microphone" aria-hidden="true"></i></button>
   <?php endif; ?>
 
   <button type="button" class="app-notification-button d-lg-none ms-auto" data-notification-open aria-label="通知センターを開く"><i class="far fa-bell" aria-hidden="true"></i><span class="app-notification-badge" data-notification-badge hidden>0</span></button>
@@ -457,7 +457,7 @@ function search_feed_form_fields(string $prefix): string
     ?>
     </ul>
     <?php if (!empty($showVoiceAssistant)): ?>
-  <button type="button" class="app-voice-button me-1" data-voice-open data-bs-toggle="modal" data-bs-target="#voiceAssistantModal" aria-controls="voiceAssistantModal" aria-label="音声操作を開く" title="音声操作を開く"><i class="fas fa-microphone" aria-hidden="true"></i></button>
+  <button type="button" class="app-voice-button me-1" data-voice-open data-bs-toggle="modal" data-bs-target="#voiceAssistantModal" aria-controls="voiceAssistantModal" aria-label="音声操作を開く" aria-keyshortcuts="Alt+Shift+V" title="音声操作を開く (Alt+Shift+V)"><i class="fas fa-microphone" aria-hidden="true"></i></button>
   <?php endif; ?>
     <button type="button" class="app-notification-button me-2" data-notification-open aria-label="通知センターを開く"><i class="far fa-bell" aria-hidden="true"></i><span class="app-notification-badge" data-notification-badge hidden>0</span></button>
     <button class="btn drawer-toggle app-navbar-menu-button app-navbar-menu-button-desktop" type="button" data-bs-toggle="offcanvas" data-bs-target="#drawerMenu" aria-controls="drawerMenu" aria-expanded="false" aria-label="メニューを開く">
@@ -479,7 +479,7 @@ function search_feed_form_fields(string $prefix): string
       </div>
       <div class="modal-body">
         <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
-        <p class="small">現在は音声認識・読み上げの確認用です。認識した命令はまだ実行しません。</p>
+        <p class="small">音声認識または文字入力で命令を入力できます。現在は入力確認まで対応し、命令はまだ実行しません。</p>
         <div class="form-check mb-3">
           <input class="form-check-input" type="checkbox" id="voiceAssistantConsent" data-voice-consent>
           <label class="form-check-label" for="voiceAssistantConsent">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があることを確認しました。</label>
@@ -490,18 +490,24 @@ function search_feed_form_fields(string $prefix): string
           <button type="button" class="btn btn-outline-secondary" data-voice-cancel disabled>中断・破棄</button>
         </div>
         <div class="mb-2">
-          <label class="form-label" for="voiceAssistantResult">認識結果</label>
-          <textarea id="voiceAssistantResult" class="form-control" data-voice-result rows="3" readonly></textarea>
+          <label class="form-label" for="voiceAssistantResult">命令入力（文字入力・音声認識結果）</label>
+          <textarea id="voiceAssistantResult" class="form-control" data-voice-result rows="3" maxlength="600" placeholder="例：今日の天気を教えて" aria-describedby="voiceAssistantInputHelp"></textarea>
+          <div class="form-text" id="voiceAssistantInputHelp">認識結果は手動で修正できます。文字入力には音声サービスの利用確認は不要です（600文字以内）。</div>
         </div>
         <div class="voice-assistant-interim small mb-3" data-voice-interim aria-hidden="true"></div>
         <div class="voice-assistant-controls">
           <button type="button" class="btn btn-outline-primary" data-voice-test disabled><i class="fas fa-volume-up me-1" aria-hidden="true"></i>読み上げテスト</button>
+          <button type="button" class="btn btn-primary" data-voice-confirm disabled>入力を確定</button>
           <button type="button" class="btn btn-outline-secondary" data-voice-clear disabled>結果を消去</button>
         </div>
-        <p class="small mt-3 mb-0" data-voice-note>認識結果はこのパネル内だけに表示し、保存・送信・命令実行は行いません。</p>
+        <div class="mt-3" data-voice-preview hidden>
+          <p class="fw-semibold mb-1">確定した入力（未実行）</p>
+          <div class="text-break" data-voice-confirmed style="white-space: pre-wrap;"></div>
+        </div>
+        <p class="small mt-3 mb-0" data-voice-note>入力はこのパネル内だけに表示し、保存・送信・命令実行は行いません。起動ショートカット：Alt+Shift+V</p>
         <details class="voice-assistant-settings mt-3" data-voice-settings>
           <summary>音声設定</summary>
-          <p class="small mt-2">共通音声操作のみの設定です。保存後に反映されます。GPT Widgetの音声入力には影響しません。</p>
+          <p class="small mt-2">共通音声操作（マイク・読み上げ）の設定です。無効にしても文字入力は利用できます。GPT Widgetの音声入力には影響しません。</p>
           <fieldset data-voice-settings-fields>
             <div class="mb-2"><label class="form-label" for="voiceEnabled">共通音声操作</label><select class="form-select" id="voiceEnabled" data-voice-enabled><option value="on">有効</option><option value="off">無効</option></select></div>
             <div class="mb-2"><label class="form-label" for="voiceLocalOnly">読み上げ音声の範囲</label><select class="form-select" id="voiceLocalOnly" data-voice-local><option value="any">端末内音声を優先</option><option value="local">端末内音声のみ</option></select></div>
@@ -711,6 +717,7 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo app_html(app_asset_url('js/voice-engine.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-synthesis.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-settings.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-input.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-assistant.js')); ?>"></script>
 <?php endif; ?>
 <?php if ($showOpenaiWidget): ?>

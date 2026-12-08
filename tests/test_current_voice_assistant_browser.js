@@ -30,7 +30,7 @@ function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
 function html(theme){
-    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
+    return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
@@ -77,8 +77,22 @@ function html(theme){
     assert.equal(await trigger.count(),1);
     const box=await trigger.boundingBox();assert(box.width>=44&&box.height>=44);
     assert(await trigger.evaluate(n=>{const b=n.getBoundingClientRect();return n.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));}));
-    await trigger.click();await modal.waitFor({state:'visible'});
+    // Shortcut opens the panel but does not activate either audio engine.
+    await page.keyboard.press('Alt+Shift+V');await modal.waitFor({state:'visible'});
     assert(await get('start').isDisabled());assert(await get('test').isDisabled());
+    assert(await get('confirm').isDisabled());
+    await get('result').fill('   ');assert(await get('confirm').isDisabled());
+    await get('result').fill('明日の天気を教えて');
+    await get('confirm').click();
+    assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
+    assert(await get('preview').isVisible());
+    assert.equal(await page.evaluate(()=>window.rec),undefined);
+    await get('result').fill('<img src=x> 修正');
+    assert(!await get('preview').isVisible());
+    await get('confirm').click();
+    assert.equal(await get('confirmed').textContent(),'<img src=x> 修正');
+    assert.equal(await get('confirmed').locator('img').count(),0);
+    await get('clear').click();assert(!await get('preview').isVisible());
     assert.equal(await page.evaluate(()=>window.rec),undefined);
     // Sketchy deliberately paints the checkbox with pseudo-elements on a
     // zero-sized input. The visible associated label is a real user target.
@@ -101,6 +115,9 @@ function html(theme){
     await get('start').click();assert(await get('stop').isEnabled());
     await get('stop').click();assert.equal(await get('result').inputValue(),'今日の天気を教えて');
     assert.match(await get('state').textContent(),/命令は未実行/);
+    await get('result').fill('明日の天気を教えて');
+    await get('confirm').click();
+    assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
     assert(await get('clear').isEnabled());await get('clear').click();assert.equal(await get('result').inputValue(),'');
     await get('start').click();await get('cancel').click();assert.equal(await get('result').inputValue(),'');
     await get('test').click();assert(await get('start').isDisabled());assert(await get('cancel').isEnabled());
@@ -139,11 +156,22 @@ function html(theme){
     assert.equal(await get('local').inputValue(),'local');
     await get('enabled').selectOption('off');await get('save').click();
     assert(await get('start').isDisabled()&&await get('test').isDisabled());
+    await get('result').fill('音声無効でも文字入力');
+    await get('confirm').click();
+    assert.equal(await get('confirmed').textContent(),'音声無効でも文字入力');
+    await get('clear').click();
     await get('reset').click();
     assert(!await consent.isChecked());
     assert.equal(await get('enabled').inputValue(),'on');
     assert.equal(await get('volume').inputValue(),'100');
     assert(await get('start').isDisabled()&&await get('test').isDisabled());
+    await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
+    // Actual editable focus outside the panel must not be interrupted.
+    await page.evaluate(()=>{const n=document.createElement('input');n.id='outside-editor';document.body.appendChild(n);n.focus();});
+    await page.keyboard.press('Alt+Shift+V');assert(!await modal.isVisible());
+    await page.locator('#outside-editor').evaluate(n=>n.remove());
+    await page.keyboard.press('Alt+Shift+V');await modal.waitFor({state:'visible'});
+    assert.equal(await get('result').inputValue(),'');assert(!await get('preview').isVisible());
     await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
