@@ -5,8 +5,10 @@ const utility=fs.readFileSync(path.join(__dirname,'../public/js/utility-widgets.
 const bridge=utility.slice(utility.indexOf('    function loadWeather($card, force) {'),utility.indexOf('    function initWeather() {'));
 async function tests(load,bridgeSource){
     let count=0;const check=(v,msg)=>{if(!v)throw Error(msg);count++;};
-    const w={};load(w);const a=w.IGuguruVoiceWeather;
     const now=Date.parse('2026-12-08T05:00:00Z'),today='2026-12-08',tomorrow='2026-12-09',asOf=today+'T13:45';
+    let wall=now;
+    class TestDate extends Date{static now(){return wall;}}
+    const w={};load(w,TestDate);const a=w.IGuguruVoiceWeather;
     const day=date=>({date,condition:'晴れ',temperature_max_c:15,temperature_min_c:5,precipitation_probability_percent:20,rain:{as_of:asOf,status:'low',coverage_complete:true,umbrella_advice:'not_needed',start_from:null,start_until:null}});
     const fixture=()=>({timezone:'Asia/Tokyo',updated_at:'2026-12-08T04:59:00+00:00',stale:false,forecast_context:{local_date:today,reference_date:today,date_status:'same_day'},voice:{schema:1,type:'weather',language:'ja-JP',timezone:'Asia/Tokyo',location_name:'広島',stale:false,date_status:'same_day',reference_date:today,current:{as_of:asOf,condition:'晴れ',temperature_c:10},today:day(today),tomorrow:day(tomorrow)}});
     const format=(p,m,edit=()=>{},n=now)=>{const f=fixture();edit(f);return a.format(f,{period:p,metric:m},n);};
@@ -56,7 +58,9 @@ async function tests(load,bridgeSource){
     check(initial===join&&wire===1,'joins ordinary pending read');
     const forecast=fixture();callbacks.done({ok:true,data:{forecast}});callbacks.always();
     check(await join===forecast&&!data.get('weather-read-pending'),'shared response');
+    check(w.IGuguruWeatherRead.isCurrent(card,forecast),'current weather snapshot');
     const fresh=w.IGuguruWeatherRead.read(card);check(wire===2,'new nonforce read revalidates server cache');
+    check(!w.IGuguruWeatherRead.isCurrent(card,forecast),'new request invalidates prior speech');
     callbacks.fail({},'error');callbacks.always();check(await fresh===null&&!data.has('weather-last-forecast'),'failure never uses old snapshot');
     const invalid=w.IGuguruWeatherRead.read(card);data.set('weather-reload-after-read',true);expectedManual=true;callbacks.done({ok:true,data:{forecast}});callbacks.always();
     check(await invalid===null&&wire===4,'configuration change rejects old result and reloads');
@@ -68,6 +72,16 @@ async function tests(load,bridgeSource){
     const joined=refresh(card);check(joined.kind==='joined'&&joined.task===manual.task&&wire===5,'manual joins pending');
     callbacks.done({ok:true,data:{forecast}});callbacks.always();check(await manual.task===forecast,'manual result');
     doc.hidden=true;check(refresh(card).kind==='unavailable'&&wire===5,'hidden refresh');
+    check(!w.IGuguruWeatherRead.isCurrent(card,forecast),'hidden rejects speech');
+    doc.hidden=false;
+    const live=fixture(),request={intent:'weather.query',target:'weather',params:{period:'today',metric:'forecast'}};
+    let current=true;
+    w.IGuguruWeatherRead={read:async()=>live,isCurrent:()=>current};
+    const answer=await a.query(request,ctx);
+    check(answer.ok&&answer.speechCheck(),'weather speech fresh');
+    current=false;check(!answer.speechCheck(),'weather replacement blocks speech');current=true;
+    wall=Date.parse('2026-12-08T15:00:00Z');check(!answer.speechCheck(),'weather midnight blocks speech');
+    wall=now;current=false;check(!(await a.query(request,ctx)).ok,'query rejects superseded snapshot');
     return count;
 }
-tests(window=>vm.runInNewContext(source,{window,Intl,Date}),bridge).then(count=>console.log('PASS: Voice weather adapter and shared read ('+count+' assertions)')).catch(e=>{console.error(e);process.exitCode=1;});
+tests((window,Date)=>vm.runInNewContext(source,{window,Intl,Date}),bridge).then(count=>console.log('PASS: Voice weather adapter and shared read ('+count+' assertions)')).catch(e=>{console.error(e);process.exitCode=1;});

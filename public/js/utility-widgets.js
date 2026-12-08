@@ -794,6 +794,12 @@
 
     // Use the same card read and server cache. Never force refresh for a query.
     window.IGuguruWeatherRead = Object.freeze({
+        isCurrent: function (card, forecast) {
+            if (!card || !card.isConnected || document.hidden || !forecast || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return false;
+            var $card=$(card);
+            return $card.data('weather-read-pending')!==true && $card.data('weather-reload-after-read')!==true &&
+                $card.data('weather-last-forecast')===forecast;
+        },
         read: function (card) {
             if (!card || !card.isConnected || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return Promise.resolve(null);
             return loadWeather($(card), false) || Promise.resolve(null);

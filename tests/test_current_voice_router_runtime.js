@@ -3,7 +3,7 @@ const fs=require('fs'),path=require('path'),vm=require('vm');
 const source=['voice-input.js','voice-parser.js','voice-router.js'].map(n=>fs.readFileSync(path.join(__dirname,'../public/js',n),'utf8')).join('\n');
 async function tests(load){
     let count=0;const check=(v,msg)=>{if(!v)throw Error(msg);count++;};
-    let clock=0;const timers=new Map(),w={setTimeout(fn){timers.set(++clock,fn);return clock;},clearTimeout(id){timers.delete(id);}};
+    let clock=0,wall=100000,mono=1000;const timers=new Map(),w={Date:{now:()=>wall},performance:{now:()=>mono},setTimeout(fn){timers.set(++clock,fn);return clock;},clearTimeout(id){timers.delete(id);}};
     load(w);const parser=w.IGuguruVoiceParser,api=w.IGuguruVoiceRouter;
     const card=(id,type,tab='0')=>({isConnected:true,dataset:{dashboardWidgetId:id,dashboardWidgetType:type,dashboardWidgetLocation:tab}});
     let cards=[card('17','weather'),card('18','traffic'),card('19','disaster')];
@@ -36,7 +36,9 @@ async function tests(load){
         check(ctx.owner==='2'&&ctx.widgetId==='17'&&ctx.card===first&&ctx.isCurrent(),'bound context');
         return new Promise(done=>{release=done;});
     },'weather.query:traffic':()=>{throw Error('wrong target');}});
-    check(router.inspect(command).ok&&calls===0,'inspect never runs');
+    const confirmation=router.inspect(command);
+    check(confirmation.ok&&confirmation.isCurrent()&&calls===0,'inspect never runs');
+    cards[0]=card('17','weather');check(!confirmation.isCurrent(),'confirmation bound to original card');cards[0]=first;
     const pending=router.execute(command,{confirmed:true});await Promise.resolve();
     check(calls===1&&router.state().state==='PROCESSING','started');
     check((await router.execute(command,{confirmed:true})).code==='busy'&&calls===1,'single flight');
@@ -44,6 +46,8 @@ async function tests(load){
     release({ok:true,text:'予報のテスト',speechText:'予報'});const response=await pending;
     check(response.ok&&response.code==='success'&&response.speechText==='予報','response');
     check(router.state().state==='IDLE'&&!context.isCurrent(),'released');
+    check(response.speechCheck(),'speech bound after router release');
+    cards[0]=card('17','weather');check(!response.speechCheck(),'replacement invalidates speech');cards[0]=first;
     const second=router.execute(command,{confirmed:true});await Promise.resolve();
     check(router.cancel(router.state().requestId),'cancel');
     check((await second).code==='cancelled'&&router.state().state==='BLOCKED'&&!context.isCurrent(),'cancel retains lease');
@@ -57,7 +61,15 @@ async function tests(load){
     const fourth=router.execute(command,{confirmed:true});await Promise.resolve();cards[0]=card('17','weather');
     check(!context.isCurrent(),'replacement invalidates context');
     release({ok:true,text:'stale'});check((await fourth).code==='context-changed','discard stale response');cards[0]=first;
+    const delayed=router.execute(command,{confirmed:true});await Promise.resolve();
+    mono+=30000;check(!context.isCurrent(),'monotonic deadline even when timer throttled');
+    release({ok:true,text:'late'});check((await delayed).code==='timeout'&&router.state().state==='IDLE','late result rejected without timer');
+    const rollback=router.execute(command,{confirmed:true});await Promise.resolve();wall--;
+    release({ok:true,text:'late'});check((await rollback).code==='timeout'&&router.state().state==='IDLE','clock rollback rejected');
     const run=handler=>create({'weather.query:weather':handler}).execute(command,{confirmed:true});
+    check((await run(()=>({get ok(){throw Error('bad response');}}))).code==='adapter-failed','response getter exception settles');
+    const speech=await run(()=>({ok:true,text:'x',speechText:'x',speechCheck(){throw Error('invalid');}}));
+    check(!speech.speechCheck(),'speech guard exception fails closed');
     check((await run(()=>{throw Error('secret');})).code==='adapter-failed','exception');
     check((await run(()=>({ok:true,text:'',speechText:'x'}))).code==='invalid-response','empty response');
     check((await run(()=>({ok:true,text:'x',speechText:'a'.repeat(601)}))).code==='invalid-response','oversize speech');

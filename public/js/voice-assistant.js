@@ -18,7 +18,7 @@
     const dashboard=window.IGuguruVoiceDashboard;
     if(dashboard)adapters['dashboard.switchTab:dashboard']=dashboard.switchTab;
     const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document,adapters});
-    let command=null,execution=null,spoken=null;
+    let command=null,confirmedTarget=null,execution=null,spoken=null;
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
     const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');
     const volume=get('volume'),rate=get('rate'),pitch=get('pitch'),remember=get('remember'),settingsStatus=get('settings-status');
@@ -43,7 +43,7 @@
         remember.value=p.rememberConsent?'yes':'no';voiceOptions(p.voiceURI||'');
     }
     function saveSettings(){
-        if(!visible||own||!store)return;
+        if(!visible||own||execution||!store)return;
         if(remember.value==='yes'&&!consent.checked){
             settingsStatus.textContent='先に音声サービス利用確認を行ってください。';return;
         }
@@ -76,13 +76,13 @@
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
     function clearAnswer(){spoken=null;answer.textContent='';answerPanel.hidden=true;}
-    function clearConfirmed(){command=null;confirmed.textContent='';analysis.textContent='';route.textContent='';preview.hidden=true;clearAnswer();}
+    function clearConfirmed(){command=null;confirmedTarget=null;confirmed.textContent='';analysis.textContent='';route.textContent='';preview.hidden=true;clearAnswer();}
     function stopExecution(){
         if(execution){execution=null;router?.cancel();}
     }
     function freshSpeech(){
         return spoken&&Date.now()>=spoken.wall&&Date.now()-spoken.wall<spoken.ttl&&
-            window.performance.now()>=spoken.mono&&window.performance.now()-spoken.mono<spoken.ttl&&command&&router?.inspect(command).ok&&
+            window.performance.now()>=spoken.mono&&window.performance.now()-spoken.mono<spoken.ttl&&command&&confirmedTarget?.isCurrent()&&
             (!spoken.check||spoken.check());
     }
     async function executeCommand(){
@@ -107,7 +107,7 @@
         notice=reply.ok?(command?.intent==='widget.refresh'?'更新処理が完了しました。':command?.intent==='dashboard.switchTab'?'タブ操作を受け付けました。':'回答を取得しました。'):'命令処理を完了できませんでした。';refresh();
     }
     function confirmInput(){
-        if(!visible||own||document.hidden||!input)return;
+        if(!visible||own||execution||document.hidden||!input)return;
         if(audio&&audio.state().state!=='IDLE')return;
         const prepared=input.prepare(result.value);
         if(!prepared.ok){notice='空欄または入力範囲を確認してください。';refresh();return;}
@@ -116,14 +116,17 @@
         command=parsed?.ok?parsed:null;
         confirmed.textContent=prepared.text;
         analysis.textContent=parsed?parser.describe(parsed):'命令解析を利用できません。';
-        route.textContent=parsed?.ok?(router?.inspect(parsed).text||'処理先を確認できません。'):'';
+        confirmedTarget=parsed?.ok?router?.inspect(parsed):null;
+        route.textContent=parsed?.ok?(confirmedTarget?.text||'処理先を確認できません。'):'';
         preview.hidden=false;
         notice=parsed?.ok?'命令解析完了（命令は未実行）':'入力確定（対応する命令を確認してください）';refresh();
     }
     function refresh(){
         const shared=audio?audio.state():{state:'IDLE',owner:null};
         const idle=shared.state==='IDLE',local=!!own,processing=!!execution,allowed=visible&&prefs().enabled&&consent.checked&&!document.hidden;
-        const routable=!!(command&&router?.inspect(command).ok),routerIdle=router?.state().state==='IDLE';
+        const routable=!!(command&&confirmedTarget?.ok&&confirmedTarget.isCurrent()),routerIdle=router?.state().state==='IDLE';
+        if(command&&confirmedTarget?.ok&&!routable&&route.textContent!=='処理対象が変更されました。入力を再確定してください。')
+            route.textContent='処理対象が変更されました。入力を再確定してください。';
         const canRec=supported(rec),canSynth=supported(synth);
         start.disabled=!allowed||!idle||local||processing||!canRec;
         test.disabled=!allowed||!idle||local||processing||!canSynth;
@@ -224,7 +227,7 @@
     local.addEventListener('change',()=>voiceOptions(selected.value));
     get('save').addEventListener('click',saveSettings);
     get('reset').addEventListener('click',()=>{
-        if(!visible||own||!store)return;
+        if(!visible||own||execution||!store)return;
         consent.checked=false;
         const saved=store.reset();
         settingsStatus.textContent=saved.persistent?'初期設定に戻しました。':'初期設定を保存できません。このページ内だけに反映します。';

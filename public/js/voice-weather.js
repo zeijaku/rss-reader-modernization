@@ -84,8 +84,14 @@
         const bridge=window.IGuguruWeatherRead;
         if(request.intent!=='weather.query'||request.target!=='weather'||!ctx.isCurrent()||!ctx.card||typeof bridge?.read!=='function')return unavailable();
         const forecast=await bridge.read(ctx.card);
-        if(!ctx.isCurrent())return unavailable();
-        return format(forecast,request.params);
+        if(!ctx.isCurrent()||!bridge.isCurrent?.(ctx.card,forecast))return unavailable();
+        const result=format(forecast,request.params);
+        if(result.ok)result.speechCheck=()=>{
+            if(!bridge.isCurrent(ctx.card,forecast))return false;
+            const next=format(forecast,request.params);
+            return next.ok&&next.speechText===result.speechText;
+        };
+        return result;
     }
     window.IGuguruVoiceWeather=Object.freeze({query,format});
 })(window);

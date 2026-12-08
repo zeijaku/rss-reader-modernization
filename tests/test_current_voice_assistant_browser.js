@@ -54,6 +54,7 @@ function html(theme,tab='0'){
             if(e.target?.id==='voiceAssistantModal')window.voicePanelPhase=phase;
         },true);
      }
+     let weatherSnapshot=null;
      window.IGuguruWeatherRead={read(card){
         window.weatherReads=(window.weatherReads||0)+1;
         if(card.dataset.dashboardWidgetId!=='17')throw Error('wrong card');
@@ -62,8 +63,9 @@ function html(theme,tab='0'){
         const tomorrow=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10);
         const updated=now.toISOString().replace(/\.\d{3}Z$/,'Z'),asOf=today+'T00:00';
         const day=date=>({date,condition:'晴れ',temperature_max_c:18,temperature_min_c:5,precipitation_probability_percent:20,rain:{as_of:asOf,status:'low',coverage_complete:true,umbrella_advice:'not_needed'}});
-        return Promise.resolve({timezone:zone,updated_at:updated,stale:false,forecast_context:{local_date:today,reference_date:today,date_status:'same_day'},voice:{schema:1,type:'weather',language:'ja-JP',timezone:zone,location_name:'広島',stale:false,reference_date:today,date_status:'same_day',current:{as_of:asOf,condition:'晴れ',temperature_c:12},today:day(today),tomorrow:day(tomorrow)}});
-     }};
+        weatherSnapshot={timezone:zone,updated_at:updated,stale:false,forecast_context:{local_date:today,reference_date:today,date_status:'same_day'},voice:{schema:1,type:'weather',language:'ja-JP',timezone:zone,location_name:'広島',stale:false,reference_date:today,date_status:'same_day',current:{as_of:asOf,condition:'晴れ',temperature_c:12},today:day(today),tomorrow:day(tomorrow)}};
+        return Promise.resolve(weatherSnapshot);
+     },isCurrent(card,snapshot){return card.isConnected&&snapshot===weatherSnapshot&&!window.invalidateWeather;}};
      let trafficSnapshot=null;
      window.IGuguruTrafficRead={read(card){
         window.trafficReads=(window.trafficReads||0)+1;
@@ -246,6 +248,9 @@ function html(theme,tab='0'){
     await get('confirm').click();
     assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    await page.evaluate(()=>window.invalidateWeather=true);
+    await page.waitForFunction(()=>document.querySelector('[data-voice-speak]').disabled);
+    await page.evaluate(()=>window.invalidateWeather=false);
     await get('speak').click();assert.match(await page.evaluate(()=>window.utterance.text),/最高気温 18度/);
     await get('cancel').click();
     assert(await get('clear').isEnabled());await get('clear').click();assert.equal(await get('result').inputValue(),'');

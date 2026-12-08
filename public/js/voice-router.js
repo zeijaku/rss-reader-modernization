@@ -83,17 +83,27 @@
             const key=verified.intent+':'+verified.target;
             return {verified,ctx,widget,handler:handlers[key]||null};
         }
+        function samePlan(plan){
+            const next=resolve(plan.verified);
+            return !next.code&&next.ctx.main===plan.ctx.main&&next.ctx.owner===plan.ctx.owner&&next.ctx.tabIndex===plan.ctx.tabIndex&&
+                next.widget?.card===plan.widget?.card&&next.widget?.id===plan.widget?.id;
+        }
         function inspect(command){
             const plan=resolve(command);
             if(plan.code)return reply(false,plan.code);
-            return reply(!!plan.handler,plan.handler?'ready':'adapter-unavailable');
+            const result=reply(!!plan.handler,plan.handler?'ready':'adapter-unavailable');
+            if(plan.handler)result.isCurrent=()=>samePlan(plan);
+            return result;
         }
         function state(){return {state:active?(active.ended?'BLOCKED':'PROCESSING'):'IDLE',requestId:active?.id??null};}
+        const wall=()=> (window.Date||Date).now();
+        const mono=()=>typeof window.performance?.now==='function'?window.performance.now():wall();
+        function expired(s){
+            const w=wall()-s.wall,m=mono()-s.mono;
+            return !Number.isFinite(w)||!Number.isFinite(m)||w<0||m<0||w>=30000||m>=30000;
+        }
         function current(s){
-            if(active!==s||s.ended)return false;
-            const next=resolve(s.plan.verified);
-            return !next.code&&next.ctx.main===s.plan.ctx.main&&next.ctx.owner===s.plan.ctx.owner&&next.ctx.tabIndex===s.plan.ctx.tabIndex&&
-                next.widget?.card===s.plan.widget?.card&&next.widget?.id===s.plan.widget?.id;
+            return active===s&&!s.ended&&!expired(s)&&samePlan(s.plan);
         }
         function finish(s,outcome,settled){
             if(active!==s)return;
@@ -118,7 +128,7 @@
             if(plan.code)return Promise.resolve(reply(false,plan.code));
             if(!plan.handler)return Promise.resolve(reply(false,'adapter-unavailable'));
             return new Promise(done=>{
-                const s={id:++sequence,plan,done,ended:false,timer:null};
+                const s={id:++sequence,plan,done,ended:false,timer:null,wall:wall(),mono:mono()};
                 active=s;
                 s.timer=window.setTimeout(()=>finish(s,reply(false,'timeout'),false),30000);
                 const context=Object.freeze({requestId:s.id,owner,tabIndex:plan.ctx.tabIndex,
@@ -129,6 +139,7 @@
                     if(!current(s))return reply(false,'context-changed');
                     return plan.handler(request,context);
                 }).then(value=>{
+                    if(expired(s)){finish(s,reply(false,'timeout'),true);return;}
                     if(!current(s)){finish(s,reply(false,'context-changed'),true);return;}
                     if(!value||typeof value.ok!=='boolean'||typeof value.text!=='string'||!value.text.trim()||value.text.length>4000||
                         (value.speechText!==undefined&&(typeof value.speechText!=='string'||value.speechText.length>600))){
@@ -165,9 +176,15 @@
                         };
                     }
                     if(value.ok&&value.speechValidForMs!==undefined)response.speechValidForMs=value.speechValidForMs;
-                    if(value.ok&&value.speechCheck)response.speechCheck=value.speechCheck;
+                    if(value.ok&&response.speechText){
+                        const check=value.speechCheck;
+                        response.speechCheck=()=>{
+                            try{return samePlan(plan)&&(!check||check()===true);}
+                            catch(ignore){return false;}
+                        };
+                    }
                     finish(s,response,true);
-                },()=>finish(s,reply(false,'adapter-failed'),true));
+                }).catch(()=>finish(s,reply(false,expired(s)?'timeout':'adapter-failed'),true));
             });
         }
         return Object.freeze({inspect,execute,cancel,state});
