@@ -19,6 +19,16 @@ const markup=navbar(true);
 assert(!navbar(false).includes('data-voice-open'));
 assert(!navbar(false).includes('id="voiceAssistantModal"'));
 const themes=['bootstrap-5.3.8.min.css','bootstrap-flatly-5.3.8.min.css','bootstrap-journal-5.3.8.min.css','bootstrap-minty-5.3.8.min.css','bootstrap-sketchy-5.3.8.min.css','bootstrap-slate-5.3.8.min.css','bootstrap-solar-5.3.8.min.css','bootstrap-yeti-5.3.8.min.css'];
+function fontKey(url){
+    // Chromium may serialize the pipe in the legacy Sketchy font query.
+    return String(url).replace(/%7c/gi,'|');
+}
+function themeFontImports(css){
+    return new Set(Array.from(css.matchAll(/@import\s+url\(\s*['"]?(https:\/\/fonts\.googleapis\.com\/[^'")\s]+)['"]?\s*\)/g),m=>fontKey(m[1])));
+}
+function expectedFontRequest(request,imports){
+    return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
+}
 function html(theme){
     return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-assistant'].map(x=>'<script src="/js/'+x+'.js"></script>').join('')+'</body></html>';
 }
@@ -26,6 +36,9 @@ function html(theme){
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
  try{
   for(const theme of themes)for(const width of [320,1280]){
+   // Existing Bootswatch themes import font CSS. Stub only the exact imports
+   // declared by this theme; do not allow real network access or ignore other requests.
+   const imports=themeFontImports(fs.readFileSync(path.join(root,'public/css',theme),'utf8'));
    const context=await browser.newContext({viewport:{width,height:720},reducedMotion:'reduce'});
    try{
     const page=await context.newPage(),errors=[],requests=[];
@@ -46,7 +59,13 @@ function html(theme){
     });
     await context.route('**/*',async route=>{
      const u=new URL(route.request().url());
-     if(u.hostname!=='voice.test'){requests.push(u.href);return route.abort();}
+     if(u.hostname!=='voice.test'){
+      if(expectedFontRequest(route.request(),imports))return route.fulfill({status:200,contentType:'text/css',body:'/* deterministic offline theme font fixture */'});
+      requests.push(u.href);return route.abort();
+     }
+     if(route.request().method()!=='GET'||u.pathname==='/api_v1.php'){
+      requests.push(route.request().method()+' '+u.pathname);return route.abort();
+     }
      if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html(theme),headers:{'Permissions-Policy':'camera=(), microphone=(self), geolocation=(), payment=()'}});
      const f=path.join(root,'public',u.pathname);
      if(!fs.existsSync(f)||!fs.statSync(f).isFile()){requests.push(u.pathname);return route.fulfill({status:404});}
