@@ -34,6 +34,7 @@ function html(theme){
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
+ const failures=[];
  try{
   for(const theme of themes)for(const width of [320,1280]){
    // Existing Bootswatch themes import font CSS. Stub only the exact imports
@@ -79,7 +80,25 @@ function html(theme){
     await trigger.click();await modal.waitFor({state:'visible'});
     assert(await get('start').isDisabled());assert(await get('test').isDisabled());
     assert.equal(await page.evaluate(()=>window.rec),undefined);
-    await get('consent').check();await get('start').click();assert(await get('stop').isEnabled());
+    // Sketchy deliberately paints the checkbox with pseudo-elements on a
+    // zero-sized input. The visible associated label is a real user target.
+    // Do not force-click, mutate checked, or dispatch a synthetic change.
+    const consent=get('consent'),consentLabel=modal.locator('label[for="voiceAssistantConsent"]');
+    assert(await consentLabel.isVisible(),'Consent label must be visible');
+    assert(await consentLabel.evaluate(n=>n.control===document.querySelector('[data-voice-consent]')),'Consent label association');
+    await consentLabel.click();
+    assert(await consent.isChecked(),'Label click must enable consent');
+    assert(await get('start').isEnabled()&&await get('test').isEnabled(),'Consent enables both controls');
+    // Native keyboard operation must also work independently of checkbox geometry.
+    await consent.focus();
+    assert(await consent.evaluate(n=>document.activeElement===n),'Consent input can receive keyboard focus');
+    await page.keyboard.press('Space');
+    assert(!await consent.isChecked(),'Space clears consent');
+    assert(await get('start').isDisabled()&&await get('test').isDisabled(),'Revoked consent disables both controls');
+    await page.keyboard.press('Space');
+    assert(await consent.isChecked(),'Space restores consent');
+    assert(await get('start').isEnabled()&&await get('test').isEnabled(),'Restored consent enables controls');
+    await get('start').click();assert(await get('stop').isEnabled());
     await get('stop').click();assert.equal(await get('result').inputValue(),'今日の天気を教えて');
     assert.match(await get('state').textContent(),/命令は未実行/);
     assert(await get('clear').isEnabled());await get('clear').click();assert.equal(await get('result').inputValue(),'');
@@ -91,14 +110,21 @@ function html(theme){
     await trigger.click();await modal.waitFor({state:'visible'});
     assert(!(await get('consent').isChecked()));assert.equal(await get('result').inputValue(),'');
     await page.evaluate(()=>window.IGuguruVoiceEngine.start());
-    await get('consent').check();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').disabled);
+    await consentLabel.click();
+    assert(await consent.isChecked(),'Consent can be granted again after reopening');
+    await page.waitForFunction(()=>document.querySelector('[data-voice-start]').disabled);
+    assert(await get('test').isDisabled(),'Other owner prevents synthesis despite consent');
     await modal.getByRole('button',{name:'閉じる'}).click();await modal.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().owner),'recognition');
     await page.evaluate(()=>window.IGuguruVoiceEngine.abort());
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
     console.log('PASS: voice panel '+theme+' '+width+'px');
+   }catch(error){
+    failures.push(theme+' '+width+'px: '+(error.stack||error.message||String(error)));
+    console.error('FAIL: '+failures.at(-1));
    }finally{await context.close();}
   }
+  assert.equal(failures.length,0,failures.join('\n'));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
