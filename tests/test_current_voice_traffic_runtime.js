@@ -46,4 +46,52 @@ async function tests(load){
     check(!(await api.query({intent:'traffic.query',target:'traffic',params:p},{...ctx,isCurrent:()=>false})).ok&&reads===1,'no read stale context');
     return count;
 }
-tests(window=>vm.runInNewContext(source,{window,Intl,Date})).then(n=>console.log('PASS: Voice traffic adapter ('+n+' assertions)')).catch(e=>{console.error(e);process.exitCode=1;});
+async function bridgeTests(source){
+    let n=0;const check=(v,m)=>{if(!v)throw Error(m);n++;};
+    let mono=1000,wire=0,aborts=0,callbacks=[],voice=true;
+    const card={isConnected:true},data=new Map(),attrs=new Map(),id={provider_id:'hiroden',agency_id:'001',route_id:'001'};
+    const cfg={routes:[id],display:{compact:false}};
+    attrs.set('data-dashboard-widget-id','17');attrs.set('data-traffic-config',JSON.stringify(cfg));
+    const $card={0:card,data(k,v){if(arguments.length===1)return data.get(k);data.set(k,v);return this;},
+        removeData(k){data.delete(k);return this;},attr(k,v){if(arguments.length===1)return attrs.get(k);attrs.set(k,v);return this;},
+        find(){return {prop(){return this;},attr(){return this;}};},toggleClass(){return this;}};
+    const doc={hidden:false,getElementById:()=>voice?{}:null};
+    const w={performance:{now:()=>mono},setTimeout:()=>1,clearTimeout(){},IGuguruDashboardCore:{scheduleDashboardRead(action,payload,timeout,element,manual){
+        check(action==='traffic.status'&&payload.widget_id==='17'&&element===card&&!manual,'ordinary owner-scoped read');
+        check((payload.include_voice==='1')===voice,'conditional voice projection');
+        wire++;const c={};callbacks.push(c);
+        const request={done(fn){c.done=fn;return request;},fail(fn){c.fail=fn;return request;},always(fn){c.always=fn;return request;},abort(){aborts++;}};
+        return request;
+    }}};
+    const api=new Function('window','document','$','settings','clearExpiry','paint','common','showError','key',source+'\nreturn {attach,detach,applySettings,pauseCard,activeCards};')(
+        w,doc,()=>$card,()=>JSON.parse(attrs.get('data-traffic-config')),()=>data.delete('traffic-snapshot'),()=>{},
+        {setState(){},responseData:r=>r.ok?r.data:null,errorMessage:()=>''},()=>{},r=>JSON.stringify([r.provider_id,r.agency_id,r.route_id]));
+    const finish=(i,ok=true,rows=[id])=>{const c=callbacks[i];if(ok)c.done({ok:true,data:{widget_id:17,evaluated_at:1796374102,routes:rows,providers:[],voice:{schema:1}}});else c.fail({},'error');c.always();};
+    api.attach(card);
+    const read=w.IGuguruTrafficRead;
+    const a=read.read(card),b=read.read(card);check(a===b&&wire===1,'join ordinary request');
+    finish(0);const snapshot=await a;check(snapshot===await read.read(card)&&read.isCurrent(card,snapshot)&&wire===1,'reuse snapshot');
+    const second={routes:[{...id,route_id:'002'}],display:{compact:false}};
+    api.applySettings($card,second);check(!read.isCurrent(card,snapshot)&&wire===2,'changed route invalidates old snapshot');
+    const pending=read.read(card);
+    api.applySettings($card,cfg);check(await pending===null&&wire===3&&aborts===1,'config replacement settles waiter');
+    finish(1,true,second.routes);check(!data.has('traffic-snapshot'),'late reply ignored');
+    const third=read.read(card);finish(2,false);check(await third===null,'error settles null');
+    check(await read.read(card)===null&&wire===3,'cooldown respected');
+    mono+=30001;
+    const fourth=read.read(card);check(wire===4,'ordinary read after cooldown');
+    doc.hidden=true;api.pauseCard($card,api.activeCards.get(card));
+    check(await fourth===null&&aborts===2,'hidden settles waiter');
+    check(await read.read(card)===null&&wire===4,'no hidden read');
+    doc.hidden=false;mono+=30001;const fifth=read.read(card);
+    check(wire===5,'resumed read');api.detach(card);
+    check(await fifth===null&&aborts===3,'detach settles waiter');
+    check(await read.read(card)===null,'detached no read');
+    voice=false;api.attach(card);finish(5);
+    check(wire===6,'ordinary nonvoice page remains compatible');
+    return n;
+}
+const utility=fs.readFileSync(path.join(__dirname,'../public/js/utility-widgets.js'),'utf8');
+const begin=utility.indexOf('    var AUTO_MS = 120000, MANUAL_MS = 30000, RESUME_MS = 60000;'),end=utility.indexOf('    function reconcile() {',begin);
+if(begin<0||end<0)throw Error('bridge anchors');
+(async()=>{const n=await tests(window=>vm.runInNewContext(source,{window,Intl,Date}));console.log('PASS: Voice traffic adapter ('+n+' assertions)');const b=await bridgeTests(utility.slice(begin,end));console.log('PASS: Voice traffic shared lifecycle ('+b+' assertions)');})().catch(e=>{console.error(e);process.exitCode=1;});

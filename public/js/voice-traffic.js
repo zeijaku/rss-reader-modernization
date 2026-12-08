@@ -101,8 +101,11 @@
         if(result.ok){
             // Revalidate at the moment of speech; a newer snapshot or changed
             // configuration invalidates the old answer, without starting I/O.
-            result.speechCheck=()=>bridge.isCurrent(ctx.card,snapshot)&&format(snapshot,req.params).ok&&
-                format(snapshot,req.params).speechText===result.speechText;
+            result.speechCheck=()=>{
+                if(!bridge.isCurrent(ctx.card,snapshot))return false;
+                const next=format(snapshot,req.params);
+                return next.ok&&next.speechText===result.speechText;
+            };
         }
         return result;
     }
