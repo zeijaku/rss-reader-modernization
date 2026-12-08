@@ -1,0 +1,74 @@
+'use strict';
+const fs=require('fs'),path=require('path'),vm=require('vm');
+const source=['voice-input.js','voice-parser.js'].map(n=>fs.readFileSync(path.join(__dirname,'../public/js',n),'utf8')).join('\n');
+function tests(load){
+    let count=0;const check=(v,msg)=>{if(!v)throw Error(msg);count++;};
+    const w={};load(w);const a=w.IGuguruVoiceParser;
+    const cases=[
+        ['今日の天気を教えて','weather.query',{period:'today',metric:'forecast'}],
+        ['今日 の 天気 を 教えてください。','weather.query',{period:'today',metric:'forecast'}],
+        ['明日の天気は？','weather.query',{period:'tomorrow',metric:'forecast'}],
+        ['あしたの気温を教えて','weather.query',{period:'tomorrow',metric:'temperature'}],
+        ['現在の気温は','weather.query',{period:'now',metric:'temperature'}],
+        ['ＷＥＡＴＨＥＲ','weather.query',{period:'today',metric:'forecast'}],
+        ['明日は傘が必要？','weather.query',{period:'tomorrow',metric:'umbrella'}],
+        ['今日傘いる？','weather.query',{period:'today',metric:'umbrella'}],
+        ['明日は雨が降りますか','weather.query',{period:'tomorrow',metric:'rain'}],
+        ['雨はいつから降る？','weather.query',{period:'today',metric:'rain'}],
+        ['明日の降水確率を教えて','weather.query',{period:'tomorrow',metric:'precipitation'}],
+        ['電車の運行状況は？','traffic.query',{metric:'status',mode:'rail',routeQuery:null}],
+        ['バスの遅延情報を教えて','traffic.query',{metric:'delay',mode:'bus',routeQuery:null}],
+        ['山陽本線の運行情報を確認して','traffic.query',{metric:'status',mode:'all',routeQuery:'山陽本線'}],
+        ['くれせんの運休情報は','traffic.query',{metric:'suspension',mode:'all',routeQuery:'呉線'}],
+        ['広電は遅れていますか','traffic.query',{metric:'delay',mode:'all',routeQuery:'広島電鉄'}],
+        ['アストラムラインは運休していますか','traffic.query',{metric:'suspension',mode:'all',routeQuery:'アストラムライン'}],
+        ['運行情報','traffic.query',{metric:'status',mode:'all',routeQuery:null}],
+        ['災害情報を確認して','disaster.query',{}],
+        ['現在の防災情報は','disaster.query',{}],
+        ['天気を更新して','widget.refresh',{}],['Weather Widgetを更新','widget.refresh',{}],
+        ['交通情報を再取得して','widget.refresh',{}],['トラフィックを表示して','widget.show',{}],
+        ['防災情報を表示して','widget.show',{}],['ディザスターをリフレッシュして','widget.refresh',{}],
+        ['タブ２を開いて','dashboard.switchTab',{tabIndex:1}],
+        ['第 三 の タブに切り替えてください','dashboard.switchTab',{tabIndex:2}],
+        ['1番目のタブに移動して','dashboard.switchTab',{tabIndex:0}],
+        ['タブ四を表示して','dashboard.switchTab',{tabIndex:3}]
+    ];
+    for(const [raw,intent,params] of cases){
+        const r=a.parse(raw);check(r.ok&&r.schema===1&&r.intent===intent,'intent '+raw);
+        check(JSON.stringify(r.params)===JSON.stringify(params),'params '+raw);
+        check(r.raw===raw&&a.describe(r).length>0,'raw/description '+raw);
+    }
+    const rejected=[
+        ['天気を更新しないで','negated'],['タブ2を開かないで','negated'],
+        ['災害情報は不要','negated'],['天気ではなく交通情報','negated'],
+        ['電車は遅れてないですか','negated'],
+        ['天気を更新して、運行情報も更新して','ambiguous'],
+        ['天気を更新して\nタブ2を開いて','ambiguous'],
+        ['天気を更新して。そしてタブ2を開いて','ambiguous'],
+        ['「天気を更新して」','ambiguous'],['天気\u200bを更新して','ambiguous'],
+        ['タブ2または3を開いて','ambiguous'],['天気と運行情報を教えて','unsupported'],
+        ['天気を更新してタブ2を開いて','unsupported'],['タブ0を開いて','unsupported'],
+        ['タブ5を開いて','unsupported'],['タブ12を開いて','unsupported'],
+        ['タブ2','unsupported'],['タブ2の天気を教えて','unsupported'],
+        ['今日と明日の天気を教えて','unsupported'],['明後日の天気を教えて','unsupported'],
+        ['広島の天気を教えて','unsupported'],['現在の降水確率','unsupported'],
+        ['現在の傘が必要','unsupported'],['架空線の運行情報','unsupported'],
+        ['山陽本線を更新しろ','unsupported'],['全てのWidgetを更新して','unsupported'],
+        ['天気を削除して','unsupported'],['メールを送って','unsupported'],
+        ['3 d プリンターの記事を探して','unsupported'],
+        ['天気を更新していいですか','unsupported'],['もし雨ならタブ2を開いて','unsupported'],
+        ['<img src=x>','unsupported'],['alert(1)','unsupported'],
+        ['constructor','unsupported'],['__proto__','unsupported'],['','empty-text'],
+        ['あ'.repeat(601),'too-long']
+    ];
+    for(const [raw,code] of rejected){
+        const r=a.parse(raw);check(!r.ok&&r.code===code&&!('intent'in r)&&!('params'in r),'reject '+raw+' '+r.code);
+        check(a.describe(r).length>0,'reject message');
+    }
+    for(const v of [null,1,{},undefined])check(!a.parse(v).ok,'invalid type');
+    const r=a.parse('タブ２を開いて');r.params.tabIndex=99;check(a.parse('タブ２を開いて').params.tabIndex===1,'fresh result');
+    load(w);check(w.IGuguruVoiceParser===a,'singleton');
+    return count;
+}
+const count=tests(window=>vm.runInNewContext(source,{window}));
+console.log('PASS: Voice command parser ('+count+' assertions)');

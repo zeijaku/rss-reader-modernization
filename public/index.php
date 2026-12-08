@@ -479,7 +479,7 @@ function search_feed_form_fields(string $prefix): string
       </div>
       <div class="modal-body">
         <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
-        <p class="small">音声認識または文字入力で命令を入力できます。現在は入力確認まで対応し、命令はまだ実行しません。</p>
+        <p class="small">音声認識または文字入力で命令を入力できます。現在は命令の解析まで対応し、命令はまだ実行しません。</p>
         <div class="form-check mb-3">
           <input class="form-check-input" type="checkbox" id="voiceAssistantConsent" data-voice-consent>
           <label class="form-check-label" for="voiceAssistantConsent">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があることを確認しました。</label>
@@ -503,6 +503,8 @@ function search_feed_form_fields(string $prefix): string
         <div class="mt-3" data-voice-preview hidden>
           <p class="fw-semibold mb-1">確定した入力（未実行）</p>
           <div class="text-break" data-voice-confirmed style="white-space: pre-wrap;"></div>
+          <p class="fw-semibold mt-2 mb-1">命令の解析結果（未実行）</p>
+          <div class="text-break" data-voice-analysis role="status" aria-live="polite"></div>
         </div>
         <p class="small mt-3 mb-0" data-voice-note>入力はこのパネル内だけに表示し、保存・送信・命令実行は行いません。起動ショートカット：Alt+Shift+V</p>
         <details class="voice-assistant-settings mt-3" data-voice-settings>
@@ -718,6 +720,7 @@ function search_feed_form_fields(string $prefix): string
 <script src="<?php echo app_html(app_asset_url('js/voice-synthesis.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-settings.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-input.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-parser.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-assistant.js')); ?>"></script>
 <?php endif; ?>
 <?php if ($showOpenaiWidget): ?>

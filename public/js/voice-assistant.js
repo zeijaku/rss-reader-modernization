@@ -7,8 +7,8 @@
     const get=n=>modal.querySelector('[data-voice-'+n+']');
     const status=get('state'),consent=get('consent'),result=get('result'),interim=get('interim');
     const start=get('start'),stop=get('stop'),cancel=get('cancel'),test=get('test'),clear=get('clear');
-    const input=window.IGuguruVoiceInput;
-    const confirm=get('confirm'),preview=get('preview'),confirmed=get('confirmed');
+    const input=window.IGuguruVoiceInput,parser=window.IGuguruVoiceParser;
+    const confirm=get('confirm'),preview=get('preview'),confirmed=get('confirmed'),analysis=get('analysis');
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
     const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');
     const volume=get('volume'),rate=get('rate'),pitch=get('pitch'),remember=get('remember'),settingsStatus=get('settings-status');
@@ -65,14 +65,17 @@
         'voice-unavailable':'選択した音声を利用できません。音声設定を確認してください。'
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
-    function clearConfirmed(){confirmed.textContent='';preview.hidden=true;}
+    function clearConfirmed(){confirmed.textContent='';analysis.textContent='';preview.hidden=true;}
     function confirmInput(){
         if(!visible||own||document.hidden||!input)return;
         if(audio&&audio.state().state!=='IDLE')return;
         const prepared=input.prepare(result.value);
         if(!prepared.ok){notice='空欄または入力範囲を確認してください。';refresh();return;}
-        confirmed.textContent=prepared.text;preview.hidden=false;
-        notice='入力確定（命令は未実行）';refresh();
+        const parsed=parser?.parse(result.value);
+        confirmed.textContent=prepared.text;
+        analysis.textContent=parsed?parser.describe(parsed):'命令解析を利用できません。';
+        preview.hidden=false;
+        notice=parsed?.ok?'命令解析完了（命令は未実行）':'入力確定（対応する命令を確認してください）';refresh();
     }
     function refresh(){
         const shared=audio?audio.state():{state:'IDLE',owner:null};
