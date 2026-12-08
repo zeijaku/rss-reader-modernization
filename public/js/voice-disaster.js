@@ -25,12 +25,21 @@
             v.categories.some(c=>!own(categories,c))||new Set(v.categories).size!==v.categories.length||
             !Array.isArray(d.categories)||JSON.stringify(d.categories)!==JSON.stringify(v.categories)||
             !Array.isArray(v.regions)||v.regions.length<1||v.regions.length>10||
-            !v.regions.every(r=>r&&['office','primary','group','municipality'].includes(r.scope)&&typeof r.code==='string'&&/^\d{1,16}$/.test(r.code)&&typeof r.name==='string'&&(r.name===''||validText(r.name,100)))||
+            !v.regions.every(r=>r&&['office','primary','group','municipality'].includes(r.scope)&&typeof r.code==='string'&&(r.scope==='municipality'?/^\d{7}$/:/^\d{6}$/).test(r.code)&&typeof r.name==='string'&&(r.name===''||validText(r.name,100)))||
             !Array.isArray(v.items)||v.items.length>24||!Number.isSafeInteger(v.item_count)||v.item_count<v.items.length||
             v.items_truncated!==(v.item_count>v.items.length)||v.summary_truncated!==(v.item_count>4)||
             !Number.isSafeInteger(v.invalid_item_count)||v.invalid_item_count<0||typeof v.history_conflict!=='boolean')return unavailable();
         if(!left)return fail('防災情報の再確認期限を過ぎています。Disaster Widgetで再取得してください。現在の警報や安全は判断できません。');
         let partial=v.data_status!=='retrieved'||v.history_status!=='stored'||v.history_conflict||v.invalid_item_count>0||v.items_truncated;
+        // Even partial groups can contain a valid source with an earlier
+        // deadline. Reject a contradictory recheck window, not just its label.
+        for(const g of Object.values(v.sources||{})){
+            for(const [feed,s] of Object.entries(g?.sources||{})){
+                if(s?.data_status!=='retrieved')continue;
+                const ttl=feed.endsWith('_l.xml')?3600:60;
+                if(!stamp(s.fetched_at)||s.fetched_at>v.evaluated_at||s.recheck_at!==s.fetched_at+ttl||s.recheck_at<v.valid_until)return unavailable();
+            }
+        }
         for(const c of v.categories){
             const g=v.sources?.[groups[c]];
             if(g?.data_status!=='retrieved'||g.limited!==false||g.complete!==false||!g.sources||!Object.keys(g.sources).length){partial=true;continue;}
@@ -39,7 +48,7 @@
                 if(s?.data_status!=='retrieved'||!stamp(s.fetched_at)||s.fetched_at>v.evaluated_at||s.recheck_at!==s.fetched_at+ttl||s.recheck_at<v.valid_until)partial=true;
             }
         }
-        const revisions=new Set(),lines=[];
+        const revisions=new Set(),lines=[],speechLines=[];
         for(const r of v.items){
             if(!r||!v.categories.includes(r.category)||!states.includes(r.state)||!['発表','訂正','取消'].includes(r.info_type)||
                 !['retrieved','partial','stale','unknown'].includes(r.data_status)||!['matched','related','unconfirmed'].includes(r.region_match)||
@@ -66,7 +75,19 @@
             // Official title is quoted evidence; cancellation/expiry is not clearance.
             if(!history&&!expired&&r.info_type!=='取消'&&!['cancelled','lifted'].includes(r.state)&&r.official&&
                 validText(r.official.max_intensity,128)&&r.category==='earthquake')line+='電文記載の最大震度：'+r.official.max_intensity+'。';
-            lines.push(line);
+            // The server's bounded summary may contain the actual tsunami
+            // areas, hypocenter, river classification, etc. Quote it as dated
+            // evidence; never replay superseded descriptions on cancellation.
+            if(!history&&!expired&&r.info_type!=='取消'&&!['cancelled','lifted'].includes(r.state)&&r.summary&&r.summary!==r.title){
+                if(validText(r.summary,260)){
+                    const detail='電文要約：'+r.summary+'。';
+                    lines.push(line+detail);
+                    speechLines.push(line+detail);
+                    continue;
+                }
+                partial=true;
+            }
+            lines.push(line);speechLines.push(line);
         }
         const regionNames=v.regions.map(r=>r.name||r.scope+':'+r.code).join('、');
         const header=time(v.evaluated_at)+'時点の防災情報。登録地域：'+regionNames+'。対象：'+v.categories.map(c=>categories[c]).join('、')+'。';
@@ -78,7 +99,7 @@
         if(v.invalid_item_count)text+='\n検証できず除外された電文：'+v.invalid_item_count+'件。';
         text+='\n'+safety;
         let speech=time(v.evaluated_at)+'時点の防災情報。'+(partial?'一部未確認です。':'取得範囲の情報です。')+v.item_count+'件の電文情報。',spoken=0;
-        for(const line of lines.slice(0,4)){if(speech.length+line.length+safety.length+45>600)break;speech+=line;spoken++;}
+        for(const line of speechLines.slice(0,4)){if(speech.length+line.length+safety.length+45>600)break;speech+=line;spoken++;}
         if(spoken<v.item_count)speech+='ほか'+(v.item_count-spoken)+'件は画面をご確認ください。';
         speech+=safety;
         return {ok:true,text,speechText:speech,speechValidForMs:Math.floor(Math.min(60000,left))};

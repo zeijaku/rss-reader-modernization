@@ -12,6 +12,10 @@ async function tests(load,bridgeSource){
     check(fmt().ok&&fmt().text.includes('レベル４大雨危険警報'),'official title');
     check(fmt().text.includes('広島市中区')&&fmt().text.includes('登録地域一致'),'area');
     check(fmt().speechText.includes('公式情報に従って'),'safety');
+    check(fmt(fixture([{...row,summary:'広島市中区：大雨危険警報'}])).text.includes('電文要約：広島市中区'),'actual summary');
+    check(!fmt(fixture([{...row,summary:'旧警報要約',state:'cancelled',info_type:'取消'}])).text.includes('旧警報要約'),'cancel omits superseded summary');
+    const early=fixture();early.data.voice.sources.weather.data_status='partial';early.data.voice.sources.weather.sources['regular.xml']={data_status:'retrieved',fetched_at:now-10,recheck_at:now+50};check(!fmt(early).ok,'partial source earlier deadline');
+    const malformedRegion=fixture();malformedRegion.data.voice.regions[0].code='123';check(!fmt(malformedRegion).ok,'scope code length');
     check(!fmt().text.includes('優先度4'),'not official level');
     check(fmt(fixture([])).ok&&fmt(fixture([])).text.includes('0件')&&fmt(fixture([])).text.includes('安全を意味しません'),'empty not safe');
     check(fmt(fixture([{...row,historical:true,state:'unconfirmed',data_status:'unknown'}])).text.includes('解除を意味しません'),'history');
