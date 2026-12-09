@@ -1,0 +1,53 @@
+name: V1.61.0 verified package export
+on:
+  push:
+    branches: ['package/v1.61.0-081a620b']
+    paths: ['.github/workflows/export-v161-081a620b.yml']
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '081a620b080f732e68ba22880bea1e732eb4c81c'
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_sqlite, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Build and verify packages from exact CI-approved commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '081a620b080f732e68ba22880bea1e732eb4c81c'
+          python3 tools/check_release_ready.py --release 1.61.0
+          bash tools/build_mail_dependencies.sh build/mail
+          mkdir -p dist
+          python3 tools/build_release_package.py --release 1.61.0 --mode final --mail-dependencies-dir build/mail --output-dir dist
+          python3 tools/verify_release_package.py --release 1.61.0 --require-mail-dependencies dist/rss-reader-modernization-1.61.0.zip dist/rss-reader-modernization-1.61.0.zip.sha256
+          python3 tools/build_complete_package.py --release 1.61.0 --output-dir dist
+          python3 tools/verify_complete_package.py --release 1.61.0 dist/rss-reader-modernization-1.61.0-complete.zip dist/rss-reader-modernization-1.61.0-complete.zip.sha256
+          (cd dist && sha256sum -c rss-reader-modernization-1.61.0.zip.sha256 && sha256sum -c rss-reader-modernization-1.61.0-complete.zip.sha256)
+          printf 'Candidate only; not a published release. Source commit: 081a620b080f732e68ba22880bea1e732eb4c81c\nCI: https://github.com/zeijaku/rss-reader-modernization/actions/runs/48212994247\n' > dist/REVIEW_ONLY.txt
+      - name: Save verified review ZIPs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: V1.61.0-081a620b-review-packages
+          path: |
+            dist/rss-reader-modernization-1.61.0.zip
+            dist/rss-reader-modernization-1.61.0.zip.sha256
+            dist/rss-reader-modernization-1.61.0-complete.zip
+            dist/rss-reader-modernization-1.61.0-complete.zip.sha256
+            dist/REVIEW_ONLY.txt
+          if-no-files-found: error
+          retention-days: 30
