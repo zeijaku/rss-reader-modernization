@@ -131,7 +131,7 @@ jobs:
   calendar_transfer_browser:
     name: Calendar transfer desktop/mobile browser
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -177,6 +177,7 @@ jobs:
           node tests/test_current_openai_chat_browser.js
           node tests/test_current_voice_assistant_browser.js
           node tests/test_current_ui_readability_browser.js
+          node tests/test_current_settings_tabs_browser.js
           node tests/test_current_article_openai_browser.js
           node tests/test_current_openai_drawer_browser.js
 
@@ -196,6 +197,27 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends mariadb-server
           fi
+      - name: Verify remaining MariaDB contracts without optional-tool skips
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v mariadbd
+          command -v mariadb-install-db
+          for test in \
+            test_current_fresh_install_schema_mariadb.sh \
+            test_current_feed_category_mariadb.sh \
+            test_v1_33_d_mariadb_migration.sh \
+            test_v1_44_a_calendar_source_mariadb.sh \
+            test_v1_44_b_calendar_location_mariadb.sh \
+            test_current_calendar_deadline_mariadb.sh; do
+            echo "== $test =="
+            sh "tests/$test" | tee "$RUNNER_TEMP/$test.log"
+            if grep -Eq 'SKIP [1-9][0-9]*|SKIP:' "$RUNNER_TEMP/$test.log"; then
+              echo "Unexpected skip: $test" >&2
+              exit 1
+            fi
+            grep -Eq 'RESULT: PASS [1-9][0-9]* / FAIL 0 / SKIP 0' "$RUNNER_TEMP/$test.log"
+          done
       - name: Verify fresh schema and repeatable Migration 037
         env:
           REQUIRE_CALENDAR_TRANSFER_MARIADB: '1'
