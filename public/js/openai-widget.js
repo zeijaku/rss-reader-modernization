@@ -30,16 +30,19 @@
             || ['openai_not_configured', 'openai_key_rejected', 'openai_model_unavailable'].includes(error?.code);
     }
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const speechErrors = {
-        'audio-capture': 'マイクが見つかりません。接続を確認してください。',
-        'not-allowed': 'ブラウザーのサイト設定でマイクを許可してください。',
-        'service-not-allowed': '音声認識サービスを利用できません。',
-        'no-speech': '音声を認識できませんでした。',
-        'language-not-supported': 'このブラウザーは日本語の音声入力に対応していません。',
-        network: '音声認識サービスに接続できませんでした。'
+    const voice = window.IGuguruVoiceEngine;
+    const voiceStartErrors = {
+        'insecure-context': '音声入力にはHTTPS接続が必要です。',
+        unsupported: 'このブラウザーは音声入力に対応していません。',
+        'policy-blocked': 'このページではマイクの使用が制限されています。',
+        busy: '別のWidgetで音声入力中です。',
+        'synthesis-busy': '読み上げ中のため音声入力を開始できません。',
+        'native-busy': '読み上げ中のため音声入力を開始できません。',
+        'audio-blocked': '音声機能の終了を確認できません。ページを再読み込みしてください。',
+        'audio-unavailable': '音声入力を利用できません。ページを再読み込みしてください。',
+        'stop-timeout': '音声認識の終了を確認できません。ページを再読み込みしてください。',
+        'page-hidden': '画面が非表示のため音声入力を開始できません。'
     };
-    let microphoneInUse = false;
     // Match code and Markdown links before looking for bare URLs.
     const inlinePattern = new RegExp([
         /\\(?<escaped>[\\\x60*_[\]{}()!#>.+|-])/,
@@ -287,8 +290,7 @@
         let active = '';
         let busy = false;
         let speech = null;
-        let speechStarted = false;
-        let stoppingSpeech = false;
+        let speechState = 'IDLE';
         let usage = null;
         let usagePinned = false;
         let creditExhausted = false;
@@ -337,6 +339,8 @@
         function syncControls() {
             const canType = !busy && state?.can_send && Boolean(active);
             const locked = busy || speech !== null;
+            // Boolean only: include inactive thread drafts/attachments, never expose their contents.
+            card.setAttribute('data-voice-navigation-blocked',String(locked||prompt.value.length>0||attachments.size>0||Array.from(drafts.values()).some(v=>v.length>0)));
             const length = encoder.encode(prompt.value.trim()).length;
             refresh.disabled = locked;
             settings.disabled = locked || !state;
@@ -351,10 +355,10 @@
             send.disabled = !canType || locked || length === 0 || length > 4000;
             attach.disabled = !canType || locked;
             renderAttachment(locked);
-            mic.disabled = !canType || stoppingSpeech;
+            mic.disabled = !canType || speechState === 'STOPPING' || speechState === 'BLOCKED';
             const micLabel = speech ? '音声入力を停止' : '音声入力';
             mic.setAttribute('aria-label', micLabel);
-            mic.title = micLabel;
+            mic.title = speech ? micLabel : '音声入力（ブラウザーの音声サービスに送信される場合があります）';
             mic.setAttribute('aria-pressed', String(speech !== null));
             micIcon.classList.toggle('fa-microphone', !speech);
             micIcon.classList.toggle('fa-stop', !!speech);
@@ -362,81 +366,53 @@
 
         function releaseSpeech() {
             speech = null;
-            speechStarted = false;
-            stoppingSpeech = false;
-            microphoneInUse = false;
+            speechState = 'IDLE';
             syncControls();
         }
 
         function toggleSpeech() {
+            if (!voice) return showStatus('音声入力を利用できません。ページを再読み込みしてください。');
             if (speech) {
-                const recognition = speech;
-                if (!speechStarted) {
-                    releaseSpeech();
-                    showStatus(shortcut);
-                    recognition.abort();
-                    return;
-                }
-                stoppingSpeech = true;
-                syncControls();
-                showStatus('音声を文字に変換中…');
-                try {
-                    recognition.stop();
-                } catch {
-                    releaseSpeech();
-                    showStatus('音声入力を終了しました。');
-                }
+                if (speechState === 'STARTING') voice.abort(speech.id);
+                else if (speechState === 'LISTENING') voice.stop(speech.id);
                 return;
             }
-            if (!window.isSecureContext) return showStatus('音声入力にはHTTPS接続が必要です。');
-            if (typeof SpeechRecognition !== 'function') return showStatus('このブラウザーは音声入力に対応していません。');
-            const policy = document.permissionsPolicy || document.featurePolicy;
-            if (policy?.allowsFeature?.('microphone') === false) return showStatus('このページではマイクの使用が制限されています。');
-            if (microphoneInUse) return showStatus('別のWidgetで音声入力中です。');
-
-            let recognition;
-            try {
-                recognition = new SpeechRecognition();
-            } catch {
-                return showStatus('このブラウザーで音声入力を開始できませんでした。');
-            }
-            const transcripts = [];
-            recognition.lang = 'ja-JP';
-            recognition.onstart = () => {
-                if (speech !== recognition) return;
-                speechStarted = true;
-                showStatus('聞き取り中… もう一度押すと停止します');
-            };
-            recognition.onresult = event => {
-                for (let index = event.resultIndex; index < event.results.length; index++) {
-                    if (event.results[index].isFinal) transcripts[index] = event.results[index][0].transcript.trim();
+            if (mic.disabled || busy || !state?.can_send || !active) return;
+            // Capture the intended draft, not a subsequently selected conversation.
+            const owner = {id:null, thread:active};
+            speech = owner;
+            const started = voice.start({
+                mode:'dictation',
+                continuous:false,
+                onState(next) {
+                    if (speech !== owner) return;
+                    if (next.sessionId !== null) {
+                        if (owner.id !== null && owner.id !== next.sessionId) return;
+                        owner.id = next.sessionId;
+                    }
+                    speechState = next.state;
+                    if (next.state === 'STARTING') showStatus('マイクの開始を待っています…');
+                    else if (next.state === 'LISTENING') showStatus('聞き取り中… もう一度押すと停止します');
+                    else if (next.state === 'STOPPING') showStatus('音声を文字に変換中…');
+                    syncControls();
+                },
+                onComplete(result) {
+                    if (speech !== owner || owner.id !== result.sessionId) return;
+                    releaseSpeech();
+                    if (result.outcome !== 'success') {
+                        showStatus(result.code === 'aborted' ? (creditExhausted ? creditMessage : shortcut) : result.message);
+                        return;
+                    }
+                    if (active !== owner.thread || busy || !state?.can_send || !card.isConnected || document.hidden) return;
+                    const separator = prompt.value && !/\s$/.test(prompt.value) ? '\n' : '';
+                    prompt.value += separator + result.transcript;
+                    prompt.dispatchEvent(new Event('input', {bubbles: true}));
+                    prompt.focus();
                 }
-            };
-            recognition.onerror = event => {
-                if (speech !== recognition) return;
+            });
+            if (!started.ok && speech === owner) {
                 releaseSpeech();
-                showStatus(speechErrors[event.error] || '音声入力を開始または継続できませんでした。');
-            };
-            recognition.onend = () => {
-                if (speech !== recognition) return;
-                releaseSpeech();
-                const transcript = transcripts.filter(Boolean).join(' ');
-                if (!transcript) return showStatus('音声を認識できませんでした。');
-                const separator = prompt.value && !/\s$/.test(prompt.value) ? '\n' : '';
-                prompt.value += separator + transcript;
-                prompt.dispatchEvent(new Event('input', {bubbles: true}));
-                prompt.focus();
-            };
-
-            speech = recognition;
-            microphoneInUse = true;
-            showStatus('マイクの開始を待っています…');
-            syncControls();
-            try {
-                recognition.start();
-            } catch {
-                releaseSpeech();
-                showStatus('音声入力を開始できませんでした。');
+                showStatus(voiceStartErrors[started.code] || '音声入力を開始できませんでした。');
             }
         }
 
@@ -658,13 +634,6 @@
         });
         refresh.addEventListener('click', reload);
         mic.addEventListener('click', toggleSpeech);
-        window.addEventListener('pagehide', () => {
-            if (!speech) return;
-            const recognition = speech;
-            releaseSpeech();
-            showStatus(shortcut);
-            recognition.abort();
-        });
         create.addEventListener('click', async () => {
             const data = await request('new', {}, '会話を作成中…');
             if (data) { acceptState(data); prompt.focus(); }

@@ -1,0 +1,65 @@
+/* Shared voice controls; preserve the Navbar's 56px row and theme colors. */
+.app-navbar .app-voice-button {
+    display: inline-flex;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: .375rem;
+    background: transparent;
+    color: var(--bs-navbar-color, inherit);
+    padding: 0;
+}
+.app-navbar .app-voice-button:hover,
+.app-navbar .app-voice-button:focus-visible {
+    background: rgba(127,127,127,.16);
+    color: var(--bs-navbar-hover-color, inherit);
+}
+.voice-assistant-modal .modal-content {
+    color: var(--bs-body-color, #212529);
+    background-color: var(--bs-body-bg, #fff);
+}
+.voice-assistant-modal .voice-assistant-state {
+    border-inline-start: 3px solid currentColor;
+    padding: .5rem .75rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.voice-assistant-modal .voice-assistant-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+.voice-assistant-modal .voice-assistant-controls > button {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+}
+.voice-assistant-modal .voice-assistant-interim,
+.voice-assistant-modal textarea {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.voice-assistant-modal .voice-assistant-interim {
+    max-height: 6rem;
+    overflow-y: auto;
+}
+.voice-assistant-modal .btn-close {
+    min-width: 24px;
+    min-height: 24px;
+}
+@media (max-width:575.98px) {
+    .voice-assistant-modal .modal-dialog { margin: .5rem; }
+    .voice-assistant-modal .voice-assistant-controls > button { flex: 1 1 auto; }
+}
+
+.voice-assistant-settings { border-top:1px solid var(--bs-border-color,currentColor); padding-top:.75rem; }
+.voice-assistant-settings > summary { cursor:pointer; min-height:44px; padding:.5rem 0; font-weight:600; }
+.voice-assistant-settings fieldset { min-width:0; }
+.voice-assistant-settings .form-select, .voice-assistant-settings .form-control { min-width:0; max-width:100%; }
+
+/* Focused voice display target; no permanent layout or motion change. */
+.voice-widget-target { scroll-margin-top: 5rem; }
+.voice-widget-target:focus { outline: 2px solid var(--bs-primary, currentColor); outline-offset: 2px; }

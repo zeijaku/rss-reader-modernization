@@ -1,0 +1,371 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const {chromium}=require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES?path.join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES,'playwright'):'playwright');
+const root=path.resolve(__dirname,'..');
+const index=fs.readFileSync(path.join(root,'public/index.php'),'utf8');
+const source=index.slice(index.indexOf('<header class="app-header">'),index.indexOf('<div class="modal fade notification-center-modal"'));
+const gate=index.slice(index.indexOf('$currentUserId = app_session_user_id();'),index.indexOf("if ($tabParam === 'stock')"));
+const phpGate="function app_session_user_id(){return $GLOBALS['uid'];} function user_ui_config($v){return [];} function app_safe_ui_config($v){return [];} function default_ui_config(){return [];} function app_tab_from_query($v){return $GLOBALS['tab'];} function openai_widget_allowed_user($v){return $v===7;} $uid=json_decode($argv[1]); $tab=json_decode($argv[2]); eval(stream_get_contents(STDIN)); echo json_encode([$showVoiceAssistant,$showOpenaiWidget]);";
+for(const [uid,tab,expected] of [[null,0,[false,false]],[2,0,[true,false]],[7,3,[true,true]],[2,'settings',[false,false]],[7,'stock',[false,false]],[2,4,[false,false]]]){
+    const v=JSON.parse(execFileSync('php',['-r',phpGate,JSON.stringify(uid),JSON.stringify(tab)],{input:gate,encoding:'utf8'}));
+    assert.deepEqual(v,expected);
+}
+function navbar(enabled){
+    const php="function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');} $showVoiceAssistant=$argv[1]==='1'; $currentUserId=2; $navbarBackground='dark';$navbarScheme='dark';$currentViewName='長いダッシュボードの名前';$ui=[];for($i=1;$i<=4;$i++){$ui['conf_style_navlink'.$i]='';} eval('?>'.stream_get_contents(STDIN));";
+    return execFileSync('php',['-r',php,enabled?'1':'0'],{input:source,encoding:'utf8'});
+}
+const markup=navbar(true);
+assert(!navbar(false).includes('data-voice-open'));
+assert(!navbar(false).includes('id="voiceAssistantModal"'));
+const themes=['bootstrap-5.3.8.min.css','bootstrap-flatly-5.3.8.min.css','bootstrap-journal-5.3.8.min.css','bootstrap-minty-5.3.8.min.css','bootstrap-sketchy-5.3.8.min.css','bootstrap-slate-5.3.8.min.css','bootstrap-solar-5.3.8.min.css','bootstrap-yeti-5.3.8.min.css'];
+function fontKey(url){
+    // Chromium may serialize the pipe in the legacy Sketchy font query.
+    return String(url).replace(/%7c/gi,'|');
+}
+function themeFontImports(css){
+    return new Set(Array.from(css.matchAll(/@import\s+url\(\s*['"]?(https:\/\/fonts\.googleapis\.com\/[^'")\s]+)['"]?\s*\)/g),m=>fontKey(m[1])));
+}
+function expectedFontRequest(request,imports){
+    return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
+}
+function html(theme,tab='0'){
+    return ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-dashboard','voice-assistant','jquery-3.7.1.min','dashboard-tab-swipe'].map(x=>'<script src="/js/'+x+'.js"></script>') .join('')+'</body></html>').replaceAll('data-dashboard-current-tab="0"','data-dashboard-current-tab="'+tab+'"').replaceAll('data-dashboard-widget-location="0"','data-dashboard-widget-location="'+tab+'"');
+}
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
+ const failures=[];
+ try{
+  for(const theme of themes)for(const width of [320,1280]){
+   // Existing Bootswatch themes import font CSS. Stub only the exact imports
+   // declared by this theme; do not allow real network access or ignore other requests.
+   const imports=themeFontImports(fs.readFileSync(path.join(root,'public/css',theme),'utf8'));
+   const context=await browser.newContext({viewport:{width,height:720},reducedMotion:'reduce'});
+   try{
+    const page=await context.newPage(),errors=[],requests=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.addInitScript(()=>{
+     // Visibility can precede Bootstrap's shown event, which restores the
+     // Assistant settings and consent. Observe the actual lifecycle, even
+     // after reload, rather than sleeping or changing the application state.
+     window.voicePanelPhase='hidden';
+     window.voicePolls=new Set();
+     const setIntervalOriginal=window.setInterval.bind(window),clearIntervalOriginal=window.clearInterval.bind(window);
+     window.setInterval=(fn,delay,...args)=>{const id=setIntervalOriginal(fn,delay,...args);if(delay===250)voicePolls.add(id);return id;};
+     window.clearInterval=id=>{voicePolls.delete(id);return clearIntervalOriginal(id);};
+     for(const [event,phase] of [['show.bs.modal','showing'],['shown.bs.modal','shown'],['hide.bs.modal','hiding'],['hidden.bs.modal','hidden']]){
+        document.addEventListener(event,e=>{
+            if(e.target?.id==='voiceAssistantModal')window.voicePanelPhase=phase;
+        },true);
+     }
+     let weatherSnapshot=null;
+     window.IGuguruWeatherRead={read(card){
+        window.weatherReads=(window.weatherReads||0)+1;
+        if(card.dataset.dashboardWidgetId!=='17')throw Error('wrong card');
+        const now=new Date(),zone='Asia/Tokyo',p=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+        const today=['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-');
+        const tomorrow=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+        const updated=now.toISOString().replace(/\.\d{3}Z$/,'Z'),asOf=today+'T00:00';
+        const day=date=>({date,condition:'晴れ',temperature_max_c:18,temperature_min_c:5,precipitation_probability_percent:20,rain:{as_of:asOf,status:'low',coverage_complete:true,umbrella_advice:'not_needed'}});
+        weatherSnapshot={timezone:zone,updated_at:updated,stale:false,forecast_context:{local_date:today,reference_date:today,date_status:'same_day'},voice:{schema:1,type:'weather',language:'ja-JP',timezone:zone,location_name:'広島',stale:false,reference_date:today,date_status:'same_day',current:{as_of:asOf,condition:'晴れ',temperature_c:12},today:day(today),tomorrow:day(tomorrow)}};
+        return Promise.resolve(weatherSnapshot);
+     },isCurrent(card,snapshot){return card.isConnected&&snapshot===weatherSnapshot&&!window.invalidateWeather;}};
+     let trafficSnapshot=null;
+     window.IGuguruTrafficRead={read(card){
+        window.trafficReads=(window.trafficReads||0)+1;
+        if(card.dataset.dashboardWidgetId!=='18')throw Error('wrong traffic card');
+        const now=Math.floor(Date.now()/1000),id={provider_id:'jr_west',agency_id:'jr_west',route_id:'sanyo_hiroshima'};
+        const row={...id,provider_name:'JR西日本',route_name:'山陽本線（広島地区）',status:'delayed',data_status:'fresh',max_delay_minutes:null,observed_at:now,valid_until:now+901,sources:{rail_status:{state:'fresh',observed_at:now,valid_until:now+901}}};
+        trafficSnapshot={started:{wall:Date.now(),mono:performance.now()},cfg:{routes:[id]},data:{evaluated_at:now,routes:[id],voice:{schema:1,locale:'ja-JP',timezone:'Asia/Tokyo',evaluated_at:now,valid_until:now+901,routes:[row]}}};
+        return Promise.resolve(trafficSnapshot);
+     },isCurrent(card,snapshot){return card.isConnected&&snapshot===trafficSnapshot&&!window.invalidateTraffic;}};
+     let disasterSnapshot=null;
+     window.IGuguruDisasterRead={read(card){
+        window.disasterReads=(window.disasterReads||0)+1;
+        if(card.dataset.dashboardWidgetId!=='19')throw Error('wrong disaster card');
+        const now=Math.floor(Date.now()/1000),categories=['weather'];
+        const items=window.disasterEmpty?[]:[{category:'weather',state:'warning_reported',info_type:'発表',data_status:'retrieved',region_match:'matched',historical:false,expired:false,automatic_delivery_allowed:false,priority_kind:'presentation_only',priority:4,reported_at:now-10,title:'レベル４大雨危険警報（テスト）',revision_id:'test-revision',official_valid_until:null}];
+        disasterSnapshot={started:{wall:Date.now(),mono:performance.now()},data:{widget_id:19,categories,voice:{schema:1,type:'disaster',language:'ja-JP',locale:'ja-JP',timezone:'Asia/Tokyo',evaluated_at:now,valid_until:now+60,valid_until_kind:'recheck_deadline',data_status:'retrieved',complete:false,automatic_delivery_allowed:false,regions:[{scope:'municipality',code:'3410100',name:'広島市中区'}],categories,sources:{weather:{data_status:'retrieved',limited:false,complete:false,sources:{'regular.xml':{data_status:'retrieved',fetched_at:now,recheck_at:now+60}}}},history_status:'stored',history_conflict:false,item_count:items.length,items_truncated:false,summary_truncated:false,invalid_item_count:0,items}}};
+        return Promise.resolve(disasterSnapshot);
+     },isCurrent(card,snapshot){return card.isConnected&&snapshot===disasterSnapshot&&!window.invalidateDisaster;}};
+     window.widgetRefreshes=[];
+     for(const [name,id] of [['Weather','17'],['Traffic','18'],['Disaster','19']]){
+        const bridge=window['IGuguru'+name+'Read'];
+        bridge.refresh=card=>{
+            if(card.dataset.dashboardWidgetId!==id)throw Error('wrong refresh target');
+            window.widgetRefreshes.push(name);
+            if(window.blockRefresh)return {kind:'blocked'};
+            return {kind:'started',task:bridge.read(card)};
+        };
+     }
+     window.SpeechRecognition=undefined;
+     window.webkitSpeechRecognition=class{
+      start(){window.rec=this;this.onstart();}
+      stop(){this.onresult({results:[Object.assign([{transcript:'今日の天気を教えて'}],{isFinal:true})]});this.onend();}
+      abort(){window.lastAborted=this;this.onend();}
+     };
+     Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
+      speaking:false,pending:false,paused:false,getVoices(){return window.testVoices||[{voiceURI:'test',name:'日本語',lang:'ja-JP',localService:true},{voiceURI:'remote',name:'外部音声',lang:'ja-JP',localService:false}];},
+      speak(u){window.utterance=u;this.speaking=true;u.onstart();},
+      cancel(){this.speaking=false;this.pending=false;}
+     }});
+     window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+    });
+    await context.route('**/*',async route=>{
+     const u=new URL(route.request().url());
+     if(u.hostname!=='voice.test'){
+      if(expectedFontRequest(route.request(),imports))return route.fulfill({status:200,contentType:'text/css',body:'/* deterministic offline theme font fixture */'});
+      requests.push(u.href);return route.abort();
+     }
+     if(route.request().method()!=='GET'||u.pathname==='/api_v1.php'){
+      requests.push(route.request().method()+' '+u.pathname);return route.abort();
+     }
+     if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html(theme,u.searchParams.get('tab')||'0'),headers:{'Permissions-Policy':'camera=(), microphone=(self), geolocation=(), payment=()'}});
+     const f=path.join(root,'public',u.pathname);
+     if(!fs.existsSync(f)||!fs.statSync(f).isFile()){requests.push(u.pathname);return route.fulfill({status:404});}
+     return route.fulfill({path:f,contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':undefined});
+    });
+    await page.goto('https://voice.test/');
+    const trigger=page.locator('[data-voice-open]:visible'),modal=page.locator('#voiceAssistantModal'),get=n=>modal.locator('[data-voice-'+n+']');
+    async function waitModal(phase){
+        await page.waitForFunction(expected=>window.voicePanelPhase===expected,phase);
+        await modal.waitFor({state:phase==='shown'?'visible':'hidden'});
+    }
+    const savedVoiceSettings=()=>modal.evaluate(n=>JSON.parse(localStorage.getItem('iguguru.voice.settings.v1.'+n.dataset.voiceOwner)));
+
+    assert.equal(await trigger.count(),1);
+    const box=await trigger.boundingBox();assert(box.width>=44&&box.height>=44);
+    assert(await trigger.evaluate(n=>{const b=n.getBoundingClientRect();return n.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));}));
+    // Shortcut opens the panel but does not activate either audio engine.
+    await page.keyboard.press('Alt+Shift+V');await waitModal('shown');
+    assert.equal(await page.evaluate(()=>voicePolls.size),1,'one foreground polling timer');
+    assert(await get('note').isVisible(),'Speech service disclosure is visible');
+    assert.match(await get('note').textContent(),/音声認識・読み上げは利用確認と各開始操作が必要/);
+    assert.match(await get('note').textContent(),/端末内音声のみの設定は読み上げに適用され、音声認識の外部送信を制限する設定ではありません/);
+    await page.evaluate(()=>{
+        Object.defineProperty(document,'hidden',{configurable:true,value:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await page.evaluate(()=>voicePolls.size),0,'hidden stops polling');
+    await page.evaluate(()=>{
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await page.evaluate(()=>voicePolls.size),1,'visible resumes one timer');
+    assert(await get('start').isDisabled());assert(await get('test').isDisabled());
+    assert(await get('confirm').isDisabled());
+    await get('result').fill('   ');assert(await get('confirm').isDisabled());
+    await get('result').fill('明日の天気を教えて');
+    await get('confirm').click();
+    assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
+    assert.equal(await get('analysis').textContent(),'明日の天気を確認');
+    assert.match(await get('route').textContent(),/処理先を確認/);
+    assert.equal(await page.evaluate(()=>window.weatherReads||0),0);
+    assert(await get('execute').isEnabled());
+    await get('execute').click();
+    await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/最高気温 18℃/);
+    assert.equal(await page.evaluate(()=>window.weatherReads),1);
+    assert(await get('speak').isDisabled(),'No consent, no answer speech');
+    assert.equal(await page.evaluate(()=>window.utterance),undefined,'No auto speech');
+    await get('result').fill('山陽本線の運行情報を確認して');await get('confirm').click();
+    assert.equal(await page.evaluate(()=>window.trafficReads||0),0);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/山陽本線（広島地区）.*遅延/);
+    assert.equal(await page.evaluate(()=>window.trafficReads),1);
+    assert(await get('speak').isDisabled());
+    await get('result').fill('呉線の運行情報を確認して');await get('confirm').click();
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/登録対象にありません/);
+    assert(await get('preview').isVisible());
+    assert.equal(await page.evaluate(()=>window.rec),undefined);
+    await get('result').fill('<img src=x> 修正');
+    assert(!await get('preview').isVisible());
+    await get('confirm').click();
+    assert.equal(await get('confirmed').textContent(),'<img src=x> 修正');
+    assert.equal(await get('confirmed').locator('img').count(),0);
+    assert.match(await get('analysis').textContent(),/対応していない命令/);
+    await get('result').fill('天気を更新しないで');await get('confirm').click();
+    assert.match(await get('analysis').textContent(),/否定/);
+    assert.equal(await get('route').textContent(),'');
+    await get('result').fill('災害情報を確認して');await get('confirm').click();
+    assert.equal(await page.evaluate(()=>window.disasterReads||0),0);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/レベル４大雨危険警報/);
+    assert.match(await get('answer').textContent(),/安全を意味しません/);
+    assert(await get('speak').isDisabled());
+    await page.evaluate(()=>window.disasterEmpty=true);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/0件の電文情報/);
+    assert.match(await get('answer').textContent(),/安全を意味しません/);
+    // Refresh requires a distinct execution confirmation, and never speaks automatically.
+    for(const [command,name] of [['天気を更新して','Weather'],['交通情報を更新して','Traffic'],['災害情報を更新して','Disaster']]){
+        const before=await page.evaluate(()=>widgetRefreshes.length);
+        await get('result').fill(command);await get('confirm').click();
+        assert.equal(await page.evaluate(()=>widgetRefreshes.length),before);
+        await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+        assert.match(await get('answer').textContent(),/更新処理が完了/);
+        assert.equal(await page.evaluate(()=>widgetRefreshes.at(-1)),name);
+        assert(await get('speak').isDisabled());
+    }
+    await page.evaluate(()=>window.blockRefresh=true);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/更新間隔制限中/);
+    await page.evaluate(()=>window.blockRefresh=false);
+    // Show closes the modal and focuses the original card, without reading.
+    const beforeShow=await page.evaluate(()=>widgetRefreshes.length);
+    for(const [command,id] of [['天気を表示して','17'],['運行情報を表示して','18'],['防災情報を表示して','19']]){
+        await get('result').fill(command);await get('confirm').click();await get('execute').click();
+        await waitModal('hidden');
+        await page.waitForFunction(id=>document.activeElement?.dataset.dashboardWidgetId===id,id);
+        assert.equal(await page.evaluate(()=>widgetRefreshes.length),beforeShow);
+        await trigger.click();await waitModal('shown');
+    }
+    await get('result').fill('災害情報を確認して');
+    await page.evaluate(()=>document.querySelector('[data-dashboard-widget-id="19"]').remove());
+    await get('confirm').click();assert.match(await get('route').textContent(),/対象Widgetがありません/);
+    await get('result').fill('タブ２を開いて');await get('confirm').click();
+    assert.equal(await get('analysis').textContent(),'タブ 2 に切り替え');
+    assert.equal(new URL(page.url()).pathname,'/');
+    assert(await get('execute').isEnabled());
+    await get('result').fill('タブ1を開いて');await get('confirm').click();await get('execute').click();
+    await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/すでにタブ 1/);
+    assert.equal(new URL(page.url()).search,'');
+    await get('result').fill('タブ2に切り替えて');await get('confirm').click();
+    await page.evaluate(()=>{const n=document.createElement('div');n.id='memo-navigation-fixture';n.dataset.memoInlineEditing='true';document.querySelector('#main-content').appendChild(n);});
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});assert.match(await get('answer').textContent(),/Memoを編集中/);
+    await page.evaluate(()=>document.getElementById('memo-navigation-fixture').remove());
+    page.once('dialog',async dialog=>{assert.match(dialog.message(),/未保存/);await dialog.dismiss();});
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});assert.match(await get('answer').textContent(),/タブ移動を中止/);
+    assert.equal(new URL(page.url()).search,'');
+    await get('clear').click();assert(!await get('preview').isVisible());
+    assert.equal(await page.evaluate(()=>window.rec),undefined);
+    // Sketchy deliberately paints the checkbox with pseudo-elements on a
+    // zero-sized input. The visible associated label is a real user target.
+    // Do not force-click, mutate checked, or dispatch a synthetic change.
+    const consent=get('consent'),consentLabel=modal.locator('label[for="voiceAssistantConsent"]');
+    assert(await consentLabel.isVisible(),'Consent label must be visible');
+    assert(await consentLabel.evaluate(n=>n.control===document.querySelector('[data-voice-consent]')),'Consent label association');
+    await consentLabel.click();
+    assert(await consent.isChecked(),'Label click must enable consent');
+    assert(await get('start').isEnabled()&&await get('test').isEnabled(),'Consent enables both controls');
+    // Native keyboard operation must also work independently of checkbox geometry.
+    await consent.focus();
+    assert(await consent.evaluate(n=>document.activeElement===n),'Consent input can receive keyboard focus');
+    await page.keyboard.press('Space');
+    assert(!await consent.isChecked(),'Space clears consent');
+    assert(await get('start').isDisabled()&&await get('test').isDisabled(),'Revoked consent disables both controls');
+    await page.keyboard.press('Space');
+    assert(await consent.isChecked(),'Space restores consent');
+    assert(await get('start').isEnabled()&&await get('test').isEnabled(),'Restored consent enables controls');
+    await get('start').click();assert(await get('stop').isEnabled());
+    await get('stop').click();assert.equal(await get('result').inputValue(),'今日の天気を教えて');
+    assert.match(await get('state').textContent(),/命令は未実行/);
+    await get('result').fill('明日の天気を教えて');
+    await get('confirm').click();
+    assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    await page.evaluate(()=>window.invalidateWeather=true);
+    await page.waitForFunction(()=>document.querySelector('[data-voice-speak]').disabled);
+    await page.evaluate(()=>window.invalidateWeather=false);
+    await get('speak').click();assert.match(await page.evaluate(()=>window.utterance.text),/最高気温 18度/);
+    await get('cancel').click();
+    assert(await get('clear').isEnabled());await get('clear').click();assert.equal(await get('result').inputValue(),'');
+    await get('start').click();await get('cancel').click();assert.equal(await get('result').inputValue(),'');
+    await get('test').click();assert(await get('start').isDisabled());assert(await get('cancel').isEnabled());
+    await get('cancel').click();
+    await get('start').click();await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
+    assert.equal(await page.evaluate(()=>voicePolls.size),0,'closing clears polling timer');
+    assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().state),'IDLE');
+    await trigger.click();await waitModal('shown');
+    assert(!(await get('consent').isChecked()));assert.equal(await get('result').inputValue(),'');
+    await page.evaluate(()=>window.IGuguruVoiceEngine.start());
+    await consentLabel.click();
+    assert(await consent.isChecked(),'Consent can be granted again after reopening');
+    await page.waitForFunction(()=>document.querySelector('[data-voice-start]').disabled);
+    assert(await get('test').isDisabled(),'Other owner prevents synthesis despite consent');
+    await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
+    assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().owner),'recognition');
+    await page.evaluate(()=>window.IGuguruVoiceEngine.abort());
+    await trigger.click();await waitModal('shown');
+    await consentLabel.click();assert(await consent.isChecked());
+    await get('settings').locator('summary').click();
+    await get('local').selectOption('local');
+    assert.equal(await get('selected').locator('option[value="remote"]').count(),0);
+    await get('selected').selectOption('test');
+    await get('volume').fill('75');await get('rate').fill('1.3');await get('pitch').fill('0.8');
+    await get('remember').selectOption('yes');await get('save').click();
+    assert.match(await get('settings-status').textContent(),/保存しました/);
+    assert.equal((await savedVoiceSettings()).rememberConsent,true,'Explicit consent persisted before reload');
+    await get('test').click();
+    assert.deepEqual(await page.evaluate(()=>({voice:window.utterance.voice.voiceURI,volume:window.utterance.volume,rate:window.utterance.rate,pitch:window.utterance.pitch})),{voice:'test',volume:0.75,rate:1.3,pitch:0.8});
+    assert(await get('save').isDisabled());
+    await get('cancel').click();
+    await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
+    assert.equal((await savedVoiceSettings()).rememberConsent,true,'Closing the panel preserves explicitly remembered consent');
+    await page.reload();
+    assert.equal((await savedVoiceSettings()).rememberConsent,true,'Consent record survives reload');
+    await trigger.click();await waitModal('shown');
+    assert(await consent.isChecked(),'Explicitly remembered consent restored');
+    await get('settings').locator('summary').click();
+    assert.equal(await get('selected').inputValue(),'test');
+    assert.equal(await get('volume').inputValue(),'75');
+    assert.equal(await get('local').inputValue(),'local');
+    await get('enabled').selectOption('off');await get('save').click();
+    assert(await get('start').isDisabled()&&await get('test').isDisabled());
+    await get('result').fill('音声無効でも文字入力');
+    await get('confirm').click();
+    assert.equal(await get('confirmed').textContent(),'音声無効でも文字入力');
+    await get('clear').click();
+    await get('reset').click();
+    assert(!await consent.isChecked());
+    assert.equal(await get('enabled').inputValue(),'on');
+    assert.equal(await get('volume').inputValue(),'100');
+    assert(await get('start').isDisabled()&&await get('test').isDisabled());
+    await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
+    // Actual editable focus outside the panel must not be interrupted.
+    await page.evaluate(()=>{const n=document.createElement('input');n.id='outside-editor';document.body.appendChild(n);n.focus();});
+    await page.keyboard.press('Alt+Shift+V');assert(!await modal.isVisible());
+    await page.locator('#outside-editor').evaluate(n=>n.remove());
+    await page.keyboard.press('Alt+Shift+V');await waitModal('shown');
+    assert.equal(await get('result').inputValue(),'');assert(!await get('preview').isVisible());
+    await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    // Deterministic persisted page lifecycle: an open Modal can survive pagehide.
+    // This exercises the restore handler, not the browser's actual cache eligibility.
+    await trigger.click();await waitModal('shown');
+    await consentLabel.click();assert(await consent.isChecked(),'Consent granted before persisted pagehide');
+    await get('result').fill('明日の天気を教えて');await get('confirm').click();
+    assert(await get('preview').isVisible());
+    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+    assert(await modal.isVisible(),'Fixture retains open Modal after pagehide');
+    assert.equal(await page.evaluate(()=>voicePolls.size),0,'pagehide clears polling');
+    assert.equal(await get('result').inputValue(),'','pagehide clears command');
+    assert(!await get('preview').isVisible(),'pagehide clears confirmation');
+    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+    await waitModal('hidden');
+    assert.equal(await page.evaluate(()=>voicePolls.size),0,'restore must not restart polling');
+    assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().state),'IDLE');
+    await trigger.click();await waitModal('shown');
+    assert.equal(await get('result').inputValue(),'');
+    assert(!await get('consent').isChecked(),'Unremembered consent is not restored');
+    assert(await get('start').isDisabled()&&await get('test').isDisabled());
+    await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
+    // Use the real shared swipe navigator and a real browser navigation.
+    await trigger.click();await waitModal('shown');
+    await get('result').fill('タブ3を開いて');await get('confirm').click();
+    page.once('dialog',async dialog=>{assert.match(dialog.message(),/タブ 3/);await dialog.accept();});
+    await Promise.all([page.waitForURL('**/?tab=2'),get('execute').click()]);
+    await page.waitForFunction(()=>document.querySelector('#main-content')?.dataset.dashboardCurrentTab==='2');
+    assert(!await modal.isVisible());
+    assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
+    console.log('PASS: voice panel '+theme+' '+width+'px');
+   }catch(error){
+    failures.push(theme+' '+width+'px: '+(error.stack||error.message||String(error)));
+    console.error('FAIL: '+failures.at(-1));
+   }finally{await context.close();}
+  }
+  assert.equal(failures.length,0,failures.join('\n'));
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -300,7 +300,22 @@
     }
 
 
+    // Same route as a normal swipe, without its animation or touch-only gate.
+    // Voice has already performed explicit confirmation and draft checks.
+    function navigateFromVoice(plan) {
+        if (!plan || document.hidden || dashboardSwipeNavigateTimer !== null || swipeIsDrawerActive() || swipeIsWidgetDragging()) return false;
+        var mains = document.querySelectorAll('#main-content');
+        if (mains.length !== 1 || mains[0] !== plan.main || !plan.main.isConnected) return false;
+        var d = plan.main.dataset;
+        if (typeof plan.owner !== 'string' || !/^[1-9]\d{0,19}$/.test(plan.owner) || d.dashboardUserId !== plan.owner ||
+            d.dashboardTabCount !== '4' || !Number.isInteger(plan.fromTab) || plan.fromTab < 0 || plan.fromTab > 3 ||
+            d.dashboardCurrentTab !== String(plan.fromTab) || !Number.isInteger(plan.tabIndex) || plan.tabIndex < 0 || plan.tabIndex > 3 || plan.tabIndex === plan.fromTab) return false;
+        dashboardNavigateToTab(plan.tabIndex, false);
+        return true;
+    }
+
     window.IGuguruDashboardTabSwipe = {
+        navigateFromVoice: navigateFromVoice,
         initTabSwipe: function (dependencies) {
             var deps = dependencies || {};
             swipeIsDrawerActive = typeof deps.isDrawerActive === 'function' ? deps.isDrawerActive : function () { return false; };
