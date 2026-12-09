@@ -185,7 +185,7 @@ jobs:
   calendar_transfer_mariadb:
     name: Calendar transfer MariaDB migration
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -193,7 +193,7 @@ jobs:
           persist-credentials: false
       - name: Install MariaDB server tools
         run: |
-          if ! command -v mariadbd >/dev/null 2>&1 || ! command -v mariadb-install-db >/dev/null 2>&1; then
+          if ! command -v mariadbd >/dev/null 2>&1 || ! command -v mariadb-install-db >/dev/null 2>&1 || ! command -v mariadb >/dev/null 2>&1; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends mariadb-server
           fi
@@ -203,6 +203,8 @@ jobs:
           set -euo pipefail
           command -v mariadbd
           command -v mariadb-install-db
+          command -v mariadb
+          failures=0
           for test in \
             test_current_fresh_install_schema_mariadb.sh \
             test_current_feed_category_mariadb.sh \
@@ -211,13 +213,16 @@ jobs:
             test_v1_44_b_calendar_location_mariadb.sh \
             test_current_calendar_deadline_mariadb.sh; do
             echo "== $test =="
-            sh "tests/$test" | tee "$RUNNER_TEMP/$test.log"
-            if grep -Eq 'SKIP [1-9][0-9]*|SKIP:' "$RUNNER_TEMP/$test.log"; then
-              echo "Unexpected skip: $test" >&2
-              exit 1
+            if ! sh "tests/$test" 2>&1 | tee "$RUNNER_TEMP/$test.log"; then
+              echo "Failed: $test" >&2
+              failures=$((failures+1))
+            elif grep -Eq 'SKIP [1-9][0-9]*|SKIP:' "$RUNNER_TEMP/$test.log" || ! grep -Eq 'RESULT: PASS [1-9][0-9]* / FAIL 0 / SKIP 0' "$RUNNER_TEMP/$test.log"; then
+              echo "Missing successful result or unexpected skip: $test" >&2
+              failures=$((failures+1))
             fi
-            grep -Eq 'RESULT: PASS [1-9][0-9]* / FAIL 0 / SKIP 0' "$RUNNER_TEMP/$test.log"
           done
+          echo "MariaDB additional contracts failed: $failures / 6"
+          test "$failures" -eq 0
       - name: Verify fresh schema and repeatable Migration 037
         env:
           REQUIRE_CALENDAR_TRANSFER_MARIADB: '1'
