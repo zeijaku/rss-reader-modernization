@@ -1,3 +1,12 @@
+## 1.61.0 - 2026-12-09
+
+- Add shared Japanese browser-native speech recognition and synthesis, a page-local audio lease, explicit consent/start, owner-keyed browser preferences, text input and keyboard shortcut (Alt+Shift+V). No automatic recognition, playback or saved transcript/audio history.
+- Add closed-grammar parser and typed router with explicit input confirmation and execution, strict owner/tab/card identity, cancellation, bounded responses and freshness checks. Weather, Traffic and Disaster query/refresh/show reuse existing Widget reads, scheduling and cooldowns; stale, incomplete and unknown evidence does not imply normal service or safety.
+- Add guarded Dashboard tab navigation via existing routes; block known unsaved Memo/Mail/GPT drafts and busy operations, revalidate after confirmation, and warn that other transient state may be lost.
+- Reuse shared recognition for GPT microphone while retaining existing authorization, explicit dictation, attachments and sending. Dashboard same-origin microphone permission only; unrelated endpoints deny microphone access. Browser-service disclosure and local-only synthesis setting do not imply local recognition.
+- Add deterministic runtime and eight-theme Chromium coverage, UI readability and current Settings regression, six additional MariaDB contracts, warning-free drawer fixture, package payload/private-state and non-publishable preview verification. D7-B baseline CI #1820 passed; historical Python Playwright scenarios and real devices/providers remain limited as documented.
+- Set application and asset revision to 1.61.0. No new migration, mandatory configuration, server API or runtime dependency change; PHP 8.3 minimum for distributed Runtime.
+
 ## 1.60.0 - 2026-12-07
 
 - Add owner-scoped Disaster Widget with up to ten scoped official region codes and eight selectable disaster categories, using existing dashboard storage. Select from a collapsible 47-prefecture tree with official municipality/ward choices and direct name search; retain advanced scopes and existing stored codes.
