@@ -101,7 +101,7 @@
         if(m)return success('weather.query','weather',{period:period(m[1]),metric:m[2]==='寒'?'cold':'heat'});
         m=match(n,'(?:'+date+join+')?雨(?:は|が)?降りそう(?:ですか|かな|なの|か)?');
         if(m&&period(m[1])!=='now')return success('weather.query','weather',{period:period(m[1]),metric:'rain'});
-        m=match(n,'(?:'+date+join+')?傘(?:は|が)?(?:必要そう|必要でしょうか|必要ですか|持っていった方がいい|持って行った方がいい)(?:ですか|かな)?');
+        m=match(n,'(?:'+date+join+')?傘(?:(?:は|が)?(?:必要そう|必要でしょうか|必要ですか)|(?:を)?(?:持っていった方がいい|持って行った方がいい))(?:ですか|かな)?');
         if(m&&period(m[1])!=='now')return success('weather.query','weather',{period:period(m[1]),metric:'umbrella'});
         for(const target of ['traffic','disaster']){
             m=match(n,'(?:'+date+join+')?(?:'+aliases[target].join('|')+')'+ending);
