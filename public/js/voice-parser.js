@@ -371,6 +371,7 @@
             ambiguous:'曖昧な入力は解析できません。複数の照会は「天気と運行情報を教えて」の形式で入力してください。',
             negated:'否定・取り消しを含む命令は受け付けません。',
             unsupported:'対応していない命令です。天気・運行情報・災害情報・予定・タスク・未読メール・RSS新着・Widget・タブの命令を入力してください。',
+            'context-unsupported':'引き継いだ日時では照会できません。今日・明日など日時を指定してください。',
             'empty-text':'命令を入力してください。','too-long':'命令は600文字以内です。','invalid-text':'入力内容を確認してください。'
         })[result?.code]||'命令を解析できません。';
         const p=result.params;
@@ -434,7 +435,11 @@
         }else return ordinary;
         const resolved=parse(expanded);
         if(!resolved.ok||resolved.schema!==1||!datedTargets.includes(resolved.intent)||
-            (resolved.params.period==='now'&&resolved.intent!=='weather.query'))return ordinary;
+            (resolved.params.period==='now'&&resolved.intent!=='weather.query')){
+            // Do not silently run the standalone default when the inherited
+            // condition is unsupported (e.g. current rain probability).
+            return {parsed:{schema:1,ok:false,code:'context-unsupported',raw:value,normalized:n},expanded:null};
+        }
         return {parsed:resolved,expanded};
     }
     function createContext({wall=()=>Date.now(),mono=()=>window.performance.now(),ttl=120000}={}){
