@@ -1,7 +1,7 @@
 (function installVoiceRecognition(window, document) {
     'use strict';
     if (window.IGuguruVoiceEngine) return;
-    // Page-local recognition only. No UI, API calls, persistence or parsing.
+    // Page-scoped recognition lifecycle. Native browser speech services only; no application API calls, persistence or parsing.
     // Native end is required before releasing the microphone lease.
     const audio = window.IGuguruVoiceAudio;
     const limits = Object.freeze({start:10000, command:20000, dictation:60000, stop:5000});
@@ -20,7 +20,8 @@
         'recognition-timeout': '音声認識の制限時間を超えました。認識結果は破棄しました。',
         'stop-timeout': '音声認識の終了を確認できません。ページを再読み込みしてください。',
         'page-hidden': '画面が非表示になったため音声認識を中断しました。',
-        'native-busy': '読み上げ中のため音声入力を中断しました。'
+        'native-busy': '読み上げ中のため音声入力を中断しました。',
+        'local-unsupported': '端末内認識を利用できません。外部認識には切り替えていません。'
     });
     let active = null;
     let sequence = 0;
