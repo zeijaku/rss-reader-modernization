@@ -107,7 +107,7 @@
     async function query(req,ctx){
         const bridge=window.IGuguruDisasterRead;
         if(req.intent!=='disaster.query'||req.target!=='disaster'||!ctx.isCurrent()||!ctx.card||typeof bridge?.read!=='function')return unavailable();
-        const snapshot=await bridge.read(ctx.card);
+        const snapshot=await (ctx.readShared?ctx.readShared(()=>bridge.read(ctx.card)):bridge.read(ctx.card));
         if(!ctx.isCurrent()||!snapshot||!bridge.isCurrent(ctx.card,snapshot))return unavailable();
         const result=format(snapshot);
         if(result.ok)result.speechCheck=()=>{
