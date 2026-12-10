@@ -104,7 +104,7 @@
         }
         answer.textContent=reply.text;answerPanel.hidden=false;
         if(reply.ok&&reply.speechText)spoken={text:reply.speechText,wall:Date.now(),mono:window.performance.now(),ttl:reply.speechValidForMs??60000,check:reply.speechCheck};
-        notice=reply.ok?(command?.intent==='widget.refresh'?'更新処理が完了しました。':command?.intent==='dashboard.switchTab'?'タブ操作を受け付けました。':'回答を取得しました。'):'命令処理を完了できませんでした。';refresh();
+        notice=reply.ok?(reply.code==='partial'?'一部の情報を取得しました。':command?.intent==='widget.refresh'?'更新処理が完了しました。':command?.intent==='dashboard.switchTab'?'タブ操作を受け付けました。':'回答を取得しました。'):'命令処理を完了できませんでした。';refresh();
     }
     function confirmInput(submit=false){
         pendingVoice=false;
