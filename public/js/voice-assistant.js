@@ -15,6 +15,10 @@
     if(widgets)for(const target of ['weather','traffic','disaster']){
         adapters['widget.refresh:'+target]=widgets.refresh;adapters['widget.show:'+target]=widgets.show;
     }
+    if(widgets){
+        for(const target of ['calendar','task','mail','feed'])adapters[target+'.query:'+target]=widgets.query;
+        adapters['widget.show:memo']=widgets.show;
+    }
     const dashboard=window.IGuguruVoiceDashboard;
     if(dashboard)adapters['dashboard.switchTab:dashboard']=dashboard.switchTab;
     const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document,adapters});
