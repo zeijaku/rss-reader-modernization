@@ -99,7 +99,12 @@ function html(theme,tab='0'){
         };
      }
      window.SpeechRecognition=undefined;
+     window.localPack='unavailable';window.localCalls=[];
      window.webkitSpeechRecognition=class{
+      static async available(options){window.localCalls.push(['check',options]);return window.localPack;}
+      static async install(options){window.localCalls.push(['install',options]);window.localPack='available';return true;}
+      get processLocally(){return this._local===true;}
+      set processLocally(v){this._local=v;}
       start(){window.rec=this;this.onstart();}
       stop(){this.onresult({results:[Object.assign([{transcript:'今日の天気を教えて'}],{isFinal:true})]});this.onend();}
       abort(){window.lastAborted=this;this.onend();}
@@ -140,8 +145,8 @@ function html(theme,tab='0'){
     await page.keyboard.press('Alt+Shift+V');await waitModal('shown');
     assert.equal(await page.evaluate(()=>voicePolls.size),1,'one foreground polling timer');
     assert(await get('note').isVisible(),'Speech service disclosure is visible');
-    assert.match(await get('note').textContent(),/音声認識・読み上げは利用確認と各開始操作が必要/);
-    assert.match(await get('note').textContent(),/端末内音声のみの設定は読み上げに適用され、音声認識の外部送信を制限する設定ではありません/);
+    assert.match(await get('note').textContent(),/外部認識と読み上げは利用確認が必要/);
+    assert.match(await get('note').textContent(),/認識方式と読み上げ音声の範囲は独立した設定/);
     await page.evaluate(()=>{
         Object.defineProperty(document,'hidden',{configurable:true,value:true});
         document.dispatchEvent(new Event('visibilitychange'));
@@ -425,6 +430,26 @@ function html(theme,tab='0'){
     assert.equal(await get('selected').inputValue(),'test');
     assert.equal(await get('volume').inputValue(),'75');
     assert.equal(await get('local').inputValue(),'local');
+    // Local mode never starts without an available pack; installation is explicit.
+    await get('recognition-mode').selectOption('local');await get('save').click();
+    const previousRec=await page.evaluate(()=>window.rec===undefined);
+    await page.evaluate(()=>window.localPack='downloadable');
+    await get('start').click();
+    await page.waitForFunction(()=>document.querySelector('[data-voice-pack-state]').textContent.includes('インストールが必要'));
+    assert.equal(await page.evaluate(()=>window.rec===undefined),previousRec);
+    assert(await get('pack-install').isEnabled());
+    await get('pack-install').click();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').textContent==='端末内認識を開始');
+    assert.equal(await page.evaluate(()=>window.rec===undefined),previousRec);
+    await get('start').click();assert(await page.evaluate(()=>window.rec.processLocally===true));
+    await get('cancel').click();
+    await get('recognition-mode').selectOption('prefer');await get('save').click();
+    await page.evaluate(()=>{window.localPack='unavailable';window.previousRec=window.rec;});
+    await get('start').click();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').textContent==='外部認識に同意して開始');
+    assert(await page.evaluate(()=>window.rec===window.previousRec),'no implicit fallback');
+    await get('start').click();assert(await page.evaluate(()=>window.rec!==window.previousRec&&!window.rec.processLocally));
+    await get('cancel').click();
+    await get('recognition-mode').selectOption('off');await get('save').click();assert(await get('start').isDisabled());
+    await get('recognition-mode').selectOption('standard');await get('save').click();
     await get('enabled').selectOption('off');await get('save').click();
     assert(await get('start').isDisabled()&&await get('test').isDisabled());
     await get('result').fill('音声無効でも文字入力');
