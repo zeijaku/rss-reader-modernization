@@ -260,12 +260,14 @@ function stock_state_search_filter_sql(array $filters): string
     return $sql;
 }
 
-function count_stock(int|string|null $stock_owner, string $query = '', ?int $tagId = null): int
+function count_stock(int|string|null $stock_owner, string $query = '', ?int $tagId = null, bool $applyRequestFilters = true): int
 {
     $sql = 'SELECT COUNT(*) FROM ' . db_table_name('content_stock') . ' s '
         . 'WHERE s.stock_flag = 0 AND s.stock_owner = :owner';
     $params = [':owner' => $stock_owner === null ? null : (int) $stock_owner];
-    $sql .= stock_state_search_filter_sql(stock_state_search_filters_from_request());
+    if ($applyRequestFilters) {
+        $sql .= stock_state_search_filter_sql(stock_state_search_filters_from_request());
+    }
 
     $query = trim($query);
     if ($query !== '') {
