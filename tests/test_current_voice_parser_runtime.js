@@ -6,6 +6,11 @@ function tests(load){
     const w={};load(w);const a=w.IGuguruVoiceParser;
     const cases=[
         ['今日の天気を教えて','weather.query',{period:'today',metric:'forecast'}],
+        ['明日の予定は？','calendar.query',{period:'tomorrow'}],
+        ['今日やるべきことは？','task.query',{period:'today'}],
+        ['未読メールは何件？','mail.query',{}],
+        ['新着記事はある？','feed.query',{}],
+        ['メモを表示して','widget.show',{}],
         ['天候は？','weather.query',{period:'today',metric:'forecast'}],
         ['明日の気象情報について教えてもらえますか？','weather.query',{period:'tomorrow',metric:'forecast'}],
         ['今日の運行情報について教えてもらえますか？','traffic.query',{metric:'status',mode:'all',routeQuery:null}],
@@ -51,6 +56,12 @@ function tests(load){
         check(JSON.stringify(r.params)===JSON.stringify(params),'params '+raw);
         check(r.raw===raw&&a.describe(r).length>0,'raw/description '+raw);
     }
+    const personalMulti=a.parse('明日の予定と天気を教えて');
+    check(personalMulti.ok&&personalMulti.schema===2&&personalMulti.params.queries[0].intent==='calendar.query'&&personalMulti.params.queries[0].params.period==='tomorrow'&&personalMulti.params.queries[1].params.period==='tomorrow','calendar weather inherited');
+    const todayMulti=a.parse('今日の予定とタスクを教えて');
+    check(todayMulti.ok&&todayMulti.params.queries[1].intent==='task.query'&&todayMulti.params.queries[1].params.period==='today','calendar task inherited');
+    const mailMulti=a.parse('未読メールと新着記事を教えて');
+    check(mailMulti.ok&&mailMulti.params.queries[0].intent==='mail.query'&&mailMulti.params.queries[1].intent==='feed.query','mail RSS');
     const multiCases=[
         ['今日の天気と運行情報を教えて',[['weather.query','today','forecast'],['traffic.query']]],
         ['天気と交通情報と災害情報を教えて',[['weather.query','today','forecast'],['traffic.query'],['disaster.query']]],
@@ -66,6 +77,10 @@ function tests(load){
         check(a.describe(r).includes('／'),'multi description');
     }
     const rejected=[
+        ['明日の未読メールを教えて','unsupported'],
+        ['明日の予定と未読メールを教えて','unsupported'],
+        ['予定とメモを表示して','unsupported'],
+        ['予定を削除して','unsupported'],
         ['明日の天気と運行情報を教えて','unsupported'],
         ['天気とタブ2を開いて','unsupported'],
         ['天気と運行情報を更新して','unsupported'],
@@ -77,7 +92,7 @@ function tests(load){
         ['明日の運行情報について教えてもらえますか？','unsupported'],
         ['現在の降水確率について教えてもらえますか？','unsupported'],
         ['天候について教えてもらえますか？そして更新して','ambiguous'],
-        ['今日の気象情報と予定を教えてもらえますか','unsupported'],
+
         ['明日は寒そう、タブ2を開いて','ambiguous'],
         ['明日の天気ってどうなってるかと予定を教えて','unsupported'],
         ['天気を更新しないで','negated'],['タブ2を開かないで','negated'],
