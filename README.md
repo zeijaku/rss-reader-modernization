@@ -12,7 +12,7 @@
 **Stable release:** `RSS Reader Modernization 1.61.0`
 Release tag: `v1.61.0`
 
-Version 1.61.0はDashboardに共通音声操作を追加します。日本語の音声認識・読み上げ、文字入力、明示的な利用確認・開始・命令確定・実行、Weather／Traffic／Disasterの照会・更新・表示、確認付きTab切替に対応します。GPT Widgetの既存音声入力も共通認識基盤を使用しますが、利用権限・送信・添付は維持します。Browserの音声サービスに送信される場合があり、端末内音声のみの設定は読み上げに限ります。新規AI API呼出し・音声履歴保存・自動音声配信はありません。V1.60.0から追加Migration・必須Config・依存関係変更なし。PHP 8.3以上。[更新手順](docs/update.md#v1610-正式版へ更新)、[命令仕様](docs/voice-command-parser.md)を参照してください。
+Version 1.61.0はDashboardに共通音声操作を追加します。日本語の音声認識・読み上げ、文字入力、Weather／Traffic／Disaster・Calendar・Task・Mail・RSS・Stockの照会、対応Widgetの更新・表示、確認付きTab切替に対応します。最大3件の読み取り専用複合照会、短時間の日時条件継承、端末内認識の選択、自動確定・自動読み上げ（初期値OFF）を追加。GPT Widgetの音声入力は従来の仕様を維持します。認識と読み上げの端末内設定は独立し、Browser対応が必要です。新規AI API呼出し・音声履歴保存・自動マイク開始・緊急音声配信はありません。V1.60.0から追加Migration・必須Configなし。Mail RuntimeのCarbonを3.15.2へセキュリティ更新したため、vendorとLockの一式更新が必要です。PHP 8.3以上。[更新手順](docs/update.md#v1610-正式版へ更新)、[命令仕様](docs/voice-command-parser.md)を参照してください。
 
 Version 1.60.0はDisaster Widgetを追加します。気象庁公開XMLの地震・津波・気象警報・土砂災害・指定河川洪水予報・台風・火山・その他防災情報を、47都道府県の展開ツリー・地域名検索から最大10の公式地域と全8カテゴリを選択表示します。共有Cache、訂正・解除・取消の区別、地域優先、取得履歴、将来の音声用構造化データに対応します。未取得・期限経過・取得制限を安全と判断しません。緊急地震速報、実測河川水位・自治体避難情報の直接取得、音声再生は対象外です。V1.59.0から追加Migration・必須Config・依存関係変更なし。PHP 8.3以上。[更新手順](docs/update.md#v1600-正式版へ更新)。
 
