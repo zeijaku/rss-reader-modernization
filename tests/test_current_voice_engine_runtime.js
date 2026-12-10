@@ -4,7 +4,7 @@ const path = require('path');
 const vm = require('vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/js/voice-engine.js'), 'utf8');
 const audioSource = fs.readFileSync(path.join(__dirname, '../public/js/voice-audio.js'), 'utf8');
-function runTests(load) {
+async function runTests(load) {
     let count=0;
     function check(cond, message) { if(!cond) throw new Error(message); count++; }
     function fixture(opts={}) {
@@ -127,7 +127,28 @@ function runTests(load) {
         check(h.instances.length===1&&h.results[0].code==='language-not-supported','native error never retries remote');
         check(h.begin().ok&&h.instances[1].processLocally===false,'legacy dictation/standard unchanged');h.instances[1].onend();
     }
+    {
+        const f=fixture({local:true});const C=f.w.webkitSpeechRecognition;let calls=[];
+        C.available=async opts=>{calls.push(['check',opts]);return 'downloadable';};
+        C.install=async opts=>{calls.push(['install',opts]);C.available=async o=>{calls.push(['check',o]);return 'available';};return true;};
+        check(await f.engine.checkLocal()==='downloadable'&&f.instances.length===0,'check does not start or install');
+        check(await f.engine.installLocal()==='available'&&f.instances.length===0,'explicit install rechecks');
+        check(calls.map(c=>c[0]).join(',')==='check,install,check'&&calls.every(c=>c[1].processLocally===true&&c[1].langs.join(',')==='ja-JP'),'local Japanese options only');
+        C.available=async()=>{throw Error('policy');};check(await f.engine.checkLocal()==='local-check-failed','native rejection');
+        C.install=async()=>false;check(await f.engine.installLocal()==='local-install-failed','installation refusal');
+        C.available=async()=> 'unknown';check(await f.engine.checkLocal()==='local-check-failed','unknown native status rejected');
+        let settle;C.available=()=>new Promise(r=>{settle=r;});
+        const pending=f.engine.checkLocal();await Promise.resolve();
+        check(await f.engine.checkLocal()==='busy'&&f.begin({recognitionMode:'local'}).code==='busy','one pack operation');
+        f.advance(10000);check(await pending==='local-check-timeout','bounded check');
+        check(await f.engine.checkLocal()==='busy','native operation still reserved');settle('available');
+        for(let i=0;i<10;i++)await Promise.resolve();
+        C.available=async()=> 'available';check(await f.engine.checkLocal()==='available','late completion releases pack operation');
+        f.d.hidden=true;check(await f.engine.checkLocal()==='page-hidden'&&await f.engine.installLocal()==='page-hidden','hidden page cannot prepare pack');
+        f.d.hidden=false;f.d.permissionsPolicy={features:()=>['on-device-speech-recognition'],allowsFeature:v=>v!=='on-device-speech-recognition'};
+        check(await f.engine.checkLocal()==='local-policy-blocked'&&f.begin({recognitionMode:'local'}).code==='local-policy-blocked','policy blocks local use');
+        check(f.instances.length===0,'no microphone during pack management');
+    }
     return count;
 }
-const count = runTests((window, document) => { vm.runInNewContext(audioSource + '\n' + source, {window, document}); return window.IGuguruVoiceEngine; });
-console.log('PASS: Voice recognition engine (' + count + ' assertions)');
+runTests((window, document) => { vm.runInNewContext(audioSource + '\n' + source, {window, document}); return window.IGuguruVoiceEngine; }).then(count=>console.log('PASS: Voice recognition engine (' + count + ' assertions)')).catch(e=>{console.error(e);process.exitCode=1;});
