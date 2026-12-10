@@ -124,6 +124,43 @@ function tests(load){
     }
     for(const v of [null,1,{},undefined])check(!a.parse(v).ok,'invalid type');
     const r=a.parse('タブ２を開いて');r.params.tabIndex=99;check(a.parse('タブ２を開いて').params.tabIndex===1,'fresh result');
+    let time=Date.parse('2026-12-11T12:00:00Z'),tick=0,valid=true;
+    const ctx=a.createContext({wall:()=>time,mono:()=>tick});
+    check(!ctx.resolve('じゃあ今日は？').parsed.ok,'no date-only without context');
+    ctx.remember(a.parse('明日の天気は？'),()=>valid);
+    for(const [raw,intent,period,metric] of [
+        ['寒そう？','weather.query','tomorrow','cold'],
+        ['傘は必要？','weather.query','tomorrow','umbrella'],
+        ['予定は？','calendar.query','tomorrow',undefined],
+        ['今日の予定は？','calendar.query','today',undefined],
+        ['じゃあ今日は？','weather.query','today','forecast'],
+        ['では、今日の気温は？','weather.query','today','temperature']
+    ]){
+        const r=ctx.resolve(raw);
+        check(r.parsed.ok&&r.parsed.intent===intent&&r.parsed.params.period===period&&r.parsed.params.metric===metric,'context '+raw);
+        check(r.isCurrent(),'context guard '+raw);
+    }
+    for(const raw of ['じゃあタブ2を開いて','寒そう？そして更新して','傘は不要','じゃあ予定を削除して','明後日は？']){
+        check(!ctx.resolve(raw).parsed.ok,'no unsafe followup '+raw);
+    }
+    check(ctx.resolve('天気を更新して').expanded===null,'no context on refresh');
+    check(ctx.resolve('運行情報を教えて').expanded===null,'no date inheritance for current status');
+    const pending=ctx.resolve('傘は必要？');
+    tick=120000;check(!pending.isCurrent()&&!ctx.describe(),'monotonic expiry');
+    tick=0;ctx.remember(a.parse('明日の予定は？'),()=>valid);
+    check(ctx.resolve('じゃあ今日は？').parsed.intent==='calendar.query','target inheritance');
+    const old=ctx.resolve('天気は？');valid=false;check(!old.isCurrent(),'context identity invalidation');valid=true;
+    ctx.remember(a.parse('明日の予定と天気を教えて'),()=>valid);
+    check(ctx.resolve('傘は必要？').parsed.params.period==='tomorrow','uniform multi date');
+    check(!ctx.resolve('じゃあ今日は？').parsed.ok,'multi target ambiguous');
+    ctx.remember(a.parse('今日の気温と明日の気温を教えて'),()=>valid);
+    check(!ctx.describe(),'mixed dates not retained');
+    ctx.remember(a.parse('明日の天気は？'),()=>valid);
+    ctx.clear();check(!ctx.describe()&&ctx.resolve('予定は？').parsed.params.period==='today','manual clear restores default');
+    ctx.remember(a.parse('現在の気温は？'),()=>valid);
+    check(ctx.resolve('予定は？').expanded===null,'current weather not inherited by calendar');
+    ctx.remember(a.parse('明日の天気は？'),()=>valid);
+    time-=1;check(!ctx.describe(),'clock rollback');
     load(w);check(w.IGuguruVoiceParser===a,'singleton');
     return count;
 }
