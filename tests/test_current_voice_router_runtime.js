@@ -90,7 +90,7 @@ async function tests(load){
     };
     const combined=create(adapters);
     const pre=combined.inspect(multi);
-    check(pre.ok&&pre.isCurrent()&&multiCalls.length===0,'multi inspect no reads');
+    check(pre.ok&&pre.isCurrent()&&pre.contextCheck()&&multiCalls.length===0,'multi inspect no reads and bound context');
     check((await combined.execute(multi)).code==='confirmation-required','multi explicit submit');
     const forged=JSON.parse(JSON.stringify(multi));forged.params.queries[0].intent='widget.refresh';
     check(combined.inspect(forged).code==='invalid-command','multi reject forged operation');
@@ -113,7 +113,7 @@ async function tests(load){
     check(mixed.ok&&mixed.code==='partial'&&mixed.text.includes('対象Widgetがありません'),'missing partial result');
     cards.splice(1,0,missing);
     const held=combined.inspect(multi);
-    cards[1]=card('18','traffic');check(!held.isCurrent(),'multi preflight card replaced');cards[1]=missing;
+    cards[1]=card('18','traffic');check(!held.isCurrent()&&!held.contextCheck(),'multi preflight and dialogue card replaced');cards[1]=missing;
     let releaseMulti,releaseSecond,started=0;
     const blocking=create({
         'weather.query:weather':()=>{started++;return new Promise(r=>{releaseMulti=r;});},
