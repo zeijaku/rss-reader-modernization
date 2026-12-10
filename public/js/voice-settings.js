@@ -15,14 +15,15 @@
     }
     function open(owner){
         const key=typeof owner==='string'&&/^[1-9]\d{0,19}$/.test(owner)?'iguguru.voice.settings.v1.'+owner:null;
+        const safeDefaults=()=>({...defaults,recognitionMode:'off',localOnly:true});
         let settings={...defaults},persistent=false;
         try{
             if(key){
                 const raw=window.localStorage.getItem(key);
-                if(raw!==null){const parsed=JSON.parse(raw);const v=validate(parsed);if(v)settings=v;else if(parsed&&Object.prototype.hasOwnProperty.call(parsed,'recognitionMode'))settings={...defaults,recognitionMode:'off'};}
+                if(raw!==null){const parsed=JSON.parse(raw);const v=validate(parsed);settings=v||safeDefaults();}
                 persistent=true;
             }
-        }catch(ignore){}
+        }catch(ignore){settings=safeDefaults();}
         function get(){return {...settings};}
         function save(next){
             const value=validate(next);
