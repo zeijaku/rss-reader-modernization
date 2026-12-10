@@ -528,7 +528,7 @@ function search_feed_form_fields(string $prefix): string
             <div class="mb-2"><label class="form-label" for="voiceRecognitionMode">音声認識方式</label><select class="form-select" id="voiceRecognitionMode" data-voice-recognition-mode><option value="standard">ブラウザー標準</option><option value="prefer">ローカル優先</option><option value="local">ローカル限定</option><option value="off">音声認識無効</option></select></div>
             <p class="form-text">設定保存後に適用します。ローカル優先は別途同意した場合だけ外部認識へ切り替えます。ローカル限定は外部認識へ切り替えません。音声認識無効でも文字入力・読み上げは利用できます。</p>
             <p class="small" data-voice-pack-state role="status" hidden></p>
-            <div class="mb-2"><button type="button" class="btn btn-outline-secondary" data-voice-pack-install disabled hidden>日本語言語パックを取得</button></div>
+            <div class="voice-assistant-controls mb-2"><button type="button" class="btn btn-outline-secondary" data-voice-pack-check disabled hidden>端末内認識を再確認</button><button type="button" class="btn btn-outline-secondary" data-voice-pack-install disabled hidden>日本語言語パックを取得</button></div>
             <p class="form-text">言語パックの取得にはブラウザーの通信・保存容量が必要な場合があります。</p>
             <div class="mb-2"><label class="form-label" for="voiceLocalOnly">読み上げ音声の範囲</label><select class="form-select" id="voiceLocalOnly" data-voice-local><option value="any">端末内音声を優先</option><option value="local">端末内音声のみ</option></select></div>
             <p class="form-text">読み上げ音声の設定です。上の音声認識方式とは独立しています。</p>
