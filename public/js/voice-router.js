@@ -5,7 +5,7 @@
     const targets=['weather','traffic','disaster','calendar','task','mail','feed','memo'];
     const routes=Object.freeze({
         'weather.query':['weather'],'traffic.query':['traffic'],'disaster.query':['disaster'],
-        'calendar.query':['calendar'],'task.query':['task'],'mail.query':['mail'],'feed.query':['feed'],
+        'calendar.query':['calendar'],'task.query':['task'],'mail.query':['mail'],'feed.query':['feed'],'stock.query':['stock'],
         'widget.refresh':['weather','traffic','disaster'],'widget.show':['weather','traffic','disaster','memo'],'dashboard.switchTab':['dashboard']
     });
     const messages=Object.freeze({
@@ -30,7 +30,7 @@
     function sameFields(a,b){
         return shape(a,Object.keys(b))&&Object.keys(b).every(k=>a[k]===b[k]);
     }
-    const readIntents=['weather.query','traffic.query','disaster.query','calendar.query','task.query','mail.query','feed.query'];
+    const readIntents=['weather.query','traffic.query','disaster.query','calendar.query','task.query','mail.query','feed.query','stock.query'];
     function validateMultiple(command){
         if(!shape(command,['schema','ok','raw','normalized','intent','target','params'])||
             command.schema!==2||command.ok!==true||command.intent!=='multi.query'||command.target!=='multiple'||
@@ -101,7 +101,7 @@
             let widget=null;
             if(verified.target==='dashboard'){
                 if(verified.params.tabIndex<0||verified.params.tabIndex>=ctx.tabCount)return {code:'tab-unavailable'};
-            }else{
+            }else if(verified.target!=='stock'){
                 const matches=ctx.widgets.filter(w=>w.type===verified.target);
                 if(matches.length===0)return {verified,ctx,code:'widget-missing'};
                 if(matches.length!==1)return {verified,ctx,code:'widget-ambiguous'};
@@ -168,11 +168,12 @@
                     if(entry.code||!entry.handler)return reply(false,entry.code||'adapter-unavailable');
                     if(!current(s))return reply(false,'context-changed');
                     const context=Object.freeze({requestId:s.id,owner,tabIndex:plan.ctx.tabIndex,
-                        widgetId:entry.widget.id,card:entry.widget.card,isCurrent:()=>current(s),
+                        widgetId:entry.widget?.id??null,card:entry.widget?.card??null,isCurrent:()=>current(s),
                         readShared(read){
                             if(!current(s)||typeof read!=='function')return Promise.resolve(null);
-                            if(!reads.has(entry.widget.card))reads.set(entry.widget.card,Promise.resolve().then(()=>current(s)?read():null));
-                            return reads.get(entry.widget.card);
+                            const key=entry.widget?.card??entry.verified.target;
+                            if(!reads.has(key))reads.set(key,Promise.resolve().then(()=>current(s)?read():null));
+                            return reads.get(key);
                         }});
                     const request=Object.freeze({intent:entry.verified.intent,target:entry.verified.target,params:Object.freeze({...entry.verified.params})});
                     try{
