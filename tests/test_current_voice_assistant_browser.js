@@ -221,6 +221,47 @@ function html(theme,tab='0'){
     assert.match(await get('answer').textContent(),/最高気温 18℃/);
     assert.match(await get('answer').textContent(),/対象Widgetがありません/);
     await page.evaluate(()=>document.querySelector('#main-content').appendChild(window.removedTraffic));
+    // Personal read-only adapter UI with bounded fixtures, no real network.
+    await page.evaluate(()=>{
+        const main=document.querySelector('#main-content');
+        for(const [id,type] of [['20','calendar'],['21','task'],['22','mail'],['23','feed'],['24','memo']]){
+            const c=document.createElement('section');c.className='dashboard-widget';c.style.minHeight='20px';
+            Object.assign(c.dataset,{dashboardWidgetId:id,dashboardWidgetType:type,dashboardWidgetLocation:'0'});
+            c.setAttribute('aria-busy','false');
+            if(type==='mail')c.dataset.mailFolder='INBOX';
+            if(type==='feed'){c.dataset.feedState='ready';const n=document.createElement('span');n.className='feed-new-count';n.textContent='4';c.appendChild(n);}
+            main.appendChild(c);
+        }
+        window.personalReads=[];
+        window.IGuguruVoiceCalendarRead={read(card,start,end){
+            personalReads.push(['calendar',card.dataset.dashboardWidgetId,start,end]);
+            return Promise.resolve({data:{range_start:start,range_end:end,events:[{title:'PRIVATE_CALENDAR',occurrence_start_date:end,occurrence_end_date:end,all_day:false,start_time:'09:00'}]}});
+        },isCurrent:()=>true};
+        window.IGuguruDashboardCore={apiRequestPromise(action,payload){
+            personalReads.push([action,payload]);
+            if(action==='widget.list')return Promise.resolve({ok:true,data:{widgets:[{widget_id:21,widget_type:'task',tasks:[{title:'PRIVATE_TASK',completed:false,due_date:''}]}]}});
+            if(action==='mail.widget.fetch')return Promise.resolve({ok:true,data:{folder:'INBOX',unread_count:2,fetched_at:new Date().toISOString(),messages:[{subject:'PRIVATE_MAIL'}]}});
+            if(action==='stock.count')return Promise.resolve({ok:true,data:{count:9}});
+            throw Error('unexpected request');
+        }};
+    });
+    await get('result').fill('明日の予定と天気を教えて');await get('confirm').click();
+    assert.equal(await page.evaluate(()=>personalReads.length),0);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/09:00 PRIVATE_CALENDAR/);
+    assert.match(await get('answer').textContent(),/最高気温 18℃/);
+    await get('result').fill('未読メールと新着記事と保存した記事を教えて');await get('confirm').click();await get('execute').click();
+    await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/未読メールは2件/);
+    assert.match(await get('answer').textContent(),/RSSの新着は4件/);
+    assert.match(await get('answer').textContent(),/保存した記事は9件/);
+    assert(!((await get('answer').textContent()).includes('PRIVATE_MAIL')));
+    await get('result').fill('タスクを教えて');await get('confirm').click();await get('execute').click();
+    await get('answer-panel').waitFor({state:'visible'});assert.match(await get('answer').textContent(),/PRIVATE_TASK/);
+    await get('result').fill('メモを表示して');await get('confirm').click();await get('execute').click();
+    await waitModal('hidden');await page.waitForFunction(()=>document.activeElement?.dataset.dashboardWidgetId==='24');
+    await page.evaluate(()=>{for(const id of ['20','21','22','23','24'])document.querySelector('[data-dashboard-widget-id="'+id+'"]').remove();delete window.IGuguruDashboardCore;});
+    await trigger.click();await waitModal('shown');
     // Refresh requires a distinct execution confirmation, and never speaks automatically.
     for(const [command,name] of [['天気を更新して','Weather'],['交通情報を更新して','Traffic'],['災害情報を更新して','Disaster']]){
         const before=await page.evaluate(()=>widgetRefreshes.length);
