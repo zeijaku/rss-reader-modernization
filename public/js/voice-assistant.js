@@ -175,7 +175,7 @@
         const ready=visible&&!document.hidden&&!processing&&idle&&!local&&!packPending;
         const mode=recognitionPreference(),pack=packCurrent(),localMode=['prefer','local'].includes(mode);
         start.disabled=!(listening||(ready&&(pendingVoice?input?.prepare(result.value).ok:prefs().enabled&&canRec&&mode!=='off')));
-        const mainLabel=listening||pendingVoice?'確定・実行':local&&own.kind==='recognition'?'音声処理中…':packPending?'端末内認識を確認中…':mode==='off'?'音声認識無効':localMode?(pack==='available'?'端末内認識を開始':mode==='prefer'&&pack&&pack!=='busy'?'外部認識に同意して開始':'端末内認識を確認'):!consent.checked?'同意して認識開始':spoken||!answerPanel.hidden?'続けて質問':'認識開始';
+        const mainLabel=listening||pendingVoice?'確定・実行':processing?'命令処理中…':local&&own.kind==='recognition'?'音声処理中…':packPending?'端末内認識を確認中…':mode==='off'?'音声認識無効':localMode?(pack==='available'?'端末内認識を開始':mode==='prefer'&&pack&&pack!=='busy'?'外部認識に同意して開始':'端末内認識を確認'):!consent.checked?'同意して認識開始':spoken||!answerPanel.hidden?'続けて質問':'認識開始';
         const packText=packPending?'日本語言語パックを確認・準備中…':pack?(packMessages[pack]||'利用状況を確認できません。'):'端末内認識は未確認です。';
         if(packState.textContent!==packText)packState.textContent=packText;
         packInstall.disabled=!ready||!prefs().enabled||!localMode||!['downloadable','downloading'].includes(pack)||!rec?.localCapability().available;
@@ -337,7 +337,7 @@
         refresh();
     });
     cancel.addEventListener('click',()=>{dialogue?.clear();if(execution){stopExecution();clearAnswer();notice='命令処理を中断しました。';}else if(pendingVoice){pendingVoice=false;result.value='';clearConfirmed();notice='認識結果を破棄しました。';}else cancelOwn();refresh();});
-    execute.addEventListener('click',executeCommand);
+    execute.addEventListener('click',()=>executeCommand());
     speak.addEventListener('click',()=>begin('answer'));
     result.addEventListener('input',()=>{if(!result.value.trim())pendingVoice=false;stopExecution();clearConfirmed();notice='';refresh();});
     confirm.addEventListener('click',()=>confirmInput());
