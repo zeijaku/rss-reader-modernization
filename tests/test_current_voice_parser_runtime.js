@@ -6,6 +6,11 @@ function tests(load){
     const w={};load(w);const a=w.IGuguruVoiceParser;
     const cases=[
         ['今日の天気を教えて','weather.query',{period:'today',metric:'forecast'}],
+        ['天候は？','weather.query',{period:'today',metric:'forecast'}],
+        ['明日の気象情報について教えてもらえますか？','weather.query',{period:'tomorrow',metric:'forecast'}],
+        ['今日の運行情報について教えてもらえますか？','traffic.query',{metric:'status',mode:'all',routeQuery:null}],
+        ['今の防災情報について教えてもらえますか？','disaster.query',{}],
+        ['あすの降水確率ってどうでしょうか？','weather.query',{period:'tomorrow',metric:'precipitation'}],
         ['ねえ、今日の天気を教えて','weather.query',{period:'today',metric:'forecast'}],
         ['今日の天候ってどうなってる？','weather.query',{period:'today',metric:'forecast'}],
         ['明日は寒そう？','weather.query',{period:'tomorrow',metric:'cold'}],
@@ -48,6 +53,10 @@ function tests(load){
     }
     const rejected=[
         ['明日は寒そうだからタブ2を開いて','unsupported'],
+        ['明日の運行情報について教えてもらえますか？','unsupported'],
+        ['現在の降水確率について教えてもらえますか？','unsupported'],
+        ['天候について教えてもらえますか？そして更新して','ambiguous'],
+        ['今日の気象情報と予定を教えてもらえますか','unsupported'],
         ['明日は寒そう、タブ2を開いて','ambiguous'],
         ['明日の天気ってどうなってるかと予定を教えて','unsupported'],
         ['天気を更新しないで','negated'],['タブ2を開かないで','negated'],
@@ -81,5 +90,12 @@ function tests(load){
     load(w);check(w.IGuguruVoiceParser===a,'singleton');
     return count;
 }
+const dictionaryBuilder=require('../tools/build_voice_dictionary.js');
+const dictionary=JSON.parse(fs.readFileSync(path.join(__dirname,'../tools/voice-dictionary.json'),'utf8'));
+const parserSource=fs.readFileSync(path.join(__dirname,'../public/js/voice-parser.js'),'utf8');
+if(dictionaryBuilder.generate(parserSource,dictionary)!==parserSource)throw Error('dictionary generation out of sync');
+const invalid=JSON.parse(JSON.stringify(dictionary));invalid.periods.now.push('明日');
+let rejected=false;try{dictionaryBuilder.validate(invalid);}catch(ignore){rejected=true;}
+if(!rejected)throw Error('ambiguous dictionary must be rejected');
 const count=tests(window=>vm.runInNewContext(source,{window}));
 console.log('PASS: Voice command parser ('+count+' assertions)');
