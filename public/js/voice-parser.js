@@ -82,6 +82,28 @@
           "災害の状況",
           "disaster",
           "ディザスター"
+        ],
+        "calendar": [
+          "予定",
+          "スケジュール",
+          "calendar",
+          "カレンダー"
+        ],
+        "task": [
+          "タスク",
+          "task",
+          "未完了タスク",
+          "やるべきこと"
+        ],
+        "mail": [
+          "未読メール",
+          "メールの未読件数",
+          "未読件数"
+        ],
+        "feed": [
+          "新着記事",
+          "新着rss",
+          "rssの新着"
         ]
       },
       "metricAliases": {
@@ -169,7 +191,12 @@
       "labels": {
         "weather": "天気",
         "traffic": "交通・運行情報",
-        "disaster": "災害・防災情報"
+        "disaster": "災害・防災情報",
+        "calendar": "予定",
+        "task": "タスク",
+        "mail": "未読メール",
+        "feed": "rss新着",
+        "memo": "メモ"
       }
     });
     // voice-dictionary:end
@@ -233,12 +260,22 @@
             }else if(dictionary.queryAliases.disaster.includes(noun)){
                 if(when==='tomorrow')return null;
                 item=classify(noun);
-            }else return null;
-            if(!item?.intent||!['weather.query','traffic.query','disaster.query'].includes(item.intent))return null;
+            }else item=personalQuery(noun,explicit||inherited);
+            if(!item?.intent||!['weather.query','traffic.query','disaster.query','calendar.query','task.query','mail.query','feed.query'].includes(item.intent))return null;
             if(queries.some(v=>JSON.stringify(v)===JSON.stringify(item)))return null;
             queries.push(item);
         }
         return queries;
+    }
+    function personalQuery(noun,when){
+        for(const target of ['calendar','task','mail','feed']){
+            if(!dictionary.queryAliases[target].includes(noun))continue;
+            if(target==='calendar')return {intent:'calendar.query',target,params:{period:when==='tomorrow'?'tomorrow':'today'}};
+            if(target==='task')return {intent:'task.query',target,params:{period:when==='tomorrow'?'tomorrow':when==='today'?'today':'all'}};
+            if(when==='tomorrow')return null;
+            return {intent:target+'.query',target,params:{}};
+        }
+        return null;
     }
     // Pure semantic classifier; input validation and result wrapping stay separate.
     function classify(n){
@@ -257,6 +294,15 @@
             if(match(n,named+'(?:を)?(?:'+alternatives(dictionary.actions.show)+')'))
                 return success('widget.show',target,{});
         }
+        for(const target of ['calendar','task','mail','feed']){
+            m=match(n,'(?:'+day+join+')?('+alternatives(dictionary.queryAliases[target])+')(?:'+ending+'|'+queryEnd+'|(?:は|が)?(?:何件(?:ですか)?|何個(?:ですか)?|ある(?:の|かな)?|ありますか))');
+            if(m){
+                const item=personalQuery(m[2],m[1]?period(m[1]):null);
+                if(item)return item;
+            }
+        }
+        if(match(n,'(?:メモ|memo)(?:widget|ウィジェット)?(?:を)?(?:'+alternatives(dictionary.actions.show)+')'))
+            return success('widget.show','memo',{});
         // Weather adapter resolves relative days using its forecast timezone,
         // not the browser clock at parse time.
         m=match(n,'(?:'+day+'(?:の|は)?)?(天気予報|天気|気温|weather|ウェザー)'+queryEnd);
@@ -317,7 +363,7 @@
         if(!result?.ok)return ({
             ambiguous:'曖昧な入力は解析できません。複数の照会は「天気と運行情報を教えて」の形式で入力してください。',
             negated:'否定・取り消しを含む命令は受け付けません。',
-            unsupported:'対応していない命令です。天気・運行情報・災害情報・Widget・タブの命令を入力してください。',
+            unsupported:'対応していない命令です。天気・運行情報・災害情報・予定・タスク・未読メール・RSS新着・Widget・タブの命令を入力してください。',
             'empty-text':'命令を入力してください。','too-long':'命令は600文字以内です。','invalid-text':'入力内容を確認してください。'
         })[result?.code]||'命令を解析できません。';
         const p=result.params;
@@ -327,6 +373,10 @@
         if(result.intent==='weather.query')return ({today:'今日',tomorrow:'明日',now:'現在'})[p.period]+'の'+({forecast:'天気',temperature:'気温',precipitation:'降水情報',rain:'雨の予報',umbrella:'傘の必要性',cold:'寒さの目安',heat:'暑さの目安'})[p.metric]+'を確認';
         if(result.intent==='traffic.query')return (p.routeQuery||(p.mode==='rail'?'鉄道':p.mode==='bus'?'バス':'登録路線'))+'の'+({status:'運行状況',delay:'遅延情報',suspension:'運休情報'})[p.metric]+'を確認';
         if(result.intent==='disaster.query')return '登録地域の災害・防災情報を確認';
+        if(result.intent==='calendar.query')return (p.period==='tomorrow'?'明日':'今日')+'の予定を確認';
+        if(result.intent==='task.query')return ({all:'未完了',today:'今日までが期限の未完了',tomorrow:'明日が期限の未完了'})[p.period]+'タスクを確認';
+        if(result.intent==='mail.query')return '現在のMailフォルダーの未読件数を確認';
+        if(result.intent==='feed.query')return '表示中のRSS新着件数を確認';
         return '命令を解析できません。';
     }
     window.IGuguruVoiceParser=Object.freeze({parse,describe});
