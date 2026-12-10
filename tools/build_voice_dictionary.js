@@ -17,6 +17,8 @@ function validate(d){
         const all=Object.values(d[name]).flat();
         if(new Set(all).size!==all.length)throw Error('ambiguous '+name);
     }
+    const queryVocabulary=[...Object.values(d.queryAliases).flat(),...Object.values(d.metricAliases).flat()];
+    if(new Set(queryVocabulary).size!==queryVocabulary.length)throw Error('ambiguous query vocabulary');
     for(const name of ['fillers','queryParticles','queryExpressions'])if(!words(d[name]))throw Error('invalid '+name);
     if(!keys(d.labels,targets)||!Object.values(d.labels).every(word))throw Error('invalid labels');
     if(!d.routeAliases||typeof d.routeAliases!=='object'||Array.isArray(d.routeAliases)||Object.keys(d.routeAliases).length<1||Object.keys(d.routeAliases).length>128||!Object.entries(d.routeAliases).every(([k,v])=>word(k)&&word(v)&&!['__proto__','constructor','prototype'].includes(k)))throw Error('invalid route aliases');
