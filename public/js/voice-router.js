@@ -2,10 +2,11 @@
     'use strict';
     if(window.IGuguruVoiceRouter)return;
     const parser=window.IGuguruVoiceParser;
-    const targets=['weather','traffic','disaster'];
+    const targets=['weather','traffic','disaster','calendar','task','mail','feed','memo'];
     const routes=Object.freeze({
         'weather.query':['weather'],'traffic.query':['traffic'],'disaster.query':['disaster'],
-        'widget.refresh':targets,'widget.show':targets,'dashboard.switchTab':['dashboard']
+        'calendar.query':['calendar'],'task.query':['task'],'mail.query':['mail'],'feed.query':['feed'],
+        'widget.refresh':['weather','traffic','disaster'],'widget.show':['weather','traffic','disaster','memo'],'dashboard.switchTab':['dashboard']
     });
     const messages=Object.freeze({
         ready:'処理先を確認しました。','invalid-command':'命令の解析結果を確認できません。',
@@ -29,7 +30,7 @@
     function sameFields(a,b){
         return shape(a,Object.keys(b))&&Object.keys(b).every(k=>a[k]===b[k]);
     }
-    const readIntents=['weather.query','traffic.query','disaster.query'];
+    const readIntents=['weather.query','traffic.query','disaster.query','calendar.query','task.query','mail.query','feed.query'];
     function validateMultiple(command){
         if(!shape(command,['schema','ok','raw','normalized','intent','target','params'])||
             command.schema!==2||command.ok!==true||command.intent!=='multi.query'||command.target!=='multiple'||
