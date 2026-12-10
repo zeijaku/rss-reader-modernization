@@ -104,6 +104,12 @@
           "新着記事",
           "新着rss",
           "rssの新着"
+        ],
+        "stock": [
+          "保存した記事",
+          "保存記事",
+          "stock",
+          "ストック"
         ]
       },
       "metricAliases": {
@@ -196,7 +202,8 @@
         "task": "タスク",
         "mail": "未読メール",
         "feed": "rss新着",
-        "memo": "メモ"
+        "memo": "メモ",
+        "stock": "保存記事"
       }
     });
     // voice-dictionary:end
@@ -261,14 +268,14 @@
                 if(when==='tomorrow')return null;
                 item=classify(noun);
             }else item=personalQuery(noun,explicit||inherited);
-            if(!item?.intent||!['weather.query','traffic.query','disaster.query','calendar.query','task.query','mail.query','feed.query'].includes(item.intent))return null;
+            if(!item?.intent||!['weather.query','traffic.query','disaster.query','calendar.query','task.query','mail.query','feed.query','stock.query'].includes(item.intent))return null;
             if(queries.some(v=>JSON.stringify(v)===JSON.stringify(item)))return null;
             queries.push(item);
         }
         return queries;
     }
     function personalQuery(noun,when){
-        for(const target of ['calendar','task','mail','feed']){
+        for(const target of ['calendar','task','mail','feed','stock']){
             if(!dictionary.queryAliases[target].includes(noun))continue;
             if(target==='calendar')return {intent:'calendar.query',target,params:{period:when==='tomorrow'?'tomorrow':'today'}};
             if(target==='task')return {intent:'task.query',target,params:{period:when==='tomorrow'?'tomorrow':when==='today'?'today':'all'}};
@@ -294,7 +301,7 @@
             if(match(n,named+'(?:を)?(?:'+alternatives(dictionary.actions.show)+')'))
                 return success('widget.show',target,{});
         }
-        for(const target of ['calendar','task','mail','feed']){
+        for(const target of ['calendar','task','mail','feed','stock']){
             m=match(n,'(?:'+day+join+')?('+alternatives(dictionary.queryAliases[target])+')(?:'+ending+'|'+queryEnd+'|(?:は|が)?(?:何件(?:ですか)?|何個(?:ですか)?|ある(?:の|かな)?|ありますか))');
             if(m){
                 const item=personalQuery(m[2],m[1]?period(m[1]):null);
@@ -377,6 +384,7 @@
         if(result.intent==='task.query')return ({all:'未完了',today:'今日までが期限の未完了',tomorrow:'明日が期限の未完了'})[p.period]+'タスクを確認';
         if(result.intent==='mail.query')return '現在のMailフォルダーの未読件数を確認';
         if(result.intent==='feed.query')return '表示中のRSS新着件数を確認';
+        if(result.intent==='stock.query')return '保存記事の件数を確認';
         return '命令を解析できません。';
     }
     window.IGuguruVoiceParser=Object.freeze({parse,describe});
