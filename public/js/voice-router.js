@@ -237,6 +237,7 @@
             if(active)return Promise.resolve(reply(false,'busy'));
             const plan=resolve(command);
             if(plan.code)return Promise.resolve(reply(false,plan.code));
+            if(options.automatic===true&&!(plan.entries?plan.entries.every(e=>readIntents.includes(e.verified.intent)):readIntents.includes(plan.verified.intent)))return Promise.resolve(reply(false,'confirmation-required'));
             if(plan.entries)return executeMultiple(plan);
             if(!plan.handler)return Promise.resolve(reply(false,'adapter-unavailable'));
             return new Promise(done=>{
