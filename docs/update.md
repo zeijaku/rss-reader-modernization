@@ -33,12 +33,12 @@ Production serverでLocal変更がある場合は、その内容を確認する�
 
 ## V1.61.0 正式版へ更新
 
-1. 現在Version、PHP 8.3以上・必要拡張、既存Migrationの適用状態を確認。V1.60.0から追加SQL・必須Config・Runtime依存関係変更なし。旧Versionからは未適用Migrationを順番に確認し、既存DBへschema.sqlを再実行しません。
+1. 現在Version、PHP 8.3以上・必要拡張、既存Migrationの適用状態を確認。V1.60.0から追加SQL・必須Configなし。Carbon 3.15.2へのセキュリティ更新があるため、app/publicだけの上書きでは不十分です。旧Versionからは未適用Migrationを順番に確認し、既存DBへschema.sqlを再実行しません。
 2. Code、vendor、private config、鍵、DB、利用者ファイル、永続varを整合する復旧点として保存し、SHA-256・復元を確認。稼働中のCacheやLockを削除しないでください。
 3. 正式Runtime ZIPとSHA-256を照合し、Application Rootに反映。private config・DB・鍵・永続varを保持し、vendorは同梱Lockと整合する一式で配置。既存の生成済みBundleをそのまま再利用せず、現行の生成手順またはSource fallbackを使用し、Asset Revisionを一致させます。Complete Source ZIPは開発・監査用です。
 4. フッターとAsset Revision 1.61.0、`php tools/healthcheck.php`、`php tools/db_current.php verify`、HTTPS、PHP Web SAPI、実際のPermissions-Policyを確認。Dashboardはsame-originのマイク許可、その他のEndpointは拒否。PC/Mobileで音声操作ボタンと文字入力を確認します。
-5. 日本語の認識開始・停止・中断、マイク権限拒否・取消、同意と設定保存、読み上げ・端末内音声のみ、ページ遷移時の停止を確認。外部音声サービスへの送信可能性に注意し、端末内音声のみは読み上げに限ることを確認します。
-6. Weather・Traffic・Disasterの照会・更新・表示、Owner/Card/Tabの一致、取得失敗・古い情報・不明状態、Cooldown、Tab切替確認と既知の未保存入力保護、通常Navigation、GPT権限・音声入力・添付・送信を確認。災害・運行の安全判断は公式情報を使用します。既存の鉄道情報設定や取得条件は変更しません。
+5. 日本語の認識開始・停止・中断、マイク権限拒否・取消、同意と設定保存、読み上げ・端末内音声のみ、ページ遷移時の停止を確認。外部音声サービスへの送信可能性に注意し、認識方式と読み上げ範囲を独立して確認します。ローカル限定で外部認識へ切り替わらないこと、日本語言語パックの取得、初期OFFの自動確定・読み上げ、会話条件消去を実機で確認します。
+6. Weather・Traffic・Disasterの照会・更新・表示、Calendar・Task・Mail・RSS・Stock照会、Memo表示、複合照会と日時条件継承、Owner/Card/Tabの一致、取得失敗・古い情報・不明状態、Cooldown、Tab切替確認と既知の未保存入力保護、通常Navigation、GPT権限・音声入力・添付・送信を確認。災害・運行の安全判断は公式情報を使用します。既存の鉄道情報設定や取得条件は変更しません。
 7. RSS、Memo、Calendar、Task、Mail、File Library、Remote Files、Login/2FAなど既存機能と別Ownerの境界を確認。異常時は共通音声操作を無効にし、必要なら整合した復旧点へ戻します。実際の更新・Rollbackはまず検証用コピーで確認してください。
 
 [Release Notes](../RELEASE_NOTES.md) / [命令仕様](voice-command-parser.md) / [統合監査](voice-integration-audit.md) / [Backup / Restore](backup-and-restore.md)
