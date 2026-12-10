@@ -1,4 +1,4 @@
-# D9-A/B/C — Voice intent, compact interaction and shared dictionary (development checkpoint)
+# D9-A/B/C/D — Voice intent, compact interaction, shared dictionary and coordinated reads (development checkpoint)
 
 Base: V1.61.0 review source 081a620b. Not a formal release, not deployable until a distinct verified preview package is prepared.
 
@@ -12,8 +12,11 @@ Base: V1.61.0 review source 081a620b. Not a formal release, not deployable until
 ## D9-C — shared dictionary and classifier
 Canonical JSON vocabulary, deterministic generator, escaped literal matching and pure semantic classification are implemented. Existing single-command Router authorization remains unchanged. Shared query aliases and phrasing are extended. See [parser contract](voice-command-parser.md). The generated lexicon stays in the existing parser asset; no runtime network or Node dependency.
 
-## Subsequent scope, not delivered by D9-A/B/C
-Full multi-intent registry/planning, conversation state, multi-read query planning and cross-tab/widget read adapters (including Calendar/Task/Mail), aggregate judgments, local-only STT, optional silence auto-submit and automatic playback. Design separately; do not relax safety by merely accepting multiple actions. A typed plan must validate each target and share conditions explicitly. Mutating operations are out of scope.
+## D9-D — coordinated read-only plans
+Schema 2 coordinates two or three existing weather/traffic/disaster queries in a single explicit submission. Conditions are inherited with explicit override. The Router independently reparses and validates each typed child; a single lease and deadline cover the aggregate. Same-card requests share a snapshot. Individual failures are labelled; valid results are combined in input order. Cancel/timeout/context changes invalidate the aggregate. Speech is bounded and guarded by child freshness. Tests cover the grammar, forged plans, shared reads, missing cards, partial results, lease/cancellation/timeout, stale results and browser fixtures. See [parser contract](voice-command-parser.md).
+
+## Subsequent scope, not delivered by D9-A/B/C/D
+Calendar/Task/Mail and other new read adapters, cross-tab resolution, conversational context, aggregate judgments beyond formatted summaries, local-only STT, optional silence auto-submit and automatic playback. Mutating compound operations are out of scope.
 
 ## Evidence and limits
 Add parser/forecast fixtures and browser fixture assertions for combined consent/start, single explicit submission, natural recognition end without automatic execution, cancellation and settings. Existing text confirmation and integration tests are retained. CI and real microphone/device checks are required before preview packaging. No production deployment or formal publication. Version metadata is retained during source CI to preserve the existing final-package regression contract; this is not a release artifact. A later preview must have distinct version and asset revision.
