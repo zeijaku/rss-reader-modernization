@@ -31,24 +31,29 @@
             return failure('最新の予報を確認できません。古い情報や日付が一致しない情報からは回答しません。Weather Widgetを更新してください。');
         if(!label(v.location_name))return unavailable();
         const p=params||{},period=p.period,metric=p.metric;
-        if(!['today','tomorrow','now'].includes(period)||!['forecast','temperature','precipitation','rain','umbrella'].includes(metric))return unavailable();
+        if(!['today','tomorrow','now'].includes(period)||!['forecast','temperature','precipitation','rain','umbrella','cold','heat'].includes(metric))return unavailable();
         const current=v.current,asOf=current?.as_of;
         const observed=localTime(asOf)&&asOf.slice(0,10)===date;
         const dayDate=period==='tomorrow'?nextDay(date):date;
         let text=v.location_name+' '+dayDate+'（現地日付）。';
         const stamp=observed?'観測・予報基準時刻 '+asOf.replace('T',' ')+'（現地時刻）。':'予報基準時刻不明。';
         if(period==='now'){
-            if(!observed||!['forecast','temperature'].includes(metric)||!numeric(current.temperature_c,-150,100))return unavailable();
+            if(!observed||!['forecast','temperature','cold','heat'].includes(metric)||!numeric(current.temperature_c,-150,100))return unavailable();
             text+=stamp+(metric==='forecast'?'天気は'+(condition(current.condition)||'不明')+'、':'')+'気温は'+temp(current.temperature_c)+'です。';
+            if(metric==='cold')text+=current.temperature_c<10?'気温10℃未満のため寒さの目安に該当します。':'気温10℃未満の目安には該当しません。';
+            if(metric==='heat')text+=current.temperature_c>=30?'気温30℃以上のため暑さの目安に該当します。':'気温30℃以上の目安には該当しません。';
         }else{
             const d=v[period];
             if(!d||d.date!==dayDate)return failure('指定日の予報を確認できません。Weather Widgetの設定・取得状況を確認してください。');
             const probability=numeric(d.precipitation_probability_percent,0,100)?d.precipitation_probability_percent+'%':'不明';
-            if(metric==='forecast'||metric==='temperature'){
+            if(['forecast','temperature','cold','heat'].includes(metric)){
                 const high=temp(d.temperature_max_c),low=temp(d.temperature_min_c);
                 if(high==='不明'||low==='不明'||d.temperature_min_c>d.temperature_max_c)return unavailable();
                 text+=(metric==='forecast'?'予報は'+(condition(d.condition)||'不明')+'。':'')+'最高気温 '+high+'、最低気温 '+low+'。';
                 if(metric==='forecast')text+='降水確率 '+probability+'。';
+                if(metric==='cold')text+=d.temperature_min_c<10?'最低気温10℃未満の時間帯が見込まれます。寒さ対策を検討してください。':'最低気温10℃未満の目安には該当しません。';
+                if(metric==='heat')text+=d.temperature_max_c>=30?'最高気温30℃以上の暑さが見込まれます。':'最高気温30℃以上の目安には該当しません。';
+                if(['cold','heat'].includes(metric))text+='気温に基づく目安で、体感温度ではありません。';
             }else if(metric==='precipitation'){
                 if(probability==='不明')return failure('指定日の降水確率は取得できていません。');
                 text+='降水確率 '+probability+'。';
