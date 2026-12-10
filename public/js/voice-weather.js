@@ -88,7 +88,7 @@
     async function query(request,ctx){
         const bridge=window.IGuguruWeatherRead;
         if(request.intent!=='weather.query'||request.target!=='weather'||!ctx.isCurrent()||!ctx.card||typeof bridge?.read!=='function')return unavailable();
-        const forecast=await bridge.read(ctx.card);
+        const forecast=await (ctx.readShared?ctx.readShared(()=>bridge.read(ctx.card)):bridge.read(ctx.card));
         if(!ctx.isCurrent()||!bridge.isCurrent?.(ctx.card,forecast))return unavailable();
         const result=format(forecast,request.params);
         if(result.ok)result.speechCheck=()=>{
