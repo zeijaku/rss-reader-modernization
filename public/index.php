@@ -479,7 +479,7 @@ function search_feed_form_fields(string $prefix): string
       </div>
       <div class="modal-body">
         <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
-        <p class="small">音声認識または文字入力で命令を入力できます。天気・交通運行・防災情報の照会、対応Widgetの更新・表示、Dashboardのタブ切替に対応しています。防災情報は補助情報です。</p>
+        <p class="small">音声認識または文字入力で命令を入力できます。天気・交通運行・防災情報の照会（例：天気と運行情報を教えて）、対応Widgetの更新・表示、Dashboardのタブ切替に対応しています。防災情報は補助情報です。</p>
         <p class="small text-body-secondary mb-2">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があります。「同意して認識開始」で利用を許可します。</p>
         <div class="voice-assistant-controls mb-3">
           <button type="button" class="btn btn-primary voice-main-action" data-voice-start disabled>同意して認識開始</button>
