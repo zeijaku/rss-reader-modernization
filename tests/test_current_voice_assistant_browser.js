@@ -198,6 +198,29 @@ function html(theme,tab='0'){
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/0件の電文情報/);
     assert.match(await get('answer').textContent(),/安全を意味しません/);
+    // One coordinated read, with independent targets and a shared weather snapshot.
+    const countsBefore=await page.evaluate(()=>[weatherReads,trafficReads,disasterReads]);
+    await get('result').fill('天気と運行情報と災害情報を教えて');await get('confirm').click();
+    assert.deepEqual(await page.evaluate(()=>[weatherReads,trafficReads,disasterReads]),countsBefore);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/最高気温 18℃/);
+    assert.match(await get('answer').textContent(),/山陽本線（広島地区）.*遅延/);
+    assert.match(await get('answer').textContent(),/0件の電文情報/);
+    assert.deepEqual(await page.evaluate(()=>[weatherReads,trafficReads,disasterReads]),countsBefore.map(n=>n+1));
+    const beforeShared=await page.evaluate(()=>weatherReads);
+    await get('result').fill('明日の天気と傘の必要性を教えて');await get('confirm').click();await get('execute').click();
+    await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/最高気温 18℃/);
+    assert.match(await get('answer').textContent(),/傘は原則不要/);
+    assert.equal(await page.evaluate(()=>weatherReads),beforeShared+1,'one weather snapshot');
+    await page.evaluate(()=>{window.removedTraffic=document.querySelector('[data-dashboard-widget-id="18"]');window.removedTraffic.remove();});
+    await get('result').fill('天気と運行情報を教えて');await get('confirm').click();
+    assert.match(await get('route').textContent(),/対象Widgetがありません/);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/一部または全ての照会/);
+    assert.match(await get('answer').textContent(),/最高気温 18℃/);
+    assert.match(await get('answer').textContent(),/対象Widgetがありません/);
+    await page.evaluate(()=>document.querySelector('#main-content').appendChild(window.removedTraffic));
     // Refresh requires a distinct execution confirmation, and never speaks automatically.
     for(const [command,name] of [['天気を更新して','Weather'],['交通情報を更新して','Traffic'],['災害情報を更新して','Disaster']]){
         const before=await page.evaluate(()=>widgetRefreshes.length);
