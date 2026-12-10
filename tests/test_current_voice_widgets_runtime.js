@@ -44,6 +44,64 @@ async function tests(load){
     main.dataset.dashboardCurrentTab='1';check(r.revealTarget()===null,'tab changed');main.dataset.dashboardCurrentTab='0';
     card.isConnected=false;check(r.revealTarget()===null,'detached');card.isConnected=true;
     check((await router.execute(parser.parse('天気を更新して'),{confirmed:true})).code==='invalid-response','refresh cannot reveal');
+    // Personal data adapters: fixtures use only the existing read interfaces.
+    const day=new Date(),iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+    const today=iso(day);day.setDate(day.getDate()+1);const tomorrow=iso(day);
+    let live=true,reads=[];
+    const personal=(target,period)=>({intent:target+'.query',target,params:period?{period}:{}});
+    const contextFor=type=>{
+        card.dataset.dashboardWidgetType=type;
+        return {...ctx,tabIndex:0,isCurrent:()=>live};
+    };
+    let snapValid=true;
+    w.IGuguruVoiceCalendarRead={
+        async read(c,start,end){check(c===card&&start===today&&end===tomorrow,'calendar bounded dates');return {data:{range_start:start,range_end:end,events:[{title:'PRIVATE_EVENT',occurrence_start_date:tomorrow,occurrence_end_date:tomorrow,all_day:false,start_time:'09:00'}]}};},
+        isCurrent:()=>snapValid
+    };
+    const cal=await api.query(personal('calendar','tomorrow'),contextFor('calendar'));
+    check(cal.ok&&cal.text.includes('09:00 PRIVATE_EVENT')&&!cal.speechText.includes('PRIVATE_EVENT'),'calendar display details, speech count only');
+    snapValid=false;check(!cal.speechCheck(),'calendar freshness guard');snapValid=true;
+    const empty=await api.query(personal('calendar','today'),contextFor('calendar'));
+    check(empty.ok&&empty.text.includes('0件')&&empty.text.includes('外部Calendar'),'calendar empty qualified');
+    card.getAttribute=key=>key==='aria-busy'?'false':null;
+    card.dataset.mailFolder='INBOX';
+    w.IGuguruDashboardCore={async apiRequestPromise(action,payload){
+        reads.push({action,payload});
+        if(action==='widget.list')return {ok:true,data:{widgets:[{widget_id:'17',widget_type:'task',tasks:[
+            {title:'PRIVATE_TASK',completed:false,due_date:today},
+            {title:'done',completed:true,due_date:today},
+            {title:'future',completed:false,due_date:tomorrow},
+            {title:'undated',completed:false,due_date:''}
+        ]}]}};
+        if(action==='mail.widget.fetch')return {ok:true,data:{folder:'INBOX',unread_count:7,fetched_at:new Date().toISOString(),messages:[{subject:'PRIVATE_MAIL'}]}};
+        if(action==='stock.count')return {ok:true,data:{count:12}};
+        throw Error('unreviewed request');
+    }};
+    const task=await api.query(personal('task','today'),contextFor('task'));
+    check(task.ok&&task.text.includes('1件')&&task.text.includes('PRIVATE_TASK')&&!task.speechText.includes('PRIVATE_TASK')&&!task.text.includes('undated'),'today unfinished dated tasks only');
+    check((await api.query(personal('task','all'),contextFor('task'))).text.includes('3件'),'all unfinished tasks');
+    const mail=await api.query(personal('mail'),contextFor('mail'));
+    check(mail.ok&&mail.text.includes('7件')&&!mail.text.includes('PRIVATE_MAIL'),'mail count only');
+    card.dataset.mailFolder='Other';check(!mail.speechCheck(),'mail folder change invalidates speech');
+    check(!(await api.query(personal('mail'),contextFor('mail'))).ok,'mail mismatched folder rejected');
+    card.dataset.feedState='ready';let newCount='3';card.querySelectorAll=()=>[{textContent:newCount}];
+    const feed=await api.query(personal('feed'),contextFor('feed'));
+    check(feed.ok&&feed.text.includes('3件')&&feed.text.includes('再取得なし'),'displayed RSS count');
+    newCount='4';check(!feed.speechCheck(),'RSS changed count invalidated');
+    card.dataset.feedState='loading';check(!(await api.query(personal('feed'),contextFor('feed'))).ok,'RSS loading not zero');
+    const stockCtx={card:null,widgetId:null,tabIndex:0,isCurrent:()=>live};
+    const stock=await api.query(personal('stock'),stockCtx);
+    check(stock.ok&&stock.text.includes('12件')&&Object.keys(reads.at(-1).payload).length===0,'stock count without owner selector');
+    live=false;check(!(await api.query(personal('stock'),stockCtx)).ok,'stale stock context');live=true;
+    const stockRouter=w.IGuguruVoiceRouter.create({owner:'2',document:doc,adapters:{'stock.query:stock':api.query,'task.query:task':api.query}});
+    card.dataset.dashboardWidgetType='task';
+    const combined=parser.parse('タスクと保存した記事を教えて');
+    const pre=reads.length;check(stockRouter.inspect(combined).ok&&reads.length===pre,'no personal data requests on inspect');
+    const response=await stockRouter.execute(combined,{confirmed:true});
+    check(response.ok&&response.text.includes('PRIVATE_TASK')&&response.text.includes('12件')&&!response.speechText.includes('PRIVATE_TASK'),'stock and task compound');
+    check(reads.slice(pre).every(v=>!('owner_id'in v.payload)&&!('user_id'in v.payload)),'no owner passed by client');
+    card.dataset.dashboardWidgetType='memo';check(api.show({intent:'widget.show',target:'memo'},ctx).showWidget===true,'memo reveal only');
+    card.dataset.dashboardWidgetType='weather';
     // Missing hidden event must release the modal/document/window listeners.
     const listeners=new Map();let deadline=null,cleared=false,shown=true;
     const target={classList:{contains:()=>shown},addEventListener(k,v){listeners.set('modal:'+k,v);},removeEventListener(k){listeners.delete('modal:'+k);}};
