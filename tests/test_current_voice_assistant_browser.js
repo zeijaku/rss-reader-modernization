@@ -262,6 +262,14 @@ function html(theme,tab='0'){
     assert.match(await get('analysis').textContent(),/今日の予定/);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/0件/);
+    // A resolved follow-up cannot execute after the previous target is replaced.
+    await get('result').fill('天気は？');await get('confirm').click();
+    assert(await get('execute').isEnabled());
+    await page.evaluate(()=>{const card=document.querySelector('[data-dashboard-widget-id="20"]');card.replaceWith(card.cloneNode(true));});
+    await page.waitForFunction(()=>document.querySelector('[data-voice-execute]').disabled);
+    assert.match(await get('route').textContent(),/会話条件/);
+    assert(await get('context').isHidden());
+    await get('result').fill('明日の予定は？');await get('confirm').click();await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     await get('context-reset').click();assert(await get('context').isHidden());
     await get('result').fill('じゃあ明日は？');await get('confirm').click();
     assert(await get('execute').isHidden());
