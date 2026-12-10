@@ -1,4 +1,4 @@
-# D9-A/B/C/D/E — Voice intent, compact interaction, shared dictionary and coordinated reads (development checkpoint)
+# D9-A/B/C/D/E/F — Voice intent, compact interaction, shared dictionary and coordinated reads (development checkpoint)
 
 Base: V1.61.0 review source 081a620b. Not a formal release, not deployable until a distinct verified preview package is prepared.
 
@@ -18,8 +18,11 @@ Schema 2 coordinates two or three existing weather/traffic/disaster queries in a
 ## D9-E — personal read adapters
 Calendar, Task, Mail, RSS, Stock counts and Memo display are connected to the existing single/compound command interface. Stock adds an authenticated read-only count action with inventory and ownership tests. Calendar and Task titles are screen-only; speech uses counts. See the parser contract for exact scope and limitations. No writes or new external AI.
 
-## Subsequent scope, not delivered by D9-A/B/C/D/E
-Cross-tab and ambiguous same-type Widget resolution, conversational context, aggregate judgments beyond formatted summaries, local-only STT, optional silence auto-submit and automatic playback. Mutating compound operations are out of scope.
+## D9-F — bounded dialogue context
+Browser-only semantic date/target/metric, 120-second dual-clock expiry, prior target binding, explicit reset and lifecycle clearing. Only fully successful dated reads contribute context. Follow-up resolves to a canonical read using the existing Router; UI shows inferred conditions. No persisted conversation or external NLP. See parser contract for limitations.
+
+## Subsequent scope, not delivered by D9-A/B/C/D/E/F
+Cross-tab and ambiguous same-type Widget resolution, aggregate judgments beyond formatted summaries, local-only STT, optional silence auto-submit and automatic playback. Mutating compound operations are out of scope.
 
 ## Evidence and limits
 Add parser/forecast fixtures and browser fixture assertions for combined consent/start, single explicit submission, natural recognition end without automatic execution, cancellation and settings. Existing text confirmation and integration tests are retained. CI and real microphone/device checks are required before preview packaging. No production deployment or formal publication. Version metadata is retained during source CI to preserve the existing final-package regression contract; this is not a release artifact. A later preview must have distinct version and asset revision.
