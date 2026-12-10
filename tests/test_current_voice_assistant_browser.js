@@ -152,7 +152,7 @@ function html(theme,tab='0'){
         document.dispatchEvent(new Event('visibilitychange'));
     });
     assert.equal(await page.evaluate(()=>voicePolls.size),1,'visible resumes one timer');
-    assert(await get('start').isDisabled());assert(await get('test').isDisabled());
+    assert(await get('start').isEnabled());assert.match(await get('start').textContent(),/同意して認識開始/);assert(await get('test').isDisabled());
     assert(await get('confirm').isDisabled());
     await get('result').fill('   ');assert(await get('confirm').isDisabled());
     await get('result').fill('明日の天気を教えて');
@@ -245,7 +245,20 @@ function html(theme,tab='0'){
     // zero-sized input. The visible associated label is a real user target.
     // Do not force-click, mutate checked, or dispatch a synthetic change.
     const consent=get('consent'),consentLabel=modal.locator('label[for="voiceAssistantConsent"]');
-    assert(await consentLabel.isVisible(),'Consent label must be visible');
+    // Primary action combines consent and recognition; settings retain revocation.
+    await get('start').click();
+    assert(await consent.isChecked(),'Primary action grants consent');
+    assert.match(await get('start').textContent(),/確定・実行/);
+    const readsBeforeVoice=await page.evaluate(()=>window.weatherReads||0);
+    await get('start').click();
+    await get('answer-panel').waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>window.weatherReads),readsBeforeVoice+1,'One explicit voice submission executes once');
+    assert.equal(await get('result').inputValue(),'今日の天気を教えて');
+    assert(await get('stop').isHidden(),'No separate stop control');
+    await get('clear').click();
+    await get('settings').locator('summary').click();
+    await consentLabel.click();assert(!await consent.isChecked());
+    assert(await consentLabel.isVisible(),'Consent label must be available in settings');
     assert(await consentLabel.evaluate(n=>n.control===document.querySelector('[data-voice-consent]')),'Consent label association');
     await consentLabel.click();
     assert(await consent.isChecked(),'Label click must enable consent');
@@ -255,13 +268,13 @@ function html(theme,tab='0'){
     assert(await consent.evaluate(n=>document.activeElement===n),'Consent input can receive keyboard focus');
     await page.keyboard.press('Space');
     assert(!await consent.isChecked(),'Space clears consent');
-    assert(await get('start').isDisabled()&&await get('test').isDisabled(),'Revoked consent disables both controls');
+    assert(await get('start').isEnabled()&&await get('test').isDisabled(),'Revoked consent requires labelled consent before recognition');
     await page.keyboard.press('Space');
     assert(await consent.isChecked(),'Space restores consent');
     assert(await get('start').isEnabled()&&await get('test').isEnabled(),'Restored consent enables controls');
-    await get('start').click();assert(await get('stop').isEnabled());
-    await get('stop').click();assert.equal(await get('result').inputValue(),'今日の天気を教えて');
-    assert.match(await get('state').textContent(),/命令は未実行/);
+    await get('start').click();assert.match(await get('start').textContent(),/確定・実行/);
+    await get('start').click();await get('answer-panel').waitFor({state:'visible'});assert.equal(await get('result').inputValue(),'今日の天気を教えて');
+    assert.match(await get('state').textContent(),/回答を取得/);
     await get('result').fill('明日の天気を教えて');
     await get('confirm').click();
     assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
@@ -281,6 +294,7 @@ function html(theme,tab='0'){
     await trigger.click();await waitModal('shown');
     assert(!(await get('consent').isChecked()));assert.equal(await get('result').inputValue(),'');
     await page.evaluate(()=>window.IGuguruVoiceEngine.start());
+    await get('settings').locator('summary').click();
     await consentLabel.click();
     assert(await consent.isChecked(),'Consent can be granted again after reopening');
     await page.waitForFunction(()=>document.querySelector('[data-voice-start]').disabled);
@@ -289,8 +303,7 @@ function html(theme,tab='0'){
     assert.equal(await page.evaluate(()=>window.IGuguruVoiceAudio.state().owner),'recognition');
     await page.evaluate(()=>window.IGuguruVoiceEngine.abort());
     await trigger.click();await waitModal('shown');
-    await consentLabel.click();assert(await consent.isChecked());
-    await get('settings').locator('summary').click();
+    await get('settings').locator('summary').click();await consentLabel.click();assert(await consent.isChecked());
     await get('local').selectOption('local');
     assert.equal(await get('selected').locator('option[value="remote"]').count(),0);
     await get('selected').selectOption('test');
@@ -322,7 +335,7 @@ function html(theme,tab='0'){
     assert(!await consent.isChecked());
     assert.equal(await get('enabled').inputValue(),'on');
     assert.equal(await get('volume').inputValue(),'100');
-    assert(await get('start').isDisabled()&&await get('test').isDisabled());
+    assert(await get('start').isEnabled()&&await get('test').isDisabled());
     await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
     // Actual editable focus outside the panel must not be interrupted.
     await page.evaluate(()=>{const n=document.createElement('input');n.id='outside-editor';document.body.appendChild(n);n.focus();});
@@ -335,7 +348,7 @@ function html(theme,tab='0'){
     // Deterministic persisted page lifecycle: an open Modal can survive pagehide.
     // This exercises the restore handler, not the browser's actual cache eligibility.
     await trigger.click();await waitModal('shown');
-    await consentLabel.click();assert(await consent.isChecked(),'Consent granted before persisted pagehide');
+    await get('settings').locator('summary').click();await consentLabel.click();assert(await consent.isChecked(),'Consent granted before persisted pagehide');
     await get('result').fill('明日の天気を教えて');await get('confirm').click();
     assert(await get('preview').isVisible());
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
@@ -350,7 +363,7 @@ function html(theme,tab='0'){
     await trigger.click();await waitModal('shown');
     assert.equal(await get('result').inputValue(),'');
     assert(!await get('consent').isChecked(),'Unremembered consent is not restored');
-    assert(await get('start').isDisabled()&&await get('test').isDisabled());
+    assert(await get('start').isEnabled()&&await get('test').isDisabled());
     await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
     // Use the real shared swipe navigator and a real browser navigation.
     await trigger.click();await waitModal('shown');
