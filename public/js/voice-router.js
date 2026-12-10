@@ -29,7 +29,26 @@
     function sameFields(a,b){
         return shape(a,Object.keys(b))&&Object.keys(b).every(k=>a[k]===b[k]);
     }
+    const readIntents=['weather.query','traffic.query','disaster.query'];
+    function validateMultiple(command){
+        if(!shape(command,['schema','ok','raw','normalized','intent','target','params'])||
+            command.schema!==2||command.ok!==true||command.intent!=='multi.query'||command.target!=='multiple'||
+            typeof command.raw!=='string'||command.raw.length>600||!parser||
+            !shape(command.params,['queries'])||!Array.isArray(command.params.queries)||
+            command.params.queries.length<2||command.params.queries.length>3)return null;
+        const verified=parser.parse(command.raw);
+        if(!verified.ok||verified.schema!==2||verified.intent!==command.intent||verified.target!==command.target||
+            verified.normalized!==command.normalized||verified.params.queries.length!==command.params.queries.length)return null;
+        for(let i=0;i<verified.params.queries.length;i++){
+            const expected=verified.params.queries[i],given=command.params.queries[i];
+            if(!shape(given,['intent','target','params'])||!readIntents.includes(expected.intent)||
+                !routes[expected.intent].includes(expected.target)||given.intent!==expected.intent||given.target!==expected.target||
+                !sameFields(given.params,expected.params))return null;
+        }
+        return verified;
+    }
     function validate(command){
+        if(command?.schema===2)return validateMultiple(command);
         if(!shape(command,['schema','ok','raw','normalized','intent','target','params'])||
             command.schema!==1||command.ok!==true||typeof command.raw!=='string'||command.raw.length>600||
             !own(routes,command.intent)||!routes[command.intent].includes(command.target)||!parser)return null;
@@ -71,13 +90,20 @@
             if(!verified)return {code:'invalid-command'};
             const ctx=readContext(document);
             if(!ctx||!positiveId(owner)||ctx.owner!==owner)return {code:'invalid-context'};
+            if(verified.schema===2){
+                const entries=verified.params.queries.map(q=>resolveEntry(q,ctx));
+                return {verified,ctx,entries};
+            }
+            return resolveEntry(verified,ctx);
+        }
+        function resolveEntry(verified,ctx){
             let widget=null;
             if(verified.target==='dashboard'){
                 if(verified.params.tabIndex<0||verified.params.tabIndex>=ctx.tabCount)return {code:'tab-unavailable'};
             }else{
                 const matches=ctx.widgets.filter(w=>w.type===verified.target);
-                if(matches.length===0)return {code:'widget-missing'};
-                if(matches.length!==1)return {code:'widget-ambiguous'};
+                if(matches.length===0)return {verified,ctx,code:'widget-missing'};
+                if(matches.length!==1)return {verified,ctx,code:'widget-ambiguous'};
                 widget=matches[0];
             }
             const key=verified.intent+':'+verified.target;
@@ -85,12 +111,20 @@
         }
         function samePlan(plan){
             const next=resolve(plan.verified);
-            return !next.code&&next.ctx.main===plan.ctx.main&&next.ctx.owner===plan.ctx.owner&&next.ctx.tabIndex===plan.ctx.tabIndex&&
-                next.widget?.card===plan.widget?.card&&next.widget?.id===plan.widget?.id;
+            if(next.code||next.ctx.main!==plan.ctx.main||next.ctx.owner!==plan.ctx.owner||next.ctx.tabIndex!==plan.ctx.tabIndex)return false;
+            const sameEntry=(a,b)=>a.code===b.code&&a.widget?.card===b.widget?.card&&a.widget?.id===b.widget?.id&&a.handler===b.handler;
+            return plan.entries?!!next.entries&&plan.entries.length===next.entries.length&&plan.entries.every((entry,i)=>sameEntry(entry,next.entries[i])):sameEntry(plan,next);
         }
         function inspect(command){
             const plan=resolve(command);
             if(plan.code)return reply(false,plan.code);
+            if(plan.entries){
+                const ready=plan.entries.some(e=>!e.code&&e.handler);
+                const result=reply(ready,ready?'ready':'adapter-unavailable',
+                    plan.entries.map(e=>parser.describe({...e.verified,ok:true})+'：'+(messages[e.code||(!e.handler?'adapter-unavailable':'ready')])).join('\n'));
+                if(ready)result.isCurrent=()=>samePlan(plan);
+                return result;
+            }
             const result=reply(!!plan.handler,plan.handler?'ready':'adapter-unavailable');
             if(plan.handler)result.isCurrent=()=>samePlan(plan);
             return result;
@@ -121,11 +155,72 @@
             if(!s||s.ended||(requestId!==undefined&&requestId!==s.id))return false;
             finish(s,reply(false,'cancelled'),false);return true;
         }
+        function executeMultiple(plan){
+            if(!plan.entries.some(e=>!e.code&&e.handler))return Promise.resolve(reply(false,'adapter-unavailable'));
+            return new Promise(done=>{
+                const s={id:++sequence,plan,done,ended:false,timer:null,wall:wall(),mono:mono()};
+                active=s;
+                s.timer=window.setTimeout(()=>finish(s,reply(false,'timeout'),false),30000);
+                const reads=new Map();
+                const safeCheck=fn=>{try{return !fn||fn()===true;}catch(ignore){return false;}};
+                async function readEntry(entry){
+                    if(entry.code||!entry.handler)return reply(false,entry.code||'adapter-unavailable');
+                    if(!current(s))return reply(false,'context-changed');
+                    const context=Object.freeze({requestId:s.id,owner,tabIndex:plan.ctx.tabIndex,
+                        widgetId:entry.widget.id,card:entry.widget.card,isCurrent:()=>current(s),
+                        readShared(read){
+                            if(!current(s)||typeof read!=='function')return Promise.resolve(null);
+                            if(!reads.has(entry.widget.card))reads.set(entry.widget.card,Promise.resolve().then(()=>current(s)?read():null));
+                            return reads.get(entry.widget.card);
+                        }});
+                    const request=Object.freeze({intent:entry.verified.intent,target:entry.verified.target,params:Object.freeze({...entry.verified.params})});
+                    try{
+                        const value=await entry.handler(request,context);
+                        if(!value||typeof value.ok!=='boolean'||typeof value.text!=='string'||!value.text.trim()||value.text.length>4000||
+                            value.showWidget!==undefined||value.switchTab!==undefined||
+                            (value.speechText!==undefined&&(typeof value.speechText!=='string'||value.speechText.length>600))||
+                            (value.speechValidForMs!==undefined&&(!Number.isFinite(value.speechValidForMs)||value.speechValidForMs<0||value.speechValidForMs>60000))||
+                            (value.speechCheck!==undefined&&typeof value.speechCheck!=='function'))return reply(false,'invalid-response');
+                        const result=reply(value.ok,value.ok?'success':'adapter-failed',value.text,value.ok?(value.speechText||''):'');
+                        if(value.ok){result.check=value.speechCheck;result.ttl=value.speechValidForMs??60000;result.wall=wall();result.mono=mono();}
+                        return result;
+                    }catch(ignore){return reply(false,'adapter-failed');}
+                }
+                const remaining=r=>Math.min(r.ttl-(wall()-r.wall),r.ttl-(mono()-r.mono));
+                const fresh=r=>wall()>=r.wall&&mono()>=r.mono&&remaining(r)>0&&safeCheck(r.check);
+                // All tasks share one lease/deadline. Keep it until every task settles,
+                // including cancelled/timeout work that is still using a shared read.
+                Promise.resolve().then(()=>Promise.all(plan.entries.map(readEntry))).then(values=>{
+                    if(expired(s)){finish(s,reply(false,'timeout'),true);return;}
+                    if(!current(s)){finish(s,reply(false,'context-changed'),true);return;}
+                    const results=values.map(r=>r.ok&&!fresh(r)?reply(false,'context-changed','取得した情報の有効性を確認できませんでした。'):r);
+                    const good=results.filter(r=>r.ok),partial=good.length!==results.length;
+                    const titles=plan.entries.map(e=>parser.describe({...e.verified,ok:true}));
+                    const text=(partial?'一部または全ての照会を完了できませんでした。\n\n':'')+
+                        results.map((r,i)=>titles[i]+'\n'+r.text).join('\n\n');
+                    const response=reply(good.length>0,good.length===0?'adapter-failed':partial?'partial':'success',text);
+                    if(good.length){
+                        let speech=partial?'一部の情報は取得できませんでした。':'';
+                        const omitted='詳細は画面をご確認ください。';
+                        for(let i=0;i<results.length;i++){
+                            const r=results[i],part=titles[i]+'。'+(r.ok?(r.speechText||omitted):'取得できませんでした。');
+                            if(speech.length+part.length+omitted.length>600){speech+=omitted;break;}
+                            speech+=part;
+                        }
+                        response.speechText=speech;
+                        response.speechValidForMs=Math.max(0,Math.floor(Math.min(...good.map(remaining))));
+                        response.speechCheck=()=>samePlan(plan)&&good.every(fresh);
+                    }
+                    finish(s,response,true);
+                }).catch(()=>finish(s,reply(false,expired(s)?'timeout':'adapter-failed'),true));
+            });
+        }
         function execute(command,options={}){
             if(options.confirmed!==true)return Promise.resolve(reply(false,'confirmation-required'));
             if(active)return Promise.resolve(reply(false,'busy'));
             const plan=resolve(command);
             if(plan.code)return Promise.resolve(reply(false,plan.code));
+            if(plan.entries)return executeMultiple(plan);
             if(!plan.handler)return Promise.resolve(reply(false,'adapter-unavailable'));
             return new Promise(done=>{
                 const s={id:++sequence,plan,done,ended:false,timer:null,wall:wall(),mono:mono()};
