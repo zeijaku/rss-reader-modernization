@@ -442,12 +442,18 @@ function html(theme,tab='0'){
     assert.equal(await page.evaluate(()=>window.rec===undefined),previousRec);
     await get('start').click();assert(await page.evaluate(()=>window.rec.processLocally===true));
     await get('cancel').click();
+    await page.evaluate(()=>{window.localPack='unavailable';window.previousRec=window.rec;});
+    await get('pack-check').click();await page.waitForFunction(()=>document.querySelector('[data-voice-pack-state]').textContent.includes('利用できません'));
+    assert.match(await get('start').textContent(),/端末内認識を確認/);
+    assert(await page.evaluate(()=>window.rec===window.previousRec),'local-only unavailable never starts remote');
     await get('recognition-mode').selectOption('prefer');await get('save').click();
     await page.evaluate(()=>{window.localPack='unavailable';window.previousRec=window.rec;});
     await get('start').click();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').textContent==='外部認識に同意して開始');
     assert(await page.evaluate(()=>window.rec===window.previousRec),'no implicit fallback');
     await get('start').click();assert(await page.evaluate(()=>window.rec!==window.previousRec&&!window.rec.processLocally));
     await get('cancel').click();
+    assert.match(await get('start').textContent(),/端末内認識を確認/,'external fallback not remembered');
+    assert(await page.evaluate(()=>window.localCalls.every(c=>c[1].processLocally===true&&c[1].langs.join(',')==='ja-JP')));
     await get('recognition-mode').selectOption('off');await get('save').click();assert(await get('start').isDisabled());
     await get('recognition-mode').selectOption('standard');await get('save').click();
     await get('enabled').selectOption('off');await get('save').click();
