@@ -26,7 +26,7 @@
         const raw=typeof value==='string'?value:'';
         const fail=(code,normalized='')=>({schema:1,ok:false,code,raw,normalized});
         if(!prepared?.ok)return fail(prepared?.code||'invalid-text');
-        const n=normalize(prepared.text);
+        const n=normalize(prepared.text).replace(/^(?:ねえ|すみません|お願いします|あの)[、,]/u,'');
         const success=(intent,target,params)=>({schema:1,ok:true,raw,normalized:n,intent,target,params});
         if(!n)return fail('empty-text',n);
         if(/[\r\n\u2028\u2029\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(n))return fail('ambiguous',n);
@@ -75,6 +75,41 @@
         }
         if(match(n,'(?:現在の|今の)?(?:災害情報|防災情報|disaster|ディザスター)'+queryEnd))
             return success('disaster.query','disaster',{});
+        // Composable, anchored Japanese grammar. Never infer an action from
+        // a substring; unconsumed words, unsupported conditions and multiple
+        // actions must still fail closed. Existing exact commands remain valid.
+        const aliases=Object.freeze({
+            weather:['天気','天候','天気予報','気象情報'],
+            traffic:['交通情報','運行情報','運行状況','電車の状況'],
+            disaster:['災害情報','防災情報','災害の状況']
+        });
+        const ending='(?:を|って|は|が)?(?:どうなって(?:いる|る)(?:の|かな|んですか|んでしょうか)?|どう(?:かな|でしょうか)|知りたい(?:です)?|教えて(?:もらえる|くれる|ほしい|いただけますか|ください)?|確認して(?:もらえる|くれる|ほしい|ください)?|どうなの|どうですか)';
+        const date='(今日|本日|きょう|明日|あした|あす|現在|今|いま)';
+        const join='(?:の|は|って|が)?';
+        const metricAliases=[
+            ['temperature','気温|最高気温|最低気温'],
+            ['precipitation','降水確率'],
+            ['forecast',aliases.weather.join('|')]
+        ];
+        for(const [metric,words] of metricAliases){
+            m=match(n,'(?:'+date+join+')?(?:'+words+')'+ending);
+            if(m&&(metric!=='precipitation'||period(m[1])!=='now'))return success('weather.query','weather',{period:period(m[1]),metric});
+        }
+        m=match(n,'(?:'+date+join+')?(?:最高気温|最低気温|気温)(?:は|って)?(?:何度|どれくらい)(?:ですか|かな|なの|になる)?');
+        if(m)return success('weather.query','weather',{period:period(m[1]),metric:'temperature'});
+        m=match(n,'(?:'+date+join+')?(寒|暑)(?:そう(?:ですか|かな|なの)?|くなりそう(?:ですか|かな)?|い(?:ですか|かな|の)?|くなる(?:の|かな|んですか)?)');
+        if(m)return success('weather.query','weather',{period:period(m[1]),metric:m[2]==='寒'?'cold':'heat'});
+        m=match(n,'(?:'+date+join+')?雨(?:は|が)?降りそう(?:ですか|かな|なの|か)?');
+        if(m&&period(m[1])!=='now')return success('weather.query','weather',{period:period(m[1]),metric:'rain'});
+        m=match(n,'(?:'+date+join+')?傘(?:は|が)?(?:必要そう|必要でしょうか|必要ですか|持っていった方がいい|持って行った方がいい)(?:ですか|かな)?');
+        if(m&&period(m[1])!=='now')return success('weather.query','weather',{period:period(m[1]),metric:'umbrella'});
+        for(const target of ['traffic','disaster']){
+            m=match(n,'(?:'+date+join+')?(?:'+aliases[target].join('|')+')'+ending);
+            if(m&&(!m[1]||period(m[1])==='now'||period(m[1])==='today'))
+                return success(target+'.query',target,target==='traffic'?{metric:'status',mode:'all',routeQuery:null}:{});
+        }
+        if(match(n,'(?:今|現在)?(?:何か)?災害(?:は|が)?起きて(?:る|いる|いますか|るの)'))
+            return success('disaster.query','disaster',{});
         return fail('unsupported',n);
     }
     function describe(result){
@@ -87,7 +122,7 @@
         const p=result.params;
         if(result.intent==='dashboard.switchTab')return 'タブ '+(p.tabIndex+1)+' に切り替え';
         if(result.intent==='widget.refresh'||result.intent==='widget.show')return labels[result.target]+' Widgetを'+(result.intent==='widget.refresh'?'更新':'表示');
-        if(result.intent==='weather.query')return ({today:'今日',tomorrow:'明日',now:'現在'})[p.period]+'の'+({forecast:'天気',temperature:'気温',precipitation:'降水情報',rain:'雨の予報',umbrella:'傘の必要性'})[p.metric]+'を確認';
+        if(result.intent==='weather.query')return ({today:'今日',tomorrow:'明日',now:'現在'})[p.period]+'の'+({forecast:'天気',temperature:'気温',precipitation:'降水情報',rain:'雨の予報',umbrella:'傘の必要性',cold:'寒さの目安',heat:'暑さの目安'})[p.metric]+'を確認';
         if(result.intent==='traffic.query')return (p.routeQuery||(p.mode==='rail'?'鉄道':p.mode==='bus'?'バス':'登録路線'))+'の'+({status:'運行状況',delay:'遅延情報',suspension:'運休情報'})[p.metric]+'を確認';
         if(result.intent==='disaster.query')return '登録地域の災害・防災情報を確認';
         return '命令を解析できません。';
