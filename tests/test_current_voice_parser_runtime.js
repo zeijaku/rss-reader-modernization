@@ -159,8 +159,11 @@ function tests(load){
     ctx.clear();check(!ctx.describe()&&ctx.resolve('予定は？').parsed.params.period==='today','manual clear restores default');
     ctx.remember(a.parse('現在の気温は？'),()=>valid);
     check(ctx.resolve('予定は？').expanded===null,'current weather not inherited by calendar');
+    check(ctx.resolve('傘は必要？').parsed.code==='context-unsupported','unsupported inherited current period does not default to today');
     ctx.remember(a.parse('明日の天気は？'),()=>valid);
     time-=1;check(!ctx.describe(),'clock rollback');
+    time=Date.parse('2026-12-11T23:59:59');tick=0;ctx.remember(a.parse('明日の天気は？'),()=>valid);
+    time+=2000;tick+=2000;check(!ctx.describe(),'local day boundary');
     load(w);check(w.IGuguruVoiceParser===a,'singleton');
     return count;
 }
