@@ -11,6 +11,7 @@ function tests(load){
         ['未読メールは何件？','mail.query',{}],
         ['新着記事はある？','feed.query',{}],
         ['メモを表示して','widget.show',{}],
+        ['保存した記事は何件？','stock.query',{}],
         ['天候は？','weather.query',{period:'today',metric:'forecast'}],
         ['明日の気象情報について教えてもらえますか？','weather.query',{period:'tomorrow',metric:'forecast'}],
         ['今日の運行情報について教えてもらえますか？','traffic.query',{metric:'status',mode:'all',routeQuery:null}],
