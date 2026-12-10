@@ -485,6 +485,31 @@ function html(theme,tab='0'){
     await page.evaluate(()=>{window.rec.onresult({results:[Object.assign([{transcript:'天気',isFinal:true}],{isFinal:true}),Object.assign([{transcript:'と'}],{isFinal:false})]});window.rec.onend();});
     assert.match(await get('start').textContent(),/確定・実行/);assert.equal(await page.evaluate(()=>weatherReads),beforeAuto+2);
     await get('cancel').click();
+    // D10: combine local STT, automatic execution, dialogue and TTS consent.
+    await get('recognition-mode').selectOption('local');await get('save').click();
+    await page.evaluate(()=>{window.localPack='available';window.previousUtterance=window.utterance;});
+    if(await consent.isChecked())await consentLabel.click();
+    assert(!await consent.isChecked());
+    await get('start').click();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').textContent==='端末内認識を開始');
+    const beforeLocal=await page.evaluate(()=>weatherReads);
+    await get('start').click();
+    await page.evaluate(()=>{if(!window.rec.processLocally)throw Error('not local');window.rec.onresult({results:[Object.assign([{transcript:'明日の天気は？'}],{isFinal:true})]});window.rec.onend();});
+    await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('context').textContent(),/明日/);
+    assert.equal(await page.evaluate(()=>weatherReads),beforeLocal+1);
+    assert(await page.evaluate(()=>window.utterance===window.previousUtterance&&!window.speechSynthesis.speaking),'local STT does not grant TTS consent');
+    // Grant speech consent explicitly. The local pack check was invalidated by
+    // revocation before the first query; it remains ready for the second.
+    await consentLabel.click();
+    assert(await consent.isChecked());
+    await get('start').click();
+    await page.evaluate(()=>{if(!window.rec.processLocally)throw Error('not local');window.rec.onresult({results:[Object.assign([{transcript:'傘は必要？'}],{isFinal:true})]});window.rec.onend();});
+    await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('analysis').textContent(),/明日の傘/);
+    await page.waitForFunction(()=>window.speechSynthesis.speaking);
+    assert.equal(await page.evaluate(()=>weatherReads),beforeLocal+2);
+    await get('cancel').click();
+    await get('recognition-mode').selectOption('standard');await get('save').click();
     await modal.locator('label[for="voiceAutoSubmit"]').click();await modal.locator('label[for="voiceAutoSpeak"]').click();await get('save').click();
     await get('enabled').selectOption('off');await get('save').click();
     assert(await get('start').isDisabled()&&await get('test').isDisabled());
