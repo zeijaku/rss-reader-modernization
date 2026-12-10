@@ -402,8 +402,9 @@ jobs:
 
   p2d_release_readiness:
     name: Generic final release source and package dry run
-    needs: [regression, p2b_apache_probe]
-    if: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'release/') || startsWith(github.event.pull_request.title, 'Release ')) }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    # Opt-in package verification on a draft review PR; no publishing or tag creation.
+    if: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'release/') || startsWith(github.event.pull_request.title, 'Release ') || contains(github.event.pull_request.labels.*.name, 'package-dry-run')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
