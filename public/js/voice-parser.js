@@ -387,5 +387,84 @@
         if(result.intent==='stock.query')return '保存記事の件数を確認';
         return '命令を解析できません。';
     }
-    window.IGuguruVoiceParser=Object.freeze({parse,describe});
+    // Only semantic conditions from a fully successful read are retained.
+    // No transcript, answer, titles, mail contents, or identifiers are stored.
+    const datedTargets=['weather.query','calendar.query','task.query'];
+    const dateWords={today:'今日',tomorrow:'明日',now:'現在'};
+    const weatherWords={forecast:'天気',temperature:'気温',precipitation:'降水確率',rain:'雨が降る',umbrella:'傘は必要',cold:'寒そう',heat:'暑そう'};
+    function contextFrom(command){
+        if(!command?.ok)return null;
+        const verified=parse(command.raw);
+        if(!verified.ok||JSON.stringify(verified)!==JSON.stringify(command))return null;
+        const items=verified.schema===2?verified.params.queries:[verified];
+        if(!items.every(q=>datedTargets.includes(q.intent)&&Object.prototype.hasOwnProperty.call(dateWords,q.params.period)))return null;
+        const periods=new Set(items.map(q=>q.params.period));
+        if(periods.size!==1)return null;
+        const item=items.length===1?items[0]:null;
+        return Object.freeze({period:items[0].params.period,intent:item?.intent??null,metric:item?.intent==='weather.query'?item.params.metric:null});
+    }
+    function followUp(value,previous){
+        const direct=parse(value);
+        const ordinary={parsed:direct,expanded:null};
+        const prepared=input?.prepare(value);
+        if(!prepared?.ok||!previous)return ordinary;
+        if(!Object.prototype.hasOwnProperty.call(dateWords,previous.period))return ordinary;
+        const n=normalize(prepared.text);
+        // The conversational prefix is allowed only for read queries.
+        const body=n.replace(/^(?:じゃあ|では|それなら)[、,]?/u,'');
+        const parsed=parse(body);
+        const dateMatch=match(body,'('+alternatives(Object.values(dictionary.periods).flat())+')(?:は|の|って)?');
+        let expanded=null;
+        if(dateMatch){
+            const target=previous.intent;
+            if(!datedTargets.includes(target)||(period(dateMatch[1])==='now'&&target!=='weather.query'))return ordinary;
+            const noun=target==='weather.query'?weatherWords[previous.metric]:target==='calendar.query'?'予定':'タスク';
+            if(typeof noun!=='string')return ordinary;
+            expanded=dateWords[period(dateMatch[1])]+'の'+noun;
+        }else if(parsed.ok&&parsed.schema===1&&datedTargets.includes(parsed.intent)){
+            const explicit=new RegExp('^(?:'+alternatives(Object.values(dictionary.periods).flat())+')','u').test(body);
+            if(explicit){
+                if(body===n)return ordinary;
+                expanded=body;
+            }else if(previous.period==='now'&&parsed.intent!=='weather.query'){
+                return ordinary;
+            }else{
+                expanded=dateWords[previous.period]+'の'+body;
+            }
+        }else return ordinary;
+        const resolved=parse(expanded);
+        if(!resolved.ok||resolved.schema!==1||!datedTargets.includes(resolved.intent)||
+            (resolved.params.period==='now'&&resolved.intent!=='weather.query'))return ordinary;
+        return {parsed:resolved,expanded};
+    }
+    function createContext({wall=()=>Date.now(),mono=()=>window.performance.now(),ttl=120000}={}){
+        let saved=null;
+        function clear(){saved=null;}
+        function current(){
+            if(!saved)return null;
+            const w=wall()-saved.wall,m=mono()-saved.mono;
+            try{
+                if(!Number.isFinite(w)||!Number.isFinite(m)||w<0||m<0||w>=ttl||m>=ttl||
+                    new Date(wall()).toDateString()!==saved.day||saved.check()!==true){clear();return null;}
+            }catch(ignore){clear();return null;}
+            return saved;
+        }
+        function remember(command,check){
+            clear();
+            const value=contextFrom(command);
+            if(!value||typeof check!=='function')return;
+            saved={value,check,wall:wall(),mono:mono(),day:new Date(wall()).toDateString()};
+            current();
+        }
+        function resolve(raw){
+            const snapshot=current(),r=followUp(raw,snapshot?.value);
+            return {...r,isCurrent:()=>!r.expanded||(snapshot!==null&&current()===snapshot)};
+        }
+        function describeContext(){
+            const v=current()?.value;
+            return v?dateWords[v.period]+'の条件を引き継ぎ中（次の照会）':'';
+        }
+        return Object.freeze({clear,remember,resolve,describe:describeContext});
+    }
+    window.IGuguruVoiceParser=Object.freeze({parse,describe,createContext});
 })(window);
