@@ -193,9 +193,52 @@
         if(!n)return fail('empty-text',n);
         if(/[\r\n\u2028\u2029\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(n))return fail('ambiguous',n);
         if(/(?:しないで|しなくて|しない|するな|ではなく|じゃなく|ではない|じゃない|不要|やめて|取り消|キャンセル|禁止|なければ|なかったら|ないで|なくて)/u.test(n))return fail('negated',n);
-        if(/[、,。;；\/?！!「」『』"“”]/u.test(n)||/(?:そして|それから|その後|ついでに|もしくは|または|かつ|および|同時に|まとめて|両方)/u.test(n))return fail('ambiguous',n);
+        if(/[、,。;；\/?！!「」『』"“”]/u.test(n)||/(?:そして|それから|その後|ついでに|もしくは|または|かつ|および|同時に|両方)/u.test(n))return fail('ambiguous',n);
+        const queries=classifyMultiple(n);
+        if(queries)return {schema:2,ok:true,raw,normalized:n,intent:'multi.query',target:'multiple',params:{queries}};
+        if(n.includes('まとめて'))return fail('ambiguous',n);
         const result=classify(n);
         return result.intent?{schema:1,ok:true,raw,normalized:n,...result}:fail(result.code,n);
+    }
+    // Read-only coordinated noun phrases, with a single explicit query suffix.
+    // Do not split arbitrary sentences into independently executable actions.
+    function classifyMultiple(n){
+        if(!n.includes('と'))return null;
+        const suffix=new RegExp('(?:'+alternatives(dictionary.queryParticles)+')?(?:まとめて)?(?:'+alternatives(dictionary.queryExpressions)+')$','u');
+        const tail=suffix.exec(n);
+        if(!tail)return null;
+        const parts=n.slice(0,tail.index).split('と');
+        if(parts.length<2||parts.length>3||parts.some(v=>!v))return null;
+        const datePrefix=new RegExp('^'+day+'(?:の|は|って|が)?','u');
+        const routeNames=alternatives(Object.keys(routeAliases));
+        const trafficNoun='(?:(?:電車|鉄道|列車|バス|'+routeNames+')(?:の|は)?)?(?:運行情報|運行状況|交通情報|遅延情報|遅延状況|運休情報|運休状況)';
+        const weatherNouns=[...dictionary.queryAliases.weather,...Object.values(dictionary.metricAliases).flat(),'雨の予報','雨の状況','降水情報','傘の必要性','寒さ','暑さ'];
+        const queries=[];
+        let inherited=null;
+        for(const part of parts){
+            const date=datePrefix.exec(part);
+            const noun=date?part.slice(date[0].length):part;
+            const explicit=date?period(date[1]):null;
+            if(explicit)inherited=explicit;
+            const when=explicit||inherited||'today';
+            const prefix={today:'今日の',tomorrow:'明日の',now:'現在の'}[when];
+            let item;
+            if(weatherNouns.includes(noun)){
+                const canonical={傘の必要性:'傘は必要',寒さ:'寒い',暑さ:'暑い'}[noun]||noun;
+                item=classify(prefix+canonical);
+                if(noun==='雨の予報'||noun==='雨の状況')item=classify(prefix+'雨が降る');
+            }else if(dictionary.queryAliases.traffic.includes(noun)||match(noun,trafficNoun)){
+                if(when==='tomorrow')return null;
+                item=classify(noun);
+            }else if(dictionary.queryAliases.disaster.includes(noun)){
+                if(when==='tomorrow')return null;
+                item=classify(noun);
+            }else return null;
+            if(!item?.intent||!['weather.query','traffic.query','disaster.query'].includes(item.intent))return null;
+            if(queries.some(v=>JSON.stringify(v)===JSON.stringify(item)))return null;
+            queries.push(item);
+        }
+        return queries;
     }
     // Pure semantic classifier; input validation and result wrapping stay separate.
     function classify(n){
@@ -272,12 +315,13 @@
     }
     function describe(result){
         if(!result?.ok)return ({
-            ambiguous:'複数・曖昧な入力は解析できません。命令を1つずつ入力してください。',
+            ambiguous:'曖昧な入力は解析できません。複数の照会は「天気と運行情報を教えて」の形式で入力してください。',
             negated:'否定・取り消しを含む命令は受け付けません。',
             unsupported:'対応していない命令です。天気・運行情報・災害情報・Widget・タブの命令を入力してください。',
             'empty-text':'命令を入力してください。','too-long':'命令は600文字以内です。','invalid-text':'入力内容を確認してください。'
         })[result?.code]||'命令を解析できません。';
         const p=result.params;
+        if(result.intent==='multi.query')return p.queries.map(q=>describe({...q,ok:true})).join('／');
         if(result.intent==='dashboard.switchTab')return 'タブ '+(p.tabIndex+1)+' に切り替え';
         if(result.intent==='widget.refresh'||result.intent==='widget.show')return labels[result.target]+' Widgetを'+(result.intent==='widget.refresh'?'更新':'表示');
         if(result.intent==='weather.query')return ({today:'今日',tomorrow:'明日',now:'現在'})[p.period]+'の'+({forecast:'天気',temperature:'気温',precipitation:'降水情報',rain:'雨の予報',umbrella:'傘の必要性',cold:'寒さの目安',heat:'暑さの目安'})[p.metric]+'を確認';
