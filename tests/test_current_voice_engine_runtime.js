@@ -168,6 +168,10 @@ async function runTests(load) {
         check(f.results[3].autoEligible,'native end can finish early');
         f.begin();const c=f.instances[4];c.onstart();c.result(['天気',true]);c.onend();
         check(!f.results[4].autoEligible,'default manual');
+        f.begin({silenceMs:500});const d=f.instances[5];d.onstart();d.result(['天気',true]);d.onspeechstart();d.result(['天気',true]);d.onend();
+        check(!f.results[5].autoEligible,'resumed speech without new final cannot auto-submit old text');
+        f.begin({silenceMs:500});const h=f.instances[6];h.onstart();h.result(['天気',true]);h.onspeechend();f.d.hidden=true;f.docEvents.get('visibilitychange')();h.onend();f.advance(1000);
+        check(!f.results[6].autoEligible&&!h.stops&&f.timers.size===0,'hide cancels pending automatic stop');
     }
     return count;
 }
