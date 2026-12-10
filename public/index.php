@@ -480,30 +480,27 @@ function search_feed_form_fields(string $prefix): string
       <div class="modal-body">
         <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
         <p class="small">音声認識または文字入力で命令を入力できます。天気・交通運行・防災情報の照会、対応Widgetの更新・表示、Dashboardのタブ切替に対応しています。防災情報は補助情報です。</p>
-        <div class="form-check mb-3">
-          <input class="form-check-input" type="checkbox" id="voiceAssistantConsent" data-voice-consent>
-          <label class="form-check-label" for="voiceAssistantConsent">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があることを確認しました。</label>
-        </div>
+        <p class="small text-body-secondary mb-2">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があります。「同意して認識開始」で利用を許可します。</p>
         <div class="voice-assistant-controls mb-3">
-          <button type="button" class="btn btn-primary" data-voice-start disabled><i class="fas fa-microphone me-1" aria-hidden="true"></i>認識開始</button>
-          <button type="button" class="btn btn-outline-secondary" data-voice-stop disabled>停止・確定</button>
-          <button type="button" class="btn btn-outline-secondary" data-voice-cancel disabled>中断・破棄</button>
+          <button type="button" class="btn btn-primary voice-main-action" data-voice-start disabled>同意して認識開始</button>
+          <button type="button" class="btn btn-outline-secondary" data-voice-stop disabled hidden>停止・確定</button>
+          <button type="button" class="btn btn-outline-secondary" data-voice-cancel disabled hidden>中断・破棄</button>
         </div>
         <div class="mb-2">
           <label class="form-label" for="voiceAssistantResult">命令入力（文字入力・音声認識結果）</label>
           <textarea id="voiceAssistantResult" class="form-control" data-voice-result rows="3" maxlength="600" placeholder="例：今日の天気を教えて" aria-describedby="voiceAssistantInputHelp"></textarea>
-          <div class="form-text" id="voiceAssistantInputHelp">認識結果は手動で修正できます。文字入力には音声サービスの利用確認は不要です（600文字以内）。</div>
+          <div class="form-text" id="voiceAssistantInputHelp">音声はメインボタンで確定・実行。文字入力や認識結果の修正には音声サービス利用確認は不要です（600文字以内）。</div>
         </div>
         <div class="voice-assistant-interim small mb-3" data-voice-interim aria-hidden="true"></div>
         <div class="voice-assistant-controls">
-          <button type="button" class="btn btn-outline-primary" data-voice-test disabled><i class="fas fa-volume-up me-1" aria-hidden="true"></i>読み上げテスト</button>
+          
           <button type="button" class="btn btn-primary" data-voice-confirm disabled>入力を確定</button>
           <button type="button" class="btn btn-outline-secondary" data-voice-clear disabled>結果を消去</button>
         </div>
         <div class="mt-3" data-voice-preview hidden>
-          <p class="fw-semibold mb-1">確定した入力（未実行）</p>
+          <p class="fw-semibold mb-1">確定した入力</p>
           <div class="text-break" data-voice-confirmed style="white-space: pre-wrap;"></div>
-          <p class="fw-semibold mt-2 mb-1">命令の解析結果（未実行）</p>
+          <p class="fw-semibold mt-2 mb-1">命令の解析結果</p>
           <div class="text-break" data-voice-analysis role="status" aria-live="polite"></div>
           <p class="small mt-2 mb-0" data-voice-route role="status" aria-live="polite"></p>
           <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-primary" data-voice-execute disabled hidden>命令を実行</button></div>
@@ -518,6 +515,11 @@ function search_feed_form_fields(string $prefix): string
           <summary>音声設定</summary>
           <p class="small mt-2">共通音声操作（マイク・読み上げ）の設定です。無効にしても文字入力は利用できます。GPT Widgetの音声入力には影響しません。</p>
           <fieldset data-voice-settings-fields>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="voiceAssistantConsent" data-voice-consent>
+          <label class="form-check-label" for="voiceAssistantConsent">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があることを確認しました。</label>
+        </div>
+            <div class="mb-2"><button type="button" class="btn btn-outline-primary" data-voice-test disabled><i class="fas fa-volume-up me-1" aria-hidden="true"></i>読み上げテスト</button></div>
             <div class="mb-2"><label class="form-label" for="voiceEnabled">共通音声操作</label><select class="form-select" id="voiceEnabled" data-voice-enabled><option value="on">有効</option><option value="off">無効</option></select></div>
             <div class="mb-2"><label class="form-label" for="voiceLocalOnly">読み上げ音声の範囲</label><select class="form-select" id="voiceLocalOnly" data-voice-local><option value="any">端末内音声を優先</option><option value="local">端末内音声のみ</option></select></div>
             <p class="form-text">読み上げ音声の設定です。音声認識の通信方式は変更されません。</p>
