@@ -15,6 +15,21 @@ async function tests(load){
     check(no.inspect(command).code==='adapter-unavailable','no real adapter');
     check((await no.execute(command,{confirmed:true})).code==='adapter-unavailable','not executed');
     check((await no.execute(command)).code==='confirmation-required','explicit confirmation');
+    let automaticCalls=0;
+    const automaticRouter=create({
+        'weather.query:weather':()=>{automaticCalls++;return {ok:true,text:'read',speechText:'read'};},
+        'traffic.query:traffic':()=>{automaticCalls++;return {ok:true,text:'traffic'};},
+        'widget.refresh:weather':()=>{automaticCalls++;return {ok:true,text:'refresh'};},
+        'widget.show:weather':()=>{automaticCalls++;return {ok:true,text:'show'};},
+        'dashboard.switchTab:dashboard':()=>{automaticCalls++;return {ok:true,text:'tab'};}
+    });
+    for(const raw of ['天気を更新して','天気を表示して','タブ2を開いて']){
+        check((await automaticRouter.execute(parser.parse(raw),{confirmed:true,automatic:true})).code==='confirmation-required','router denies automatic '+raw);
+    }
+    check(automaticCalls===0,'no mutating adapter invoked automatically');
+    check((await automaticRouter.execute(command,{confirmed:true,automatic:true})).ok&&automaticCalls===1,'automatic read accepted');
+    check((await automaticRouter.execute(parser.parse('天気と運行情報を教えて'),{confirmed:true,automatic:true})).ok&&automaticCalls===3,'automatic compound read accepted');
+    check((await automaticRouter.execute(parser.parse('天気を更新して'),{confirmed:true})).ok&&automaticCalls===4,'manual refresh retained');
     check(no.inspect(parser.parse('タブ2を開いて')).code==='adapter-unavailable','tab planned');
     check(no.inspect(parser.parse('天気を更新しないで')).code==='invalid-command','failed parse');
     for(const c of [{...command,schema:2},{...command,ok:false},{...command,intent:'widget.refresh'},{...command,target:'traffic'},{...command,raw:'天気を更新しないで'},{...command,normalized:'fake'},{...command,params:{...command.params,period:'now'}},{...command,params:{...command.params,widgetId:'17'}},{...command,params:null},{...command,extra:1},null]){
