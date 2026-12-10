@@ -217,7 +217,7 @@
         } catch (ignore) { audio.release(claim.lease); return {ok:false, code:'start-failed'}; }
         const s = {id:++sequence, mode, rec, lease:claim.lease, state:'STARTING', invoked:false,
             discarded:false, reported:false, outcome:null, code:null, final:[], timer:null, deadline:null,
-            silenceMs,silenceTimer:null,hasInterim:false,awaitingResult:false,heardSpeech:false,
+            silenceMs,silenceTimer:null,hasInterim:false,awaitingResult:false,heardSpeech:false,speechBaseline:'',
             callbacks:{onState:opts.onState,onInterim:opts.onInterim,onComplete:opts.onComplete}};
         rec.onstart = function () {
             if (!eventAllowed(s) || s.discarded || s.state !== 'STARTING') return;
@@ -229,7 +229,7 @@
         if(silenceMs){
             rec.onspeechstart=()=>{
                 if(!eventAllowed(s)||s.discarded||s.state!=='LISTENING')return;
-                clearSilence(s);s.heardSpeech=true;s.awaitingResult=true;
+                clearSilence(s);s.heardSpeech=true;s.awaitingResult=true;s.speechBaseline=JSON.stringify(s.final);
             };
             rec.onspeechend=()=>{
                 if(!eventAllowed(s)||s.discarded||s.state!=='LISTENING'||!s.heardSpeech)return;
@@ -252,7 +252,7 @@
             }
             s.hasInterim=partial.length>0;
             if(s.final.some(Boolean)||partial.length)s.heardSpeech=true;
-            if(s.final.some(Boolean)&&!s.hasInterim)s.awaitingResult=false;
+            if(s.final.some(Boolean)&&!s.hasInterim&&(!s.awaitingResult||JSON.stringify(s.final)!==s.speechBaseline))s.awaitingResult=false;
             notify(s,'onInterim',{sessionId:s.id, final:s.final.filter(Boolean).join(' '),
                 interim:partial.join(' ')});
         };
