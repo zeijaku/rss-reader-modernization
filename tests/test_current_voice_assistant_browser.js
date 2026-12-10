@@ -256,6 +256,19 @@ function html(theme,tab='0'){
     assert.equal(await get('result').inputValue(),'今日の天気を教えて');
     assert(await get('stop').isHidden(),'No separate stop control');
     await get('clear').click();
+    // A natural end must not execute until the user presses the same primary action.
+    await get('start').click();
+    const beforeNatural=await page.evaluate(()=>window.weatherReads);
+    await page.evaluate(()=>{
+        window.rec.onresult({results:[Object.assign([{transcript:'明日は寒そう？'}],{isFinal:true})]});
+        window.rec.onend();
+    });
+    assert.equal(await page.evaluate(()=>window.weatherReads),beforeNatural,'Natural end has no execution');
+    assert.match(await get('start').textContent(),/確定・実行/);
+    await get('start').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/最低気温10℃未満/);
+    assert.equal(await page.evaluate(()=>window.weatherReads),beforeNatural+1);
+    await get('clear').click();
     await get('settings').locator('summary').click();
     await consentLabel.click();assert(!await consent.isChecked());
     assert(await consentLabel.isVisible(),'Consent label must be available in settings');
