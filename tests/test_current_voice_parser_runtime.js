@@ -97,5 +97,28 @@ if(dictionaryBuilder.generate(parserSource,dictionary)!==parserSource)throw Erro
 const invalid=JSON.parse(JSON.stringify(dictionary));invalid.periods.now.push('明日');
 let rejected=false;try{dictionaryBuilder.validate(invalid);}catch(ignore){rejected=true;}
 if(!rejected)throw Error('ambiguous dictionary must be rejected');
+// The canonical vocabulary can be extended without changing the classifier.
+const extended=JSON.parse(JSON.stringify(dictionary));
+extended.queryAliases.weather.push('空模様','天気[試験]');
+extended.queryExpressions.push('教えてね');
+const generated=dictionaryBuilder.generate(parserSource,extended);
+const w={};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/js/voice-input.js'),'utf8')+'\n'+generated,{window:w});
+const api=w.IGuguruVoiceParser;
+for(const [raw,intent,target,period] of [
+    ['明日の空模様を教えてね','weather.query','weather','tomorrow'],
+    ['今日の天気[試験]を教えてね','weather.query','weather','today'],
+    ['運行情報を教えてね','traffic.query','traffic',undefined],
+    ['防災情報を教えてね','disaster.query','disaster',undefined]
+]){
+    const result=api.parse(raw);
+    if(!result.ok||result.intent!==intent||result.target!==target||result.params.period!==period)throw Error('shared vocabulary '+raw);
+}
+for(const raw of ['天気試を教えてね','明日の空模様を教えてね。そして更新して','空模様を削除して','空模様を教えてねと予定を教えて']){
+    if(api.parse(raw).ok)throw Error('literal/closed grammar '+raw);
+}
+const ambiguous=JSON.parse(JSON.stringify(dictionary));ambiguous.queryAliases.weather.push('気温');
+rejected=false;try{dictionaryBuilder.validate(ambiguous);}catch(ignore){rejected=true;}
+if(!rejected)throw Error('overlapping metric/target vocabulary must be rejected');
 const count=tests(window=>vm.runInNewContext(source,{window}));
 console.log('PASS: Voice command parser ('+count+' assertions)');
