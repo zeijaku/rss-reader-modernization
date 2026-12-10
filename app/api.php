@@ -199,6 +199,7 @@ function api_dispatch(string $action, int $userId, array $input): array
         'content.create' => api_content_create($userId, $input),
         'content.update' => api_content_update($userId, $input),
         'content.delete' => api_content_delete($userId, $input),
+        'stock.count' => api_success(['count' => count_stock($userId, '', null, false)]),
         'stock.create' => api_stock_create($userId, $input),
         'stock.delete' => api_stock_delete($userId, $input),
         'stock.tag.attach' => api_stock_tag_attach($userId, $input),
