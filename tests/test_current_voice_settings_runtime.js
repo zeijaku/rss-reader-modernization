@@ -20,9 +20,9 @@ function tests(load){
     a.reset();check(api.open('1').get().enabled&&!api.open('1').get().rememberConsent&&api.open('1').get().voiceURI==='','reset');
     const legacy={...v};delete legacy.recognitionMode;delete legacy.autoSubmit;delete legacy.autoSpeak;delete legacy.silenceMs;data.set(key,JSON.stringify(legacy));check(api.open('1').get().recognitionMode==='standard','legacy setting migrates');check(!api.open('1').get().autoSubmit&&!api.open('1').get().autoSpeak,'legacy automation off');
     data.set(key,JSON.stringify({...v,recognitionMode:'invalid'}));check(api.open('1').get().recognitionMode==='off','invalid explicit mode fails closed');
-    data.set(key,'{');check(!api.open('1').get().rememberConsent,'broken JSON');
-    data.set(key,JSON.stringify({...v,rate:'1'}));check(api.open('1').get().enabled&&!api.open('1').get().rememberConsent,'invalid record');
-    failRead=true;check(!api.open('1').persistent()&&!api.open('1').get().rememberConsent,'read failure');failRead=false;
+    data.set(key,'{');check(!api.open('1').get().rememberConsent&&api.open('1').get().recognitionMode==='off'&&api.open('1').get().localOnly&&!api.open('1').get().autoSubmit&&!api.open('1').get().autoSpeak,'broken JSON fails closed');
+    data.set(key,JSON.stringify({...v,rate:'1'}));check(api.open('1').get().enabled&&!api.open('1').get().rememberConsent,'invalid record');check(api.open('1').get().recognitionMode==='off'&&api.open('1').get().localOnly,'invalid stored record protects privacy');
+    failRead=true;check(!api.open('1').persistent()&&!api.open('1').get().rememberConsent,'read failure');check(api.open('1').get().recognitionMode==='off'&&api.open('1').get().localOnly,'unreadable settings never default to remote');failRead=false;
     const c=api.open('3');c.save(v);failWrite=true;check(c.revokeConsent().ok&&!c.persistent()&&!c.get().rememberConsent&&!data.has('iguguru.voice.settings.v1.3'),'failed revoke removes old record');
     check(c.save(v).ok&&!c.persistent()&&!c.get().rememberConsent&&!c.get().enabled,'write failure session only');failWrite=false;
     const bad=api.open('../1');check(!bad.save(v).persistent&&!bad.get().rememberConsent,'invalid owner');
