@@ -149,6 +149,26 @@ async function runTests(load) {
         check(await f.engine.checkLocal()==='local-policy-blocked'&&f.begin({recognitionMode:'local'}).code==='local-policy-blocked','policy blocks local use');
         check(f.instances.length===0,'no microphone during pack management');
     }
+    {
+        const f=fixture();
+        check(f.begin({silenceMs:400}).code==='invalid-silence','reject short silence');
+        check(f.begin({mode:'dictation',silenceMs:1500}).code==='invalid-silence','dictation unchanged');
+        f.begin({silenceMs:1500});const r=f.instances[0];r.onstart();
+        r.onspeechend();f.advance(1500);check(!r.stops,'no speech no timer');
+        r.onspeechstart();r.result(['天気は',false]);r.onspeechend();f.advance(1000);
+        r.onspeechstart();f.advance(500);check(!r.stops,'resumed speech cancels timer');
+        r.result(['天気は？',true]);r.onspeechend();f.advance(1499);check(!r.stops,'wait silence budget');f.advance(1);
+        check(r.stops===1&&f.results.length===0,'stop but wait native end');r.onend();
+        check(f.results[0].autoEligible&&f.results[0].transcript==='天気は？'&&f.timers.size===0,'final automatic candidate');
+        f.begin({silenceMs:500});const n=f.instances[1];n.onstart();n.result(['今日の天気',true],['と',false]);n.onend();
+        check(!f.results[1].autoEligible,'unfinished interim not automatic');
+        f.begin({silenceMs:500});const a=f.instances[2];a.onstart();a.result(['天気',true]);a.onspeechend();f.engine.abort();a.onend();f.advance(1000);
+        check(!a.stops&&!f.results[2].autoEligible&&f.timers.size===0,'cancel clears silence and candidate');
+        f.begin({silenceMs:500});const b=f.instances[3];b.onstart();b.result(['天気',true]);b.onend();
+        check(f.results[3].autoEligible,'native end can finish early');
+        f.begin();const c=f.instances[4];c.onstart();c.result(['天気',true]);c.onend();
+        check(!f.results[4].autoEligible,'default manual');
+    }
     return count;
 }
 runTests((window, document) => { vm.runInNewContext(audioSource + '\n' + source, {window, document}); return window.IGuguruVoiceEngine; }).then(count=>console.log('PASS: Voice recognition engine (' + count + ' assertions)')).catch(e=>{console.error(e);process.exitCode=1;});
