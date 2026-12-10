@@ -514,7 +514,7 @@ function search_feed_form_fields(string $prefix): string
             <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-outline-primary" data-voice-speak disabled>回答を読み上げ</button></div>
           </div>
         </div>
-        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、会話の日時・照会条件は画面内で最長2分保持します。情報照会・更新では既存Widgetの取得処理のみを使用します。音声認識・読み上げは各開始操作が必要です。外部認識と読み上げは利用確認が必要です。認識方式と読み上げ音声の範囲は独立した設定です。起動ショートカット：Alt+Shift+V</p>
+        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、会話の日時・照会条件は画面内で最長2分保持します。情報照会・更新では既存Widgetの取得処理のみを使用します。音声認識の開始は手動です。設定により読み取り専用の音声照会を自動確定・読み上げできます。外部認識と読み上げは利用確認が必要です。認識方式と読み上げ音声の範囲は独立した設定です。起動ショートカット：Alt+Shift+V</p>
         <details class="voice-assistant-settings mt-3" data-voice-settings>
           <summary>音声設定</summary>
           <p class="small mt-2">共通音声操作（マイク・読み上げ）の設定です。無効にしても文字入力は利用できます。GPT Widgetの音声入力には影響しません。</p>
@@ -530,6 +530,11 @@ function search_feed_form_fields(string $prefix): string
             <p class="small" data-voice-pack-state role="status" hidden></p>
             <div class="voice-assistant-controls mb-2"><button type="button" class="btn btn-outline-secondary" data-voice-pack-check disabled hidden>端末内認識を再確認</button><button type="button" class="btn btn-outline-secondary" data-voice-pack-install disabled hidden>日本語言語パックを取得</button></div>
             <p class="form-text">言語パックの取得にはブラウザーの通信・保存容量が必要な場合があります。</p>
+            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="voiceAutoSubmit" data-voice-auto-submit><label class="form-check-label" for="voiceAutoSubmit">発話終了後に照会を自動確定・実行</label></div>
+            <div class="mb-2"><label class="form-label" for="voiceSilence">発話終了後の待ち時間</label><select class="form-select" id="voiceSilence" data-voice-silence><option value="500">0.5秒</option><option value="1000">1秒</option><option value="1500" selected>1.5秒</option><option value="2000">2秒</option><option value="2500">2.5秒</option><option value="3000">3秒</option></select></div>
+            <p class="form-text">ブラウザーの発話終了通知を利用します。ブラウザーが先に認識を終了した場合はその時点で確定します。更新・画面移動は手動確認が必要です。</p>
+            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="voiceAutoSpeak" data-voice-auto-speak><label class="form-check-label" for="voiceAutoSpeak">音声照会の回答を自動読み上げ</label></div>
+            <p class="form-text">読み上げには利用確認が必要です。音声・文字入力の設定とは独立しています。</p>
             <div class="mb-2"><label class="form-label" for="voiceLocalOnly">読み上げ音声の範囲</label><select class="form-select" id="voiceLocalOnly" data-voice-local><option value="any">端末内音声を優先</option><option value="local">端末内音声のみ</option></select></div>
             <p class="form-text">読み上げ音声の設定です。上の音声認識方式とは独立しています。</p>
             <div class="mb-2"><label class="form-label" for="voiceSelected">日本語の読み上げ音声</label><select class="form-select" id="voiceSelected" data-voice-selected><option value="">自動選択</option></select></div>
