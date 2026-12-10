@@ -1,3 +1,5 @@
+> **1.61.0-dev.1 — 実機確認用Preview（正式Releaseではありません）。** CI #1834で検証したソースを基にした、非公開リリース扱いの検証パッケージです。詳細は [RELEASE_NOTES.md](RELEASE_NOTES.md) を参照してください。
+
 # RSS Reader Modernization
 
 
