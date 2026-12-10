@@ -29,7 +29,22 @@
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
     const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');
     const volume=get('volume'),rate=get('rate'),pitch=get('pitch'),remember=get('remember'),settingsStatus=get('settings-status');
+    const recognitionMode=get('recognition-mode'),packInstall=get('pack-install'),packState=get('pack-state');
     let visible=false,own=null,timer=null,notice='',unwatch=null;
+    let packPending=null,packResult=null;
+    function resetPack(){packPending=null;packResult=null;}
+    function recognitionPreference(){return prefs().recognitionMode||'standard';}
+    function packCurrent(){return packResult&&packResult.mode===recognitionPreference()&&Date.now()>=packResult.at&&Date.now()-packResult.at<60000?packResult.state:null;}
+    const packMessages={available:'日本語の端末内認識を利用できます。',downloadable:'日本語言語パックのインストールが必要です。',downloading:'言語パックを取得中です。','unavailable':'日本語の端末内認識は利用できません。','local-unsupported':'端末内認識に対応していません。','local-policy-blocked':'端末内認識がブラウザーのポリシーで制限されています。','local-check-timeout':'確認がタイムアウトしました。','local-install-failed':'言語パックをインストールできませんでした。','local-install-unsupported':'言語パックのインストールに対応していません。','busy':'言語パックの処理中です。'};
+    async function prepareLocal(install=false){
+        if(!visible||document.hidden||own||execution||packPending||!['prefer','local'].includes(recognitionPreference()))return;
+        const token={mode:recognitionPreference()};packPending=token;packResult=null;refresh();
+        let state;
+        try{state=await (install?rec.installLocal():rec.checkLocal());}catch(ignore){state='local-check-failed';}
+        if(packPending!==token||!visible||document.hidden||token.mode!==recognitionPreference())return;
+        packPending=null;packResult={mode:token.mode,state,at:Date.now()};
+        notice=packMessages[state]||'端末内認識の利用状況を確認できませんでした。';refresh();
+    }
     function prefs(){return store?.get()||{enabled:false,rememberConsent:false};}
     function voiceOptions(uri){
         const list=(synth?.voices()||[]).filter(v=>v.voiceURI && (local.value!=='local'||v.localService));
@@ -45,24 +60,24 @@
     }
     function paintSettings(){
         const p=prefs();
-        enabled.value=p.enabled?'on':'off';local.value=p.localOnly?'local':'any';
+        enabled.value=p.enabled?'on':'off';local.value=p.localOnly?'local':'any';recognitionMode.value=p.recognitionMode||'standard';
         volume.value=String((p.volume??1)*100);rate.value=String(p.rate??1);pitch.value=String(p.pitch??1);
         remember.value=p.rememberConsent?'yes':'no';voiceOptions(p.voiceURI||'');
     }
     function saveSettings(){
-        if(!visible||own||execution||!store)return;
+        if(!visible||own||execution||packPending||!store)return;
         if(remember.value==='yes'&&!consent.checked){
             settingsStatus.textContent='先に音声サービス利用確認を行ってください。';return;
         }
         if(![volume,rate,pitch].every(n=>n.value.trim()!==''&&n.checkValidity())){
             settingsStatus.textContent='音量・速度・音程の入力範囲を確認してください。';return;
         }
-        const saved=store.save({version:1,enabled:enabled.value==='on',localOnly:local.value==='local',voiceURI:selected.value,
+        const saved=store.save({version:1,recognitionMode:recognitionMode.value,enabled:enabled.value==='on',localOnly:local.value==='local',voiceURI:selected.value,
             rate:Number(rate.value),pitch:Number(pitch.value),volume:Number(volume.value)/100,
             rememberConsent:remember.value==='yes'&&consent.checked});
         if(!saved.ok){settingsStatus.textContent='設定値を確認してください。';return;}
         settingsStatus.textContent=saved.persistent?'設定を保存しました。':'保存できません。このページ内だけに反映します。';
-        paintSettings();notice='';refresh();
+        resetPack();pendingVoice=false;paintSettings();notice='';refresh();
     }
     const labels={
         IDLE:'待機中',STARTING:'開始待ち…',LISTENING:'聞き取り中…',SPEAKING:'読み上げ中…',
@@ -79,7 +94,9 @@
         'page-hidden':'画面が非表示です。',
         'japanese-voice-unavailable':'日本語の読み上げ音声がありません。',
         'local-voice-unavailable':'指定した端末内音声を利用できません。音声設定を確認してください。',
-        'voice-unavailable':'選択した音声を利用できません。音声設定を確認してください。'
+        'voice-unavailable':'選択した音声を利用できません。音声設定を確認してください。',
+        'local-unsupported':'端末内認識を利用できません。外部認識には切り替えていません。',
+        'local-policy-blocked':'端末内認識が制限されています。'
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
     function clearAnswer(){spoken=null;answer.textContent='';answerPanel.hidden=true;}
@@ -147,9 +164,14 @@
         }
         const canRec=supported(rec),canSynth=supported(synth);
         const listening=visible&&local&&own.kind==='recognition'&&shared.state==='LISTENING';
-        const ready=visible&&!document.hidden&&!processing&&idle&&!local;
-        start.disabled=!(listening||(ready&&(pendingVoice?input?.prepare(result.value).ok:prefs().enabled&&canRec)));
-        const mainLabel=listening||pendingVoice?'確定・実行':local&&own.kind==='recognition'?'音声処理中…':!consent.checked?'同意して認識開始':spoken||!answerPanel.hidden?'続けて質問':'認識開始';
+        const ready=visible&&!document.hidden&&!processing&&idle&&!local&&!packPending;
+        const mode=recognitionPreference(),pack=packCurrent(),localMode=['prefer','local'].includes(mode);
+        start.disabled=!(listening||(ready&&(pendingVoice?input?.prepare(result.value).ok:prefs().enabled&&canRec&&mode!=='off')));
+        const mainLabel=listening||pendingVoice?'確定・実行':local&&own.kind==='recognition'?'音声処理中…':packPending?'端末内認識を確認中…':mode==='off'?'音声認識無効':localMode?(pack==='available'?'端末内認識を開始':mode==='prefer'&&pack&&pack!=='busy'?'外部認識に同意して開始':'端末内認識を確認'):!consent.checked?'同意して認識開始':spoken||!answerPanel.hidden?'続けて質問':'認識開始';
+        const packText=packPending?'日本語言語パックを確認・準備中…':pack?(packMessages[pack]||'利用状況を確認できません。'):'端末内認識は未確認です。';
+        if(packState.textContent!==packText)packState.textContent=packText;
+        packInstall.disabled=!ready||!prefs().enabled||!localMode||!['downloadable','downloading'].includes(pack)||!rec?.localCapability().available;
+        packState.hidden=!localMode;packInstall.hidden=!localMode;
         if(start.textContent!==mainLabel)start.textContent=mainLabel;
         test.disabled=!allowed||!idle||local||processing||!canSynth;
         stop.disabled=!visible||!local||own.kind!=='recognition'||shared.state!=='LISTENING';
@@ -162,7 +184,7 @@
         speak.disabled=!allowed||!idle||local||processing||!canSynth||!freshSpeech();
         clear.disabled=!visible||local||processing||!result.value;
         consent.disabled=local||processing;
-        fields.disabled=local||processing||!store;
+        fields.disabled=local||processing||!!packPending||!store;
         let label=labels[shared.state]||'音声機能の状態を確認できません。';
         if(!idle&&!local&&shared.state!=='BLOCKED')label='別の音声機能が使用中です。';
         if(idle&&!local){
@@ -174,14 +196,14 @@
         }
         if(status.textContent!==label)status.textContent=label;
     }
-    function begin(kind){
-        if(!visible||!consent.checked||own||document.hidden)return;
+    function begin(kind,recognition='standard'){
+        if(!visible||(!consent.checked&&!(kind==='recognition'&&recognition==='local'))||own||document.hidden||packPending)return;
         const button=kind==='recognition'?start:kind==='answer'?speak:test;
         refresh();if(button.disabled)return;
         notice='';
         // Keep the typed draft on failed/cancelled recognition; only a successful
         // recognition replaces it. An older confirmed preview must not survive.
-        if(kind==='recognition'){pendingVoice=false;clearConfirmed();interim.textContent='';}
+        if(kind==='recognition'){pendingVoice=false;clearConfirmed();interim.textContent='';if(recognition==='standard')packResult=null;}
         const operation={kind,id:null};own=operation;
         const callbacks={
             onState(next){
@@ -199,19 +221,19 @@
                         pendingVoice=true;notice='認識完了。内容を確認し、確定・実行を押してください。';
                     }
                     else notice='読み上げ完了';
-                }else notice=done.message||'音声操作を中断しました。';
+                }else {if(kind==='recognition'&&recognition==='local')packResult=null;notice=done.message||'音声操作を中断しました。';}
                 refresh();
             }
         };
         const accepted=kind==='recognition'
-            ?rec.start({...callbacks,mode:'command',onInterim(partial){
+            ?rec.start({...callbacks,mode:'command',recognitionMode:recognition,onInterim(partial){
                 if(visible&&own===operation&&operation.id===partial.sessionId)
                     interim.textContent=[partial.final,partial.interim].filter(Boolean).join(' ');
             }})
             :synth.speak(kind==='answer'?spoken.text:'音声読み上げのテストです。',{...callbacks,localOnly:prefs().localOnly,voiceURI:prefs().voiceURI,
                 rate:prefs().rate,pitch:prefs().pitch,volume:prefs().volume});
         if(!accepted.ok&&own===operation){
-            own=null;notice=errors[accepted.code]||'音声機能を開始できませんでした。';
+            own=null;if(kind==='recognition'&&recognition==='local')packResult=null;notice=errors[accepted.code]||'音声機能を開始できませんでした。';
         }
         refresh();
     }
@@ -228,7 +250,7 @@
         if(visible&&!document.hidden&&timer===null)timer=window.setInterval(refresh,250);
     }
     function close(){
-        visible=false;dialogue?.clear();stopExecution();stopPolling();
+        visible=false;resetPack();dialogue?.clear();stopExecution();stopPolling();
         // Invalidate callbacks before cancellation; no old text after reopening.
         const op=own;own=null;
         if(op&&op.id!==null){
@@ -249,7 +271,7 @@
     modal.addEventListener('hide.bs.modal',close);
     window.addEventListener('pagehide',close);
     document.addEventListener('visibilitychange',()=>{
-        if(document.hidden){dialogue?.clear();pendingVoice=false;stopPolling();stopExecution();clearConfirmed();notice='';refresh();}
+        if(document.hidden){resetPack();dialogue?.clear();pendingVoice=false;stopPolling();stopExecution();clearConfirmed();notice='';refresh();}
         else if(visible){refresh();startPolling();}
     });
     // A bfcache restore can retain an open Bootstrap modal even though
@@ -261,7 +283,7 @@
     });
     consent.addEventListener('change',()=>{
         if(!consent.checked){
-            dialogue?.clear();pendingVoice=false;
+            resetPack();dialogue?.clear();pendingVoice=false;
             const saved=store?.revokeConsent();remember.value='no';
             if(saved&&!saved.persistent)settingsStatus.textContent='利用確認を保存先から削除できませんでした。サイトデータを確認してください。';
         }
@@ -270,8 +292,8 @@
     local.addEventListener('change',()=>voiceOptions(selected.value));
     get('save').addEventListener('click',saveSettings);
     get('reset').addEventListener('click',()=>{
-        if(!visible||own||execution||!store)return;
-        consent.checked=false;dialogue?.clear();
+        if(!visible||own||execution||packPending||!store)return;
+        resetPack();pendingVoice=false;consent.checked=false;dialogue?.clear();
         const saved=store.reset();
         settingsStatus.textContent=saved.persistent?'初期設定に戻しました。':'初期設定を保存できません。このページ内だけに反映します。';
         paintSettings();notice='';refresh();
@@ -284,10 +306,20 @@
         }
         if(pendingVoice){confirmInput(true);return;}
         if(!prefs().enabled||!supported(rec)||audio?.state().state!=='IDLE')return;
+        const mode=recognitionPreference(),pack=packCurrent();
+        if(mode==='off'||packPending)return;
+        if(mode==='local'||mode==='prefer'){
+            if(pack==='available'){begin('recognition','local');return;}
+            if(mode==='local'||!pack||pack==='busy'){void prepareLocal();return;}
+            // The separately labelled click is required every time; remembered
+            // consent never silently switches a local request to external STT.
+            if(start.textContent!=='外部認識に同意して開始')return;
+        }
         // Explicit labelled gesture is the consent; opening never starts recording.
         if(!consent.checked)consent.checked=true;
-        begin('recognition');
+        begin('recognition','standard');
     });
+    packInstall.addEventListener('click',()=>{if(!packInstall.disabled)void prepareLocal(true);});
     test.addEventListener('click',()=>begin('synthesis'));
     stop.addEventListener('click',()=>{
         if(own?.kind==='recognition'&&own.id!==null)rec.stop(own.id);
