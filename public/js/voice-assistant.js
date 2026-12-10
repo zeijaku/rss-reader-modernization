@@ -23,6 +23,9 @@
     if(dashboard)adapters['dashboard.switchTab:dashboard']=dashboard.switchTab;
     const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document,adapters});
     let command=null,confirmedTarget=null,execution=null,spoken=null,pendingVoice=false;
+    const dialogue=parser?.createContext();
+    const contextLabel=get('context'),contextReset=get('context-reset');
+    let contextGuard=null;
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
     const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');
     const volume=get('volume'),rate=get('rate'),pitch=get('pitch'),remember=get('remember'),settingsStatus=get('settings-status');
@@ -80,7 +83,7 @@
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
     function clearAnswer(){spoken=null;answer.textContent='';answerPanel.hidden=true;}
-    function clearConfirmed(){command=null;confirmedTarget=null;confirmed.textContent='';analysis.textContent='';route.textContent='';preview.hidden=true;clearAnswer();}
+    function clearConfirmed(){command=null;confirmedTarget=null;contextGuard=null;confirmed.textContent='';analysis.textContent='';route.textContent='';preview.hidden=true;clearAnswer();}
     function stopExecution(){
         if(execution){execution=null;router?.cancel();}
     }
@@ -92,12 +95,14 @@
     async function executeCommand(){
         if(!visible||document.hidden||own||execution||!command||!router)return;
         refresh();if(execute.disabled)return;
-        const pending={};execution=pending;clearAnswer();notice='命令処理中…';refresh();
+        const pending={};execution=pending;contextGuard=null;clearAnswer();notice='命令処理中…';refresh();
         let reply;
         try{reply=await router.execute(command,{confirmed:true});}
         catch(ignore){reply={ok:false,text:'命令処理に失敗しました。'};}
         if(execution!==pending||!visible||document.hidden)return;
         execution=null;
+        if(reply.ok&&reply.code==='success'&&confirmedTarget?.isCurrent())dialogue?.remember(command,confirmedTarget.isCurrent);
+        else dialogue?.clear();
         if(reply.ok&&reply.revealTarget){
             if(widgets?.reveal(reply.revealTarget,modal))return;
             reply={ok:false,text:'Widgetを表示できませんでした。'};
@@ -117,10 +122,12 @@
         const prepared=input.prepare(result.value);
         if(!prepared.ok){notice='空欄または入力範囲を確認してください。';refresh();return;}
         clearAnswer();
-        const parsed=parser?.parse(result.value);
+        const resolution=dialogue?.resolve(result.value);
+        const parsed=resolution?.parsed||parser?.parse(result.value);
+        contextGuard=resolution?.expanded?resolution.isCurrent:null;
         command=parsed?.ok?parsed:null;
         confirmed.textContent=prepared.text;
-        analysis.textContent=parsed?parser.describe(parsed):'命令解析を利用できません。';
+        analysis.textContent=parsed?parser.describe(parsed)+(resolution?.expanded?'（会話条件を補完：'+resolution.expanded+'）':''):'命令解析を利用できません。';
         confirmedTarget=parsed?.ok?router?.inspect(parsed):null;
         route.textContent=parsed?.ok?(confirmedTarget?.text||'処理先を確認できません。'):'';
         preview.hidden=false;
@@ -130,7 +137,10 @@
     function refresh(){
         const shared=audio?audio.state():{state:'IDLE',owner:null};
         const idle=shared.state==='IDLE',local=!!own,processing=!!execution,allowed=visible&&prefs().enabled&&consent.checked&&!document.hidden;
-        const routable=!!(command&&confirmedTarget?.ok&&confirmedTarget.isCurrent()),routerIdle=router?.state().state==='IDLE';
+        const contextText=dialogue?.describe()||'';
+        if(contextLabel.textContent!==contextText)contextLabel.textContent=contextText;
+        contextLabel.hidden=!contextText;contextReset.hidden=!contextText;contextReset.disabled=local||processing;
+        const routable=!!(command&&confirmedTarget?.ok&&confirmedTarget.isCurrent()&&(!contextGuard||contextGuard())),routerIdle=router?.state().state==='IDLE';
         if(command&&confirmedTarget?.ok&&!routable&&route.textContent!=='処理対象が変更されました。入力を再確定してください。')
             route.textContent='処理対象が変更されました。入力を再確定してください。';
         const canRec=supported(rec),canSynth=supported(synth);
@@ -216,7 +226,7 @@
         if(visible&&!document.hidden&&timer===null)timer=window.setInterval(refresh,250);
     }
     function close(){
-        visible=false;stopExecution();stopPolling();
+        visible=false;dialogue?.clear();stopExecution();stopPolling();
         // Invalidate callbacks before cancellation; no old text after reopening.
         const op=own;own=null;
         if(op&&op.id!==null){
@@ -237,7 +247,7 @@
     modal.addEventListener('hide.bs.modal',close);
     window.addEventListener('pagehide',close);
     document.addEventListener('visibilitychange',()=>{
-        if(document.hidden){pendingVoice=false;stopPolling();stopExecution();clearConfirmed();notice='';refresh();}
+        if(document.hidden){dialogue?.clear();pendingVoice=false;stopPolling();stopExecution();clearConfirmed();notice='';refresh();}
         else if(visible){refresh();startPolling();}
     });
     // A bfcache restore can retain an open Bootstrap modal even though
@@ -249,7 +259,7 @@
     });
     consent.addEventListener('change',()=>{
         if(!consent.checked){
-            pendingVoice=false;
+            dialogue?.clear();pendingVoice=false;
             const saved=store?.revokeConsent();remember.value='no';
             if(saved&&!saved.persistent)settingsStatus.textContent='利用確認を保存先から削除できませんでした。サイトデータを確認してください。';
         }
@@ -259,7 +269,7 @@
     get('save').addEventListener('click',saveSettings);
     get('reset').addEventListener('click',()=>{
         if(!visible||own||execution||!store)return;
-        consent.checked=false;
+        consent.checked=false;dialogue?.clear();
         const saved=store.reset();
         settingsStatus.textContent=saved.persistent?'初期設定に戻しました。':'初期設定を保存できません。このページ内だけに反映します。';
         paintSettings();notice='';refresh();
@@ -281,12 +291,13 @@
         if(own?.kind==='recognition'&&own.id!==null)rec.stop(own.id);
         refresh();
     });
-    cancel.addEventListener('click',()=>{if(execution){stopExecution();clearAnswer();notice='命令処理を中断しました。';}else if(pendingVoice){pendingVoice=false;result.value='';clearConfirmed();notice='認識結果を破棄しました。';}else cancelOwn();refresh();});
+    cancel.addEventListener('click',()=>{dialogue?.clear();if(execution){stopExecution();clearAnswer();notice='命令処理を中断しました。';}else if(pendingVoice){pendingVoice=false;result.value='';clearConfirmed();notice='認識結果を破棄しました。';}else cancelOwn();refresh();});
     execute.addEventListener('click',executeCommand);
     speak.addEventListener('click',()=>begin('answer'));
     result.addEventListener('input',()=>{if(!result.value.trim())pendingVoice=false;stopExecution();clearConfirmed();notice='';refresh();});
     confirm.addEventListener('click',()=>confirmInput());
-    clear.addEventListener('click',()=>{if(!own&&!execution){pendingVoice=false;result.value='';interim.textContent='';clearConfirmed();notice='';refresh();}});
+    clear.addEventListener('click',()=>{if(!own&&!execution){dialogue?.clear();pendingVoice=false;result.value='';interim.textContent='';clearConfirmed();notice='';refresh();}});
+    contextReset.addEventListener('click',()=>{if(!own&&!execution){dialogue?.clear();clearConfirmed();notice='会話条件を消去しました。';refresh();}});
     document.addEventListener('keydown',event=>{
         if(visible||!input?.shortcut(event,document))return;
         const trigger=Array.from(document.querySelectorAll('[data-voice-open]')).find(n=>!n.disabled&&n.getClientRects().length&&window.getComputedStyle(n).visibility==='visible');
