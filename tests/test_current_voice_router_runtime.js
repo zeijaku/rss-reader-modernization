@@ -140,6 +140,12 @@ async function tests(load){
     const bad=create({'weather.query:weather':()=>({ok:true,text:'bad',showWidget:true}),'traffic.query:traffic':()=>({ok:true,text:'safe'})});
     const badResult=await bad.execute(two,{confirmed:true});
     check(badResult.code==='partial'&&!badResult.revealTarget&&badResult.text.includes('処理結果を確認できません'),'multi rejects navigation response');
+    const stale=create({'weather.query:weather':()=>({ok:true,text:'expired forecast',speechText:'expired',speechCheck:()=>false}),'traffic.query:traffic':()=>({ok:true,text:'valid traffic',speechText:'valid'})});
+    const staleResult=await stale.execute(two,{confirmed:true});
+    check(staleResult.code==='partial'&&!staleResult.text.includes('expired forecast')&&staleResult.text.includes('valid traffic'),'discard stale item before aggregate');
+    const allFail=create({'weather.query:weather':()=>({ok:false,text:'unavailable weather'}),'traffic.query:traffic':()=>({ok:false,text:'unavailable traffic'})});
+    const failedResult=await allFail.execute(two,{confirmed:true});
+    check(!failedResult.ok&&!failedResult.speechText&&failedResult.text.includes('unavailable weather')&&failedResult.text.includes('unavailable traffic'),'all fail without success speech');
     const long=create({'weather.query:weather':()=>({ok:true,text:'長い予報',speechText:'あ'.repeat(590)}),'traffic.query:traffic':()=>({ok:true,text:'長い運行',speechText:'い'.repeat(590)})});
     const longResult=await long.execute(two,{confirmed:true});
     check(longResult.ok&&longResult.speechText.length<=600&&longResult.speechText.includes('詳細は画面'),'bounded speech without truncating safety sentences');
