@@ -75,6 +75,74 @@ async function tests(load){
     check((await run(()=>({ok:true,text:'x',speechText:'a'.repeat(601)}))).code==='invalid-response','oversize speech');
     check((await run(()=>({ok:false,text:'利用不可',speechText:'読み上げ禁止'}))).speechText==='','failure speech suppressed');
     check((await run(()=>({ok:true,text:'<img src=x>'}))).text==='<img src=x>','text contract');
+    const multi=parser.parse('今日の天気と運行情報と災害情報を教えて');
+    const pair=parser.parse('今日の気温と明日の気温を教えて');
+    let multiCalls=[],reads=0,valid=true;
+    const adapters={
+        'weather.query:weather':async(req,ctx)=>{
+            multiCalls.push(req.target);
+            check(Object.isFrozen(req)&&Object.isFrozen(req.params)&&ctx.card===first,'multi typed weather');
+            const data=await ctx.readShared(()=>{reads++;return {value:18};});
+            return {ok:true,text:req.params.period+' 気温 '+data.value,speechText:'気温18度',speechCheck:()=>valid};
+        },
+        'traffic.query:traffic':()=>{multiCalls.push('traffic');return {ok:true,text:'運行正常',speechText:'運行正常',speechValidForMs:5000};},
+        'disaster.query:disaster':()=>{multiCalls.push('disaster');throw Error('secret');}
+    };
+    const combined=create(adapters);
+    const pre=combined.inspect(multi);
+    check(pre.ok&&pre.isCurrent()&&multiCalls.length===0,'multi inspect no reads');
+    check((await combined.execute(multi)).code==='confirmation-required','multi explicit submit');
+    const forged=JSON.parse(JSON.stringify(multi));forged.params.queries[0].intent='widget.refresh';
+    check(combined.inspect(forged).code==='invalid-command','multi reject forged operation');
+    const forgedPeriod=JSON.parse(JSON.stringify(multi));forgedPeriod.params.queries[0].params.period='tomorrow';
+    check((await combined.execute(forgedPeriod,{confirmed:true})).code==='invalid-command','multi reject forged params');
+    const swapped=JSON.parse(JSON.stringify(multi));swapped.params.queries.reverse();
+    check(combined.inspect(swapped).code==='invalid-command','multi reject reordered plan');
+    check(create(adapters,'3').inspect(multi).code==='invalid-context','multi wrong owner');
+    let mixed=await combined.execute(multi,{confirmed:true});
+    check(mixed.ok&&mixed.code==='partial'&&mixed.text.includes('気温 18')&&mixed.text.includes('運行正常')&&mixed.text.includes('命令処理に失敗')&&!mixed.text.includes('secret'),'partial success with explicit failure');
+    check(mixed.speechText.includes('一部の情報')&&mixed.speechValidForMs===5000&&mixed.speechCheck(),'partial guarded speech');
+    valid=false;check(!mixed.speechCheck(),'multi invalidated snapshot');valid=true;
+    reads=0;multiCalls=[];
+    const temperatures=await combined.execute(pair,{confirmed:true});
+    check(temperatures.ok&&temperatures.code==='success'&&reads===1&&multiCalls.length===2,'one shared read for same card');
+    check(temperatures.text.includes('today')&&temperatures.text.includes('tomorrow'),'two dates');
+    const missing=cards.splice(1,1)[0];
+    check(combined.inspect(multi).ok&&combined.inspect(multi).text.includes('対象Widgetがありません'),'missing partial inspection');
+    mixed=await combined.execute(multi,{confirmed:true});
+    check(mixed.ok&&mixed.code==='partial'&&mixed.text.includes('対象Widgetがありません'),'missing partial result');
+    cards.splice(1,0,missing);
+    const held=combined.inspect(multi);
+    cards[1]=card('18','traffic');check(!held.isCurrent(),'multi preflight card replaced');cards[1]=missing;
+    let releaseMulti,releaseSecond,started=0;
+    const blocking=create({
+        'weather.query:weather':()=>{started++;return new Promise(r=>{releaseMulti=r;});},
+        'traffic.query:traffic':()=>{started++;return new Promise(r=>{releaseSecond=r;});}
+    });
+    const two=parser.parse('天気と運行情報を教えて');
+    const drain=async()=>{for(let i=0;i<16;i++)await Promise.resolve();};
+    const pendingMulti=blocking.execute(two,{confirmed:true});await drain();
+    check(started===2&&blocking.state().state==='PROCESSING','multi one active lease');
+    check((await blocking.execute(command,{confirmed:true})).code==='busy','single cannot overlap multi');
+    check(blocking.cancel()&&(await pendingMulti).code==='cancelled'&&blocking.state().state==='BLOCKED','multi cancellation');
+    releaseMulti({ok:true,text:'late weather'});await drain();
+    check(blocking.state().state==='BLOCKED','wait for all cancelled tasks');
+    releaseSecond({ok:true,text:'late traffic'});await drain();
+    check(blocking.state().state==='IDLE','all settled');
+    const timed=blocking.execute(two,{confirmed:true});await drain();
+    [...timers.values()][0]();check((await timed).code==='timeout'&&blocking.state().state==='BLOCKED','multi deadline');
+    releaseMulti({ok:true,text:'late'});releaseSecond({ok:true,text:'late'});await drain();
+    check(blocking.state().state==='IDLE','timeout release');
+    const changed=blocking.execute(two,{confirmed:true});await drain();
+    cards[1]=card('18','traffic');
+    releaseMulti({ok:true,text:'stale weather'});releaseSecond({ok:true,text:'stale traffic'});
+    check((await changed).code==='context-changed','multi reject changed card');cards[1]=missing;
+    const bad=create({'weather.query:weather':()=>({ok:true,text:'bad',showWidget:true}),'traffic.query:traffic':()=>({ok:true,text:'safe'})});
+    const badResult=await bad.execute(two,{confirmed:true});
+    check(badResult.code==='partial'&&!badResult.revealTarget&&badResult.text.includes('処理結果を確認できません'),'multi rejects navigation response');
+    const long=create({'weather.query:weather':()=>({ok:true,text:'長い予報',speechText:'あ'.repeat(590)}),'traffic.query:traffic':()=>({ok:true,text:'長い運行',speechText:'い'.repeat(590)})});
+    const longResult=await long.execute(two,{confirmed:true});
+    check(longResult.ok&&longResult.speechText.length<=600&&longResult.speechText.includes('詳細は画面'),'bounded speech without truncating safety sentences');
     load(w);check(w.IGuguruVoiceRouter===api,'singleton');
     return count;
 }
