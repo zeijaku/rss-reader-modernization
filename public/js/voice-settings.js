@@ -1,14 +1,15 @@
 (function installVoiceSettings(window){
     'use strict';
     if(window.IGuguruVoiceSettings)return;
-    const defaults=Object.freeze({version:1,enabled:true,localOnly:false,voiceURI:'',rate:1,pitch:1,volume:1,rememberConsent:false});
+    const defaults=Object.freeze({version:1,enabled:true,localOnly:false,voiceURI:'',rate:1,pitch:1,volume:1,rememberConsent:false,recognitionMode:'standard'});
     function validate(v){
         const num=(n,min,max)=>typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max;
         if(!v||v.version!==1||typeof v.enabled!=='boolean'||typeof v.localOnly!=='boolean'||
             typeof v.rememberConsent!=='boolean'||typeof v.voiceURI!=='string'||v.voiceURI.length>512||
             !num(v.rate,.5,2)||!num(v.pitch,.5,2)||!num(v.volume,0,1))return null;
+        if(v.recognitionMode!==undefined&&!['standard','prefer','local','off'].includes(v.recognitionMode))return null;
         return {version:1,enabled:v.enabled,localOnly:v.localOnly,voiceURI:v.voiceURI,
-            rate:v.rate,pitch:v.pitch,volume:v.volume,rememberConsent:v.rememberConsent};
+            rate:v.rate,pitch:v.pitch,volume:v.volume,rememberConsent:v.rememberConsent,recognitionMode:v.recognitionMode??'standard'};
     }
     function open(owner){
         const key=typeof owner==='string'&&/^[1-9]\d{0,19}$/.test(owner)?'iguguru.voice.settings.v1.'+owner:null;
@@ -16,7 +17,7 @@
         try{
             if(key){
                 const raw=window.localStorage.getItem(key);
-                if(raw!==null){const v=validate(JSON.parse(raw));if(v)settings=v;}
+                if(raw!==null){const parsed=JSON.parse(raw);const v=validate(parsed);if(v)settings=v;else if(parsed&&Object.prototype.hasOwnProperty.call(parsed,'recognitionMode'))settings={...defaults,recognitionMode:'off'};}
                 persistent=true;
             }
         }catch(ignore){}
