@@ -37,6 +37,47 @@
         } catch (ignore) { /* Browser start/error remains authoritative. */ }
         return {available:true, code:null};
     }
+    function localCapability() {
+        const base=capability();
+        if(!base.available)return base;
+        const Recognition=constructor();
+        try {
+            if(!('processLocally' in Recognition.prototype)||typeof Recognition.available!=='function')
+                return {available:false,code:'local-unsupported'};
+            const policy=document.permissionsPolicy||document.featurePolicy;
+            // Older policy interfaces do not know the new feature. Only query it
+            // when explicitly listed; the native availability API is authoritative.
+            if(typeof policy?.features==='function'&&policy.features().includes('on-device-speech-recognition')&&
+                policy.allowsFeature('on-device-speech-recognition')===false)return {available:false,code:'local-policy-blocked'};
+        }catch(ignore){return {available:false,code:'local-unsupported'};}
+        return {available:true,code:null};
+    }
+    let packOperation=null;
+    async function packStatus(install=false){
+        if(hidden())return 'page-hidden';
+        if(active||packOperation)return 'busy';
+        const supported=localCapability();
+        if(!supported.available)return supported.code;
+        const Recognition=constructor();
+        if(install&&typeof Recognition.install!=='function')return 'local-install-unsupported';
+        const operation={};packOperation=operation;
+        const options=()=>({langs:['ja-JP'],processLocally:true});
+        let timer;
+        const native=Promise.resolve().then(async()=>{
+            if(hidden()||active)return 'page-hidden';
+            if(install){
+                if(await Recognition.install(options())!==true)return 'local-install-failed';
+                if(hidden())return 'page-hidden';
+            }
+            const state=await Recognition.available(options());
+            return ['available','downloadable','downloading','unavailable'].includes(state)?state:'local-check-failed';
+        }).catch(()=> 'local-check-failed').finally(()=>{if(packOperation===operation)packOperation=null;});
+        // Time out the caller, not the browser download. Keep the operation
+        // reserved until the native promise actually settles.
+        const timeout=new Promise(resolve=>{timer=window.setTimeout(()=>resolve('local-check-timeout'),install?120000:10000);});
+        try{return await Promise.race([native,timeout]);}
+        finally{window.clearTimeout(timer);}
+    }
     function hidden() {
         return pageSuspended || document.hidden === true;
     }
@@ -146,6 +187,12 @@
         if (!supported.available) return {ok:false, code:supported.code};
         const mode = opts.mode === undefined ? 'command' : opts.mode;
         if (mode !== 'command' && mode !== 'dictation') return {ok:false, code:'invalid-mode'};
+        const recognitionMode=opts.recognitionMode===undefined?'standard':opts.recognitionMode;
+        if(!['standard','local'].includes(recognitionMode))return {ok:false,code:'invalid-recognition-mode'};
+        if(recognitionMode==='local'){
+            const local=localCapability();if(!local.available)return {ok:false,code:local.code};
+            if(packOperation)return {ok:false,code:'busy'};
+        }
         if (!audio) return {ok:false, code:'audio-unavailable'};
         const claim=audio.acquire('recognition');
         if (!claim.ok) return claim;
@@ -153,6 +200,11 @@
         try {
             const Recognition = constructor();
             rec = new Recognition();
+            if(recognitionMode==='local'){
+                if(!('processLocally' in rec)){audio.release(claim.lease);return {ok:false,code:'local-unsupported'};}
+                rec.processLocally=true;
+                if(rec.processLocally!==true){audio.release(claim.lease);return {ok:false,code:'local-unsupported'};}
+            }
             rec.lang = 'ja-JP';
             rec.continuous = mode === 'dictation' && opts.continuous !== false;
             rec.interimResults = true;
@@ -195,6 +247,10 @@
         notify(s,'onState',state());
         // A consumer may cancel synchronously while STARTING is reported.
         if (active !== s || s.discarded || !eventAllowed(s)) return {ok:true, sessionId:s.id};
+        if(recognitionMode==='local'){
+            try{if(rec.processLocally!==true)throw Error('local unavailable');}
+            catch(ignore){complete(s,'error','local-unsupported');return {ok:true,sessionId:s.id};}
+        }
         s.invoked=true;
         try { rec.start(); }
         catch (ignore) {
@@ -224,5 +280,5 @@
     document.addEventListener('visibilitychange',function () { if (hidden()) suspend(); });
     window.addEventListener('pagehide',function () { pageSuspended=true; suspend(); });
     window.addEventListener('pageshow',function () { pageSuspended=false; });
-    window.IGuguruVoiceEngine = Object.freeze({capability,state,start,stop,abort});
+    window.IGuguruVoiceEngine = Object.freeze({capability,localCapability,checkLocal:()=>packStatus(false),installLocal:()=>packStatus(true),state,start,stop,abort});
 })(window, document);
