@@ -19,6 +19,7 @@ function runTests(load) {
             abort(){this.aborts=(this.aborts||0)+1;if(opts.abortThrows)throw Error('abort');}
             result(...rows){this.onresult({resultIndex:0,results:rows.map(([transcript,isFinal])=>Object.assign([{transcript}],{isFinal}))});}
         }
+        if(opts.local){Object.defineProperty(Mock.prototype,'processLocally',{get(){return opts.ignoreLocal?false:this._local===true;},set(v){this._local=v;}});Mock.available=async()=> 'available';}
         const w={isSecureContext:!opts.insecure,performance:{now:()=>now},Date:{now:()=>wall},
             setTimeout:(fn,ms)=>{const id=++timerId;timers.set(id,{fn,at:now+ms});return id;},
             clearTimeout:id=>timers.delete(id),addEventListener:(name,fn)=>winEvents.set(name,fn)};
@@ -113,6 +114,18 @@ function runTests(load) {
         check(!r.continuous,'single utterance dictation preserves legacy behavior');
         r.onstart();f.advance(20000);check(f.engine.state().state==='LISTENING','single utterance dictation retains dictation deadline');
         r.result(['原文',true]);r.onend();check(f.results[0].transcript==='原文','single utterance dictation commits at end');
+    }
+    {
+        const f=fixture();check(!f.engine.localCapability().available,'unsupported local');
+        check(f.begin({recognitionMode:'local'}).code==='local-unsupported'&&f.instances.length===0,'no fallback constructor');
+        check(f.begin({recognitionMode:'prefer'}).code==='invalid-recognition-mode','no implicit preference fallback');
+        const g=fixture({local:true,ignoreLocal:true});check(g.begin({recognitionMode:'local'}).code==='local-unsupported'&&!g.instances[0].started,'setter readback fails closed');
+        check(g.engine.state().state==='IDLE','failed local releases lease');
+        const h=fixture({local:true});check(h.engine.localCapability().available,'local feature detected');
+        check(h.begin({recognitionMode:'local'}).ok&&h.instances[0].processLocally===true&&h.instances[0].started,'local flag set before start');
+        h.instances[0].onstart();h.instances[0].onerror({error:'language-not-supported'});h.instances[0].onend();
+        check(h.instances.length===1&&h.results[0].code==='language-not-supported','native error never retries remote');
+        check(h.begin().ok&&h.instances[1].processLocally===false,'legacy dictation/standard unchanged');h.instances[1].onend();
     }
     return count;
 }
