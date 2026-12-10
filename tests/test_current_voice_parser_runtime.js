@@ -6,6 +6,14 @@ function tests(load){
     const w={};load(w);const a=w.IGuguruVoiceParser;
     const cases=[
         ['今日の天気を教えて','weather.query',{period:'today',metric:'forecast'}],
+        ['ねえ、今日の天気を教えて','weather.query',{period:'today',metric:'forecast'}],
+        ['今日の天候ってどうなってる？','weather.query',{period:'today',metric:'forecast'}],
+        ['明日は寒そう？','weather.query',{period:'tomorrow',metric:'cold'}],
+        ['今日は暑くなりそう？','weather.query',{period:'today',metric:'heat'}],
+        ['今日って雨降りそう？','weather.query',{period:'today',metric:'rain'}],
+        ['明日の最高気温は何度？','weather.query',{period:'tomorrow',metric:'temperature'}],
+        ['明日は傘を持っていった方がいい？','weather.query',{period:'tomorrow',metric:'umbrella'}],
+        ['何か災害が起きてる？','disaster.query',{}],
         ['今日 の 天気 を 教えてください。','weather.query',{period:'today',metric:'forecast'}],
         ['明日の天気は？','weather.query',{period:'tomorrow',metric:'forecast'}],
         ['あしたの気温を教えて','weather.query',{period:'tomorrow',metric:'temperature'}],
@@ -39,6 +47,9 @@ function tests(load){
         check(r.raw===raw&&a.describe(r).length>0,'raw/description '+raw);
     }
     const rejected=[
+        ['明日は寒そうだからタブ2を開いて','unsupported'],
+        ['明日は寒そう、タブ2を開いて','ambiguous'],
+        ['明日の天気ってどうなってるかと予定を教えて','unsupported'],
         ['天気を更新しないで','negated'],['タブ2を開かないで','negated'],
         ['災害情報は不要','negated'],['天気ではなく交通情報','negated'],
         ['電車は遅れてないですか','negated'],
