@@ -29,7 +29,7 @@
     const store=window.IGuguruVoiceSettings?.open(modal.dataset.voiceOwner);
     const fields=get('settings-fields'),enabled=get('enabled'),local=get('local'),selected=get('selected');
     const volume=get('volume'),rate=get('rate'),pitch=get('pitch'),remember=get('remember'),settingsStatus=get('settings-status');
-    const recognitionMode=get('recognition-mode'),packInstall=get('pack-install'),packState=get('pack-state');
+    const recognitionMode=get('recognition-mode'),packInstall=get('pack-install'),packCheck=get('pack-check'),packState=get('pack-state');
     let visible=false,own=null,timer=null,notice='',unwatch=null;
     let packPending=null,packResult=null;
     function resetPack(){packPending=null;packResult=null;}
@@ -171,9 +171,10 @@
         const packText=packPending?'日本語言語パックを確認・準備中…':pack?(packMessages[pack]||'利用状況を確認できません。'):'端末内認識は未確認です。';
         if(packState.textContent!==packText)packState.textContent=packText;
         packInstall.disabled=!ready||!prefs().enabled||!localMode||!['downloadable','downloading'].includes(pack)||!rec?.localCapability().available;
-        packState.hidden=!localMode;packInstall.hidden=!localMode;
+        packCheck.disabled=!ready||!prefs().enabled||!localMode||!canRec;
+        packState.hidden=!localMode;packInstall.hidden=!localMode;packCheck.hidden=!localMode;
         if(start.textContent!==mainLabel)start.textContent=mainLabel;
-        test.disabled=!allowed||!idle||local||processing||!canSynth;
+        test.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth;
         stop.disabled=!visible||!local||own.kind!=='recognition'||shared.state!=='LISTENING';
         cancel.disabled=!visible||(!pendingVoice&&!processing&&(!local||!['STARTING','LISTENING','SPEAKING','STOPPING'].includes(shared.state)));
         cancel.hidden=cancel.disabled;
@@ -181,7 +182,7 @@
         confirm.disabled=!visible||local||processing||!idle||document.hidden||!input||!input.prepare(result.value).ok;
         execute.hidden=!routable;
         execute.disabled=!visible||local||processing||!idle||!routerIdle||document.hidden||!routable;
-        speak.disabled=!allowed||!idle||local||processing||!canSynth||!freshSpeech();
+        speak.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth||!freshSpeech();
         clear.disabled=!visible||local||processing||!result.value;
         consent.disabled=local||processing;
         fields.disabled=local||processing||!!packPending||!store;
@@ -319,6 +320,7 @@
         if(!consent.checked)consent.checked=true;
         begin('recognition','standard');
     });
+    packCheck.addEventListener('click',()=>{if(!packCheck.disabled)void prepareLocal();});
     packInstall.addEventListener('click',()=>{if(!packInstall.disabled)void prepareLocal(true);});
     test.addEventListener('click',()=>begin('synthesis'));
     stop.addEventListener('click',()=>{
