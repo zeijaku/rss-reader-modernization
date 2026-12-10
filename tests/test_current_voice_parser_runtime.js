@@ -51,7 +51,28 @@ function tests(load){
         check(JSON.stringify(r.params)===JSON.stringify(params),'params '+raw);
         check(r.raw===raw&&a.describe(r).length>0,'raw/description '+raw);
     }
+    const multiCases=[
+        ['今日の天気と運行情報を教えて',[['weather.query','today','forecast'],['traffic.query']]],
+        ['天気と交通情報と災害情報を教えて',[['weather.query','today','forecast'],['traffic.query'],['disaster.query']]],
+        ['明日の天気と傘の必要性を教えて',[['weather.query','tomorrow','forecast'],['weather.query','tomorrow','umbrella']]],
+        ['今日の気温と明日の気温を教えて',[['weather.query','today','temperature'],['weather.query','tomorrow','temperature']]],
+        ['天気と災害情報をまとめて教えて',[['weather.query','today','forecast'],['disaster.query']]],
+        ['明日の天気と今日の運行情報を教えて',[['weather.query','tomorrow','forecast'],['traffic.query']]]
+    ];
+    for(const [raw,expected] of multiCases){
+        const r=a.parse(raw);
+        check(r.ok&&r.schema===2&&r.intent==='multi.query'&&r.target==='multiple','multi '+raw);
+        check(JSON.stringify(r.params.queries.map(q=>q.intent==='weather.query'?[q.intent,q.params.period,q.params.metric]:[q.intent]))===JSON.stringify(expected),'multi params '+raw);
+        check(a.describe(r).includes('／'),'multi description');
+    }
     const rejected=[
+        ['明日の天気と運行情報を教えて','unsupported'],
+        ['天気とタブ2を開いて','unsupported'],
+        ['天気と運行情報を更新して','unsupported'],
+        ['天気と天気を教えて','unsupported'],
+        ['天気と運行情報と防災情報と気温を教えて','unsupported'],
+        ['天気を教えてと運行情報を教えて','unsupported'],
+        ['天気と運行情報を教えないで','negated'],
         ['明日は寒そうだからタブ2を開いて','unsupported'],
         ['明日の運行情報について教えてもらえますか？','unsupported'],
         ['現在の降水確率について教えてもらえますか？','unsupported'],
@@ -66,7 +87,7 @@ function tests(load){
         ['天気を更新して\nタブ2を開いて','ambiguous'],
         ['天気を更新して。そしてタブ2を開いて','ambiguous'],
         ['「天気を更新して」','ambiguous'],['天気\u200bを更新して','ambiguous'],
-        ['タブ2または3を開いて','ambiguous'],['天気と運行情報を教えて','unsupported'],
+        ['タブ2または3を開いて','ambiguous'],
         ['天気を更新してタブ2を開いて','unsupported'],['タブ0を開いて','unsupported'],
         ['タブ5を開いて','unsupported'],['タブ12を開いて','unsupported'],
         ['タブ2','unsupported'],['タブ2の天気を教えて','unsupported'],
