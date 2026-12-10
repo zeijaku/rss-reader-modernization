@@ -1,4 +1,4 @@
-# D9-A/B/C/D/E/F/G — Voice intent, compact interaction, shared dictionary and coordinated reads (development checkpoint)
+# D9-A/B/C/D/E/F/G/H — Voice intent, compact interaction, shared dictionary and coordinated reads (development checkpoint)
 
 Base: V1.61.0 review source 081a620b. Not a formal release, not deployable until a distinct verified preview package is prepared.
 
@@ -24,8 +24,11 @@ Browser-only semantic date/target/metric, 120-second dual-clock expiry, prior ta
 ## D9-G — recognition privacy modes
 Independent owner-scoped recognition mode (standard/prefer/local/off), backward-compatible settings. Local feature/policy and Japanese pack availability checked by explicit action; installation is a separate action and may download browser data. Only a fresh explicit start invokes native recognition, with processLocally=true verified before native start in local mode. Prefer mode requires a separate labelled external-consent start for each fallback; errors never automatically retry externally. Local-only never invokes standard recognition from the Assistant. Off disables recognition only; TTS settings remain independent. GPT dictation keeps existing behavior. Actual browser implementation and Japanese language-pack support require device verification.
 
-## Subsequent scope, not delivered by D9-A/B/C/D/E/F/G
-Cross-tab and ambiguous same-type Widget resolution, aggregate judgments beyond formatted summaries, optional silence auto-submit and automatic playback. Mutating compound operations are out of scope.
+## D9-H — opt-in automation
+Separate default-off auto-submit and auto-speak settings; silenceMs 500–3000 in 500 ms steps (default 1500). A manual start remains required. Uses native speechstart/speechend and final/interim results; no extra PCM capture. Speechend arms a grace timer; resumed speech cancels it; native end may occur sooner. No recognition result is auto-submitted before native end and only complete final results are eligible. Explicit voice stop remains available. Router independently restricts automatic execution to reviewed read-only intents; refresh/show/tab navigation require manual action. Auto-speak applies to successfully executed voice reads (including partial read responses with valid summaries) only, requires existing consent, enabled synthesis, idle shared audio lease and valid speech snapshot; no fallback/retry or automatic mic restart. Text input remains manual. GPT dictation is unchanged. Native end timing and actual browser autoplay behavior require real-device checks.
+
+## Subsequent scope, not delivered by D9-A/B/C/D/E/F/G/H
+Cross-tab and ambiguous same-type Widget resolution, aggregate judgments beyond formatted summaries. Mutating compound operations are out of scope.
 
 ## Evidence and limits
 Add parser/forecast fixtures and browser fixture assertions for combined consent/start, single explicit submission, natural recognition end without automatic execution, cancellation and settings. Existing text confirmation and integration tests are retained. CI and real microphone/device checks are required before preview packaging. No production deployment or formal publication. Version metadata is retained during source CI to preserve the existing final-package regression contract; this is not a release artifact. A later preview must have distinct version and asset revision.
