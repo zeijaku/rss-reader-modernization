@@ -457,9 +457,9 @@ function html(theme,tab='0'){
     await get('recognition-mode').selectOption('off');await get('save').click();assert(await get('start').isDisabled());
     await get('recognition-mode').selectOption('standard');await get('save').click();
     // Opt-in automation, read-only, with explicit microphone gesture.
-    await get('auto-submit').check();await get('auto-speak').check();await get('silence').selectOption('500');await get('save').click();
+    await modal.locator('label[for="voiceAutoSubmit"]').click();await modal.locator('label[for="voiceAutoSpeak"]').click();await get('silence').selectOption('500');await get('save').click();
     assert.equal((await savedVoiceSettings()).silenceMs,500);
-    const beforeAuto=await page.evaluate(()=>weatherReads);
+    const beforeAuto=await page.evaluate(()=>window.weatherReads||0);
     await get('start').click();
     await page.evaluate(()=>{window.rec.onspeechstart();window.rec.onresult({results:[Object.assign([{transcript:'今日の天気を教えて'}],{isFinal:true})]});window.rec.onspeechend();});
     await get('answer-panel').waitFor({state:'visible'});
@@ -467,6 +467,12 @@ function html(theme,tab='0'){
     assert.equal(await page.evaluate(()=>weatherReads),beforeAuto+1,'one auto read');
     assert(await page.evaluate(()=>window.utterance.text.length>0));
     await get('cancel').click();
+    // Text submission remains manual and must not trigger auto-speech.
+    await page.evaluate(()=>window.previousUtterance=window.utterance);
+    await get('result').fill('今日の天気を教えて');await get('confirm').click();
+    assert.equal(await page.evaluate(()=>weatherReads),beforeAuto+1);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert(await page.evaluate(()=>window.previousUtterance===window.utterance&&!window.speechSynthesis.speaking));
     const beforeMutation=await page.evaluate(()=>widgetRefreshes.length);
     await get('start').click();
     await page.evaluate(()=>{window.rec.onresult({results:[Object.assign([{transcript:'天気を更新して'}],{isFinal:true})]});window.rec.onend();});
@@ -477,9 +483,9 @@ function html(theme,tab='0'){
     assert(await get('execute').isEnabled());assert.equal(new URL(page.url()).search,'');
     await get('start').click();
     await page.evaluate(()=>{window.rec.onresult({results:[Object.assign([{transcript:'天気',isFinal:true}],{isFinal:true}),Object.assign([{transcript:'と'}],{isFinal:false})]});window.rec.onend();});
-    assert.match(await get('start').textContent(),/確定・実行/);assert.equal(await page.evaluate(()=>weatherReads),beforeAuto+1);
+    assert.match(await get('start').textContent(),/確定・実行/);assert.equal(await page.evaluate(()=>weatherReads),beforeAuto+2);
     await get('cancel').click();
-    await get('auto-submit').uncheck();await get('auto-speak').uncheck();await get('save').click();
+    await modal.locator('label[for="voiceAutoSubmit"]').click();await modal.locator('label[for="voiceAutoSpeak"]').click();await get('save').click();
     await get('enabled').selectOption('off');await get('save').click();
     assert(await get('start').isDisabled()&&await get('test').isDisabled());
     await get('result').fill('音声無効でも文字入力');
