@@ -108,7 +108,9 @@
         d.callback();
         return false;
     }
+    function clearSilence(s){if(s.silenceTimer!==null)window.clearTimeout(s.silenceTimer);s.silenceTimer=null;}
     function stopWatch(s) {
+        clearSilence(s);
         watch(s,limits.stop,function () {
             if (!s.discarded) discard(s,'error','stop-timeout');
             else block(s);
@@ -152,13 +154,13 @@
         s.reported=true;
         notify(s,'onComplete',{sessionId:s.id, mode:s.mode, outcome, code:code || null,
             message:code ? (errors[code] || '音声認識を開始または継続できませんでした。') : '',
-            transcript});
+            transcript,autoEligible:outcome==='success'&&s.silenceMs>0&&!s.hasInterim&&!s.awaitingResult});
     }
     function complete(s, outcome, code) {
         if (active !== s) return;
         const transcript = outcome === 'success' ? s.final.filter(Boolean).join(' ').trim() : '';
         if (outcome === 'success' && !transcript) { outcome = 'error'; code = 'no-speech'; }
-        clearWatch(s);
+        clearWatch(s);clearSilence(s);
         active = null;
         audio.release(s.lease);
         s.final = [];
@@ -188,6 +190,8 @@
         if (!supported.available) return {ok:false, code:supported.code};
         const mode = opts.mode === undefined ? 'command' : opts.mode;
         if (mode !== 'command' && mode !== 'dictation') return {ok:false, code:'invalid-mode'};
+        const silenceMs=opts.silenceMs??0;
+        if(!Number.isInteger(silenceMs)||silenceMs<0||silenceMs>3000||(silenceMs!==0&&(silenceMs<500||silenceMs%500!==0||mode!=='command')))return {ok:false,code:'invalid-silence'};
         const recognitionMode=opts.recognitionMode===undefined?'standard':opts.recognitionMode;
         if(!['standard','local'].includes(recognitionMode))return {ok:false,code:'invalid-recognition-mode'};
         if(recognitionMode==='local'){
@@ -213,12 +217,29 @@
         } catch (ignore) { audio.release(claim.lease); return {ok:false, code:'start-failed'}; }
         const s = {id:++sequence, mode, rec, lease:claim.lease, state:'STARTING', invoked:false,
             discarded:false, reported:false, outcome:null, code:null, final:[], timer:null, deadline:null,
+            silenceMs,silenceTimer:null,hasInterim:false,awaitingResult:false,heardSpeech:false,
             callbacks:{onState:opts.onState,onInterim:opts.onInterim,onComplete:opts.onComplete}};
         rec.onstart = function () {
             if (!eventAllowed(s) || s.discarded || s.state !== 'STARTING') return;
             watch(s,limits[s.mode],function () { discard(s,'error','recognition-timeout'); });
             transition(s,'LISTENING');
         };
+        // Speech boundary events, not PCM sampling or a second microphone.
+        // Native onend may arrive before the configurable grace timer.
+        if(silenceMs){
+            rec.onspeechstart=()=>{
+                if(!eventAllowed(s)||s.discarded||s.state!=='LISTENING')return;
+                clearSilence(s);s.heardSpeech=true;s.awaitingResult=true;
+            };
+            rec.onspeechend=()=>{
+                if(!eventAllowed(s)||s.discarded||s.state!=='LISTENING'||!s.heardSpeech)return;
+                clearSilence(s);
+                s.silenceTimer=window.setTimeout(()=>{
+                    s.silenceTimer=null;
+                    if(eventAllowed(s)&&!s.discarded&&s.state==='LISTENING')stop(s.id);
+                },silenceMs);
+            };
+        }
         rec.onresult = function (event) {
             if (!eventAllowed(s) || s.discarded || !['LISTENING','STOPPING'].includes(s.state)) return;
             const partial = [];
@@ -229,6 +250,9 @@
                 if (r.isFinal) s.final[i]=t;
                 else if (t) partial.push(t);
             }
+            s.hasInterim=partial.length>0;
+            if(s.final.some(Boolean)||partial.length)s.heardSpeech=true;
+            if(s.final.some(Boolean)&&!s.hasInterim)s.awaitingResult=false;
             notify(s,'onInterim',{sessionId:s.id, final:s.final.filter(Boolean).join(' '),
                 interim:partial.join(' ')});
         };
