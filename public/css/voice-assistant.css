@@ -63,3 +63,7 @@
 /* Focused voice display target; no permanent layout or motion change. */
 .voice-widget-target { scroll-margin-top: 5rem; }
 .voice-widget-target:focus { outline: 2px solid var(--bs-primary, currentColor); outline-offset: 2px; }
+
+/* One primary action for consent, recognition and explicit submission. */
+.voice-assistant-modal .voice-main-action { flex: 1 1 auto; min-height: 48px; }
+.voice-assistant-modal [hidden] { display: none !important; }
