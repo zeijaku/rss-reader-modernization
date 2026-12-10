@@ -116,6 +116,20 @@
             const sameEntry=(a,b)=>a.code===b.code&&a.widget?.card===b.widget?.card&&a.widget?.id===b.widget?.id&&a.handler===b.handler;
             return plan.entries?!!next.entries&&plan.entries.length===next.entries.length&&plan.entries.every((entry,i)=>sameEntry(entry,next.entries[i])):sameEntry(plan,next);
         }
+        // A dialogue binding retains only owner/tab and target card identities,
+        // not the command, transcript or adapter result. Capture before execute;
+        // no context is learned from an unresolved or partially bound plan.
+        function contextBinding(ctx,entries){
+            const {main,owner:boundOwner,tabIndex}=ctx;
+            const cards=entries.filter(e=>e.widget).map(e=>({type:e.widget.type,id:e.widget.id,card:e.widget.card}));
+            return ()=>{
+                const next=readContext(document);
+                return !!next&&next.main===main&&next.owner===boundOwner&&next.tabIndex===tabIndex&&cards.every(expected=>{
+                    const matches=next.widgets.filter(w=>w.type===expected.type);
+                    return matches.length===1&&matches[0].id===expected.id&&matches[0].card===expected.card;
+                });
+            };
+        }
         function inspect(command){
             const plan=resolve(command);
             if(plan.code)return reply(false,plan.code);
@@ -124,10 +138,11 @@
                 const result=reply(ready,ready?'ready':'adapter-unavailable',
                     plan.entries.map(e=>parser.describe({...e.verified,ok:true})+'：'+(messages[e.code||(!e.handler?'adapter-unavailable':'ready')])).join('\n'));
                 if(ready)result.isCurrent=()=>samePlan(plan);
+                if(plan.entries.every(e=>!e.code&&e.handler))result.contextCheck=contextBinding(plan.ctx,plan.entries);
                 return result;
             }
             const result=reply(!!plan.handler,plan.handler?'ready':'adapter-unavailable');
-            if(plan.handler)result.isCurrent=()=>samePlan(plan);
+            if(plan.handler){result.isCurrent=()=>samePlan(plan);result.contextCheck=contextBinding(plan.ctx,[plan]);}
             return result;
         }
         function state(){return {state:active?(active.ended?'BLOCKED':'PROCESSING'):'IDLE',requestId:active?.id??null};}
