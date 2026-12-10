@@ -480,7 +480,7 @@ function search_feed_form_fields(string $prefix): string
       <div class="modal-body">
         <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
         <p class="small">音声認識または文字入力で命令を入力できます。天気・交通運行・防災情報・予定・タスク・未読メール・RSS新着・保存記事件数の照会（例：明日の予定と天気を教えて）、メモの表示、対応Widgetの更新・表示、Dashboardのタブ切替に対応しています。防災情報は補助情報です。</p>
-        <p class="small text-body-secondary mb-2">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があります。「同意して認識開始」で利用を許可します。</p>
+        <p class="small text-body-secondary mb-2">標準・外部認識では音声が、外部読み上げでは文字がブラウザーのサービスに送信される場合があります。端末内認識の設定は音声設定から変更できます。</p>
         <div class="voice-assistant-controls mb-3">
           <button type="button" class="btn btn-primary voice-main-action" data-voice-start disabled>同意して認識開始</button>
           <button type="button" class="btn btn-outline-secondary" data-voice-stop disabled hidden>停止・確定</button>
@@ -514,7 +514,7 @@ function search_feed_form_fields(string $prefix): string
             <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-outline-primary" data-voice-speak disabled>回答を読み上げ</button></div>
           </div>
         </div>
-        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、会話の日時・照会条件は画面内で最長2分保持します。情報照会・更新では既存Widgetの取得処理のみを使用します。音声認識・読み上げは利用確認と各開始操作が必要です。端末内音声のみの設定は読み上げに適用され、音声認識の外部送信を制限する設定ではありません。起動ショートカット：Alt+Shift+V</p>
+        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、会話の日時・照会条件は画面内で最長2分保持します。情報照会・更新では既存Widgetの取得処理のみを使用します。音声認識・読み上げは各開始操作が必要です。外部認識と読み上げは利用確認が必要です。認識方式と読み上げ音声の範囲は独立した設定です。起動ショートカット：Alt+Shift+V</p>
         <details class="voice-assistant-settings mt-3" data-voice-settings>
           <summary>音声設定</summary>
           <p class="small mt-2">共通音声操作（マイク・読み上げ）の設定です。無効にしても文字入力は利用できます。GPT Widgetの音声入力には影響しません。</p>
@@ -525,8 +525,13 @@ function search_feed_form_fields(string $prefix): string
         </div>
             <div class="mb-2"><button type="button" class="btn btn-outline-primary" data-voice-test disabled><i class="fas fa-volume-up me-1" aria-hidden="true"></i>読み上げテスト</button></div>
             <div class="mb-2"><label class="form-label" for="voiceEnabled">共通音声操作</label><select class="form-select" id="voiceEnabled" data-voice-enabled><option value="on">有効</option><option value="off">無効</option></select></div>
+            <div class="mb-2"><label class="form-label" for="voiceRecognitionMode">音声認識方式</label><select class="form-select" id="voiceRecognitionMode" data-voice-recognition-mode><option value="standard">ブラウザー標準</option><option value="prefer">ローカル優先</option><option value="local">ローカル限定</option><option value="off">音声認識無効</option></select></div>
+            <p class="form-text">設定保存後に適用します。ローカル優先は別途同意した場合だけ外部認識へ切り替えます。ローカル限定は外部認識へ切り替えません。音声認識無効でも文字入力・読み上げは利用できます。</p>
+            <p class="small" data-voice-pack-state role="status" hidden></p>
+            <div class="mb-2"><button type="button" class="btn btn-outline-secondary" data-voice-pack-install disabled hidden>日本語言語パックを取得</button></div>
+            <p class="form-text">言語パックの取得にはブラウザーの通信・保存容量が必要な場合があります。</p>
             <div class="mb-2"><label class="form-label" for="voiceLocalOnly">読み上げ音声の範囲</label><select class="form-select" id="voiceLocalOnly" data-voice-local><option value="any">端末内音声を優先</option><option value="local">端末内音声のみ</option></select></div>
-            <p class="form-text">読み上げ音声の設定です。音声認識の通信方式は変更されません。</p>
+            <p class="form-text">読み上げ音声の設定です。上の音声認識方式とは独立しています。</p>
             <div class="mb-2"><label class="form-label" for="voiceSelected">日本語の読み上げ音声</label><select class="form-select" id="voiceSelected" data-voice-selected><option value="">自動選択</option></select></div>
             <div class="mb-2"><label class="form-label" for="voiceVolume">音量（%）</label><input class="form-control" id="voiceVolume" data-voice-volume type="number" min="0" max="100" step="5" value="100"></div>
             <div class="mb-2"><label class="form-label" for="voiceRate">速度（倍）</label><input class="form-control" id="voiceRate" data-voice-rate type="number" min="0.5" max="2" step="0.1" value="1"></div>
