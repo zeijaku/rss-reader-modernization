@@ -16,7 +16,7 @@
         adapters['widget.refresh:'+target]=widgets.refresh;adapters['widget.show:'+target]=widgets.show;
     }
     if(widgets){
-        for(const target of ['calendar','task','mail','feed'])adapters[target+'.query:'+target]=widgets.query;
+        for(const target of ['calendar','task','mail','feed','stock'])adapters[target+'.query:'+target]=widgets.query;
         adapters['widget.show:memo']=widgets.show;
     }
     const dashboard=window.IGuguruVoiceDashboard;
