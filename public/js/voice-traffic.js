@@ -101,7 +101,7 @@
     async function query(req,ctx){
         const bridge=window.IGuguruTrafficRead;
         if(req.intent!=='traffic.query'||req.target!=='traffic'||!ctx.isCurrent()||!ctx.card||typeof bridge?.read!=='function')return unavailable();
-        const snapshot=await bridge.read(ctx.card);
+        const snapshot=await (ctx.readShared?ctx.readShared(()=>bridge.read(ctx.card)):bridge.read(ctx.card));
         if(!ctx.isCurrent()||!snapshot||!bridge.isCurrent(ctx.card,snapshot))return unavailable();
         const result=format(snapshot,req.params);
         if(result.ok){
