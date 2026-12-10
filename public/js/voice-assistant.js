@@ -32,6 +32,8 @@
     const recognitionMode=get('recognition-mode'),packInstall=get('pack-install'),packCheck=get('pack-check'),packState=get('pack-state');
     let visible=false,own=null,timer=null,notice='',unwatch=null;
     let packPending=null,packResult=null;
+    const autoSubmit=get('auto-submit'),autoSpeak=get('auto-speak'),silence=get('silence');
+    const readOnly=c=>!!c?.ok&&(['weather.query','traffic.query','disaster.query','calendar.query','task.query','mail.query','feed.query','stock.query'].includes(c.intent)||c.intent==='multi.query'&&c.params.queries.every(q=>readOnly({...q,ok:true})));
     function resetPack(){packPending=null;packResult=null;}
     function recognitionPreference(){return prefs().recognitionMode||'standard';}
     function packCurrent(){return packResult&&packResult.mode===recognitionPreference()&&Date.now()>=packResult.at&&Date.now()-packResult.at<60000?packResult.state:null;}
@@ -63,6 +65,7 @@
         enabled.value=p.enabled?'on':'off';local.value=p.localOnly?'local':'any';recognitionMode.value=p.recognitionMode||'standard';
         volume.value=String((p.volume??1)*100);rate.value=String(p.rate??1);pitch.value=String(p.pitch??1);
         remember.value=p.rememberConsent?'yes':'no';voiceOptions(p.voiceURI||'');
+        autoSubmit.checked=p.autoSubmit===true;autoSpeak.checked=p.autoSpeak===true;silence.value=String(p.silenceMs??1500);
     }
     function saveSettings(){
         if(!visible||own||execution||packPending||!store)return;
@@ -72,7 +75,7 @@
         if(![volume,rate,pitch].every(n=>n.value.trim()!==''&&n.checkValidity())){
             settingsStatus.textContent='音量・速度・音程の入力範囲を確認してください。';return;
         }
-        const saved=store.save({version:1,recognitionMode:recognitionMode.value,enabled:enabled.value==='on',localOnly:local.value==='local',voiceURI:selected.value,
+        const saved=store.save({version:1,autoSubmit:autoSubmit.checked,autoSpeak:autoSpeak.checked,silenceMs:Number(silence.value),recognitionMode:recognitionMode.value,enabled:enabled.value==='on',localOnly:local.value==='local',voiceURI:selected.value,
             rate:Number(rate.value),pitch:Number(pitch.value),volume:Number(volume.value)/100,
             rememberConsent:remember.value==='yes'&&consent.checked});
         if(!saved.ok){settingsStatus.textContent='設定値を確認してください。';return;}
@@ -109,12 +112,14 @@
             window.performance.now()>=spoken.mono&&window.performance.now()-spoken.mono<spoken.ttl&&command&&confirmedTarget?.isCurrent()&&
             (!spoken.check||spoken.check());
     }
-    async function executeCommand(){
+    async function executeCommand(source='manual'){
+        const automatic=source==='auto',voice=automatic||source==='voice';
+        if(automatic&&(!prefs().autoSubmit||!prefs().enabled||recognitionPreference()==='off'||!readOnly(command)))return;
         if(!visible||document.hidden||own||execution||!command||!router)return;
         refresh();if(execute.disabled)return;
         const pending={};execution=pending;contextGuard=null;clearAnswer();notice='命令処理中…';refresh();
         let reply;
-        try{reply=await router.execute(command,{confirmed:true});}
+        try{reply=await router.execute(command,{confirmed:true,automatic});}
         catch(ignore){reply={ok:false,text:'命令処理に失敗しました。'};}
         if(execution!==pending||!visible||document.hidden)return;
         execution=null;
@@ -131,6 +136,8 @@
         answer.textContent=reply.text;answerPanel.hidden=false;
         if(reply.ok&&reply.speechText)spoken={text:reply.speechText,wall:Date.now(),mono:window.performance.now(),ttl:reply.speechValidForMs??60000,check:reply.speechCheck};
         notice=reply.ok?(reply.code==='partial'?'一部の情報を取得しました。':command?.intent==='widget.refresh'?'更新処理が完了しました。':command?.intent==='dashboard.switchTab'?'タブ操作を受け付けました。':'回答を取得しました。'):'命令処理を完了できませんでした。';refresh();
+        // Only speech-originated read replies, with existing consent and freshness.
+        if(voice&&reply.ok&&readOnly(command)&&prefs().autoSpeak===true&&!speak.disabled)begin('answer');
     }
     function confirmInput(submit=false){
         pendingVoice=false;
@@ -149,7 +156,8 @@
         route.textContent=parsed?.ok?(confirmedTarget?.text||'処理先を確認できません。'):'';
         preview.hidden=false;
         notice=parsed?.ok?'命令解析完了（命令は未実行）':'入力確定（対応する命令を確認してください）';refresh();
-        if(submit===true&&parsed?.ok&&confirmedTarget?.ok)void executeCommand();
+        if(submit==='auto'&&parsed?.ok&&!readOnly(parsed)){notice='自動実行の対象外です。内容を確認して実行してください。';refresh();return;}
+        if((submit===true||submit==='auto')&&parsed?.ok&&confirmedTarget?.ok)void executeCommand(submit==='auto'?'auto':'voice');
     }
     function refresh(){
         const shared=audio?audio.state():{state:'IDLE',owner:null};
@@ -205,7 +213,7 @@
         // Keep the typed draft on failed/cancelled recognition; only a successful
         // recognition replaces it. An older confirmed preview must not survive.
         if(kind==='recognition'){pendingVoice=false;clearConfirmed();interim.textContent='';if(recognition==='standard')packResult=null;}
-        const operation={kind,id:null};own=operation;
+        const operation={kind,id:null,auto:kind==='recognition'&&prefs().autoSubmit===true};own=operation;
         const callbacks={
             onState(next){
                 if(own!==operation||!visible)return;
@@ -219,6 +227,7 @@
                     if(kind==='recognition'){
                         result.value=done.transcript;
                         if(operation.submit===true&&!document.hidden){confirmInput(true);return;}
+                        if(operation.auto&&done.autoEligible===true&&prefs().autoSubmit===true&&!document.hidden){confirmInput('auto');return;}
                         pendingVoice=true;notice='認識完了。内容を確認し、確定・実行を押してください。';
                     }
                     else notice='読み上げ完了';
@@ -227,7 +236,7 @@
             }
         };
         const accepted=kind==='recognition'
-            ?rec.start({...callbacks,mode:'command',recognitionMode:recognition,onInterim(partial){
+            ?rec.start({...callbacks,mode:'command',recognitionMode:recognition,silenceMs:operation.auto?prefs().silenceMs:0,onInterim(partial){
                 if(visible&&own===operation&&operation.id===partial.sessionId)
                     interim.textContent=[partial.final,partial.interim].filter(Boolean).join(' ');
             }})
