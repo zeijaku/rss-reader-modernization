@@ -101,7 +101,7 @@
         catch(ignore){reply={ok:false,text:'命令処理に失敗しました。'};}
         if(execution!==pending||!visible||document.hidden)return;
         execution=null;
-        if(reply.ok&&reply.code==='success'&&confirmedTarget?.isCurrent())dialogue?.remember(command,confirmedTarget.isCurrent);
+        if(reply.ok&&reply.code==='success'&&confirmedTarget?.isCurrent())dialogue?.remember(command,confirmedTarget.contextCheck);
         else dialogue?.clear();
         if(reply.ok&&reply.revealTarget){
             if(widgets?.reveal(reply.revealTarget,modal))return;
@@ -141,8 +141,10 @@
         if(contextLabel.textContent!==contextText)contextLabel.textContent=contextText;
         contextLabel.hidden=!contextText;contextReset.hidden=!contextText;contextReset.disabled=local||processing;
         const routable=!!(command&&confirmedTarget?.ok&&confirmedTarget.isCurrent()&&(!contextGuard||contextGuard())),routerIdle=router?.state().state==='IDLE';
-        if(command&&confirmedTarget?.ok&&!routable&&route.textContent!=='処理対象が変更されました。入力を再確定してください。')
-            route.textContent='処理対象が変更されました。入力を再確定してください。';
+        if(command&&confirmedTarget?.ok&&!routable){
+            const message=contextGuard&&!contextGuard()?'会話条件の有効期限切れ、または処理対象が変更されました。日時を指定して再確定してください。':'処理対象が変更されました。入力を再確定してください。';
+            if(route.textContent!==message)route.textContent=message;
+        }
         const canRec=supported(rec),canSynth=supported(synth);
         const listening=visible&&local&&own.kind==='recognition'&&shared.state==='LISTENING';
         const ready=visible&&!document.hidden&&!processing&&idle&&!local;
