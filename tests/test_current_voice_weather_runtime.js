@@ -13,6 +13,11 @@ async function tests(load,bridgeSource){
     const fixture=()=>({timezone:'Asia/Tokyo',updated_at:'2026-12-08T04:59:00+00:00',stale:false,forecast_context:{local_date:today,reference_date:today,date_status:'same_day'},voice:{schema:1,type:'weather',language:'ja-JP',timezone:'Asia/Tokyo',location_name:'広島',stale:false,date_status:'same_day',reference_date:today,current:{as_of:asOf,condition:'晴れ',temperature_c:10},today:day(today),tomorrow:day(tomorrow)}});
     const format=(p,m,edit=()=>{},n=now)=>{const f=fixture();edit(f);return a.format(f,{period:p,metric:m},n);};
     check(format('today','forecast').text.includes('最高気温 15℃'),'today');
+    check(format('tomorrow','cold').text.includes('最低気温10℃未満の時間帯'),'cold rule');
+    check(format('tomorrow','cold',f=>f.voice.tomorrow.temperature_min_c=12).text.includes('目安には該当しません'),'warm rule');
+    check(format('today','heat',f=>f.voice.today.temperature_max_c=32).text.includes('30℃以上の暑さ'),'heat rule');
+    check(!format('tomorrow','cold',f=>f.voice.tomorrow.temperature_min_c=null).ok,'missing cold evidence');
+    check(!format('tomorrow','heat',f=>f.stale=true).ok,'stale heat evidence');
     check(format('tomorrow','forecast').text.includes(tomorrow),'tomorrow');
     check(format('now','temperature').text.includes('10℃'),'current temp');
     check(format('now','forecast').text.includes('晴れ'),'current weather');
