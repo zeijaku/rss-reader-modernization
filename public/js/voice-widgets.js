@@ -24,7 +24,7 @@
         const text=name+' Widgetの'+(operation.kind==='joined'?'進行中の取得処理':'更新処理')+'が完了しました。取得結果はキャッシュや一部未確認の情報を含む場合があります。Widgetで詳細をご確認ください。';
         return {ok:true,text};
     }
-    const readTargets=['calendar','task','mail','feed'];
+    const readTargets=['calendar','task','mail','feed','stock'];
     const count=v=>Number.isSafeInteger(v)&&v>=0;
     const dayPattern=/^\d{4}-\d{2}-\d{2}$/;
     function dates(){
@@ -38,8 +38,8 @@
         return {ok:true,text,speechText,speechValidForMs:15000,speechCheck:check};
     }
     function readValid(req,ctx){
-        return readTargets.includes(req?.target)&&req.intent===req.target+'.query'&&ctx?.isCurrent()&&ctx.card?.isConnected&&
-            ctx.card.dataset.dashboardWidgetType===req.target&&ctx.card.dataset.dashboardWidgetId===ctx.widgetId;
+        return readTargets.includes(req?.target)&&req.intent===req.target+'.query'&&ctx?.isCurrent()&&
+            (req.target==='stock'?ctx.card===null&&ctx.widgetId===null:ctx.card?.isConnected&&ctx.card.dataset.dashboardWidgetType===req.target&&ctx.card.dataset.dashboardWidgetId===ctx.widgetId);
     }
     async function query(req,ctx){
         if(!readValid(req,ctx))return fail('照会対象を確認できません。');
@@ -99,6 +99,13 @@
                 if(!Number.isFinite(stamp)||Date.now()-stamp< -5000||Date.now()-stamp>60000)return unavailable();
                 const head='現在のMailフォルダーの未読メールは'+data.unread_count+'件です（取得時点）。';
                 return ok(head,head,()=>card.dataset.mailFolder===folder&&card.getAttribute('aria-busy')!=='true'&&Date.now()-stamp>=-5000&&Date.now()-stamp<=60000);
+            }
+            if(target==='stock'){
+                if(typeof core?.apiRequestPromise!=='function')return unavailable();
+                const response=await shared(()=>core.apiRequestPromise('stock.count',{},5000));
+                if(!readValid(req,ctx)||response?.ok!==true||!count(response.data?.count))return unavailable();
+                const head='保存した記事は'+response.data.count+'件です（取得時点）。';
+                return ok(head,head,()=>true);
             }
             if(target==='feed'){
                 const snapshot=()=>{
