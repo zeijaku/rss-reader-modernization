@@ -58,6 +58,10 @@ function html(theme,tab='0'){
             if(e.target?.id==='voiceAssistantModal')window.voicePanelPhase=phase;
         },true);
      }
+     // Reset read counters on every navigation, including before the first read.
+     window.weatherReads=0;
+     window.trafficReads=0;
+     window.disasterReads=0;
      let weatherSnapshot=null;
      window.IGuguruWeatherRead={read(card){
         window.weatherReads=(window.weatherReads||0)+1;
