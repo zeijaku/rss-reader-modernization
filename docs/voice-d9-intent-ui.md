@@ -40,3 +40,6 @@ One visible execution action for a recognized voice result, automatic local pars
 
 ## Post-D11 compact answer layout
 After successful execution, retain the answer snapshot and concise command summary; hide repeated execution and unnecessary route details. Move the single microphone/control group below the answer, including the external-service disclosure, with a next-question label when recognition is already permitted. Failed/partial replies retain a manual retry when their original target is still valid; changed targets require explicit recheck, never silent rebinding. Input edits restore normal preview/execution. Clear is placed beside the input label, help is collapsed with brief visible privacy/retention/disaster notices. No data retrieval, parser, consent, permissions, automation or settings change.
+
+## Post-D12 fixed voice action
+Keep the single microphone action and disclosure at the top above the input throughout the voice lifecycle; supersedes the earlier move-below-answer layout. Use a readable green follow-up treatment only when the completed answer can be followed by an immediately available next question; preserve consent, language-pack checks, disabled/busy labels and typed-input action hierarchy. No DOM reparenting, extra button, retrieval or execution changes.
