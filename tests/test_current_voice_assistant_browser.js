@@ -146,7 +146,7 @@ function html(theme,tab='0'){
     assert.equal(await page.evaluate(()=>voicePolls.size),1,'one foreground polling timer');
     assert(await get('note').isVisible(),'Speech service disclosure is visible');
     assert.match(await get('note').textContent(),/外部認識と読み上げは利用確認が必要/);
-    assert.match(await get('note').textContent(),/認識方式と読み上げ音声の範囲は独立した設定/);
+    assert.match(await modal.textContent(),/認識方式と読み上げ音声の範囲は独立した設定/);
     await page.evaluate(()=>{
         Object.defineProperty(document,'hidden',{configurable:true,value:true});
         document.dispatchEvent(new Event('visibilitychange'));
@@ -157,43 +157,49 @@ function html(theme,tab='0'){
         document.dispatchEvent(new Event('visibilitychange'));
     });
     assert.equal(await page.evaluate(()=>voicePolls.size),1,'visible resumes one timer');
-    assert(await get('start').isEnabled());assert.match(await get('start').textContent(),/同意して認識開始/);assert(await get('test').isDisabled());
+    assert(await get('start').isEnabled());assert.match(await get('start').textContent(),/同意して音声入力を開始/);assert(await get('test').isDisabled());
     assert(await get('confirm').isDisabled());
     await get('result').fill('   ');assert(await get('confirm').isDisabled());
+    await page.evaluate(()=>{const field=document.querySelector('[data-voice-result]');field.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));field.value='今日の天気';field.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));});
+    assert(await get('execute').isHidden(),'IME composition must not enable execution');
+    await page.evaluate(()=>document.querySelector('[data-voice-result]').dispatchEvent(new CompositionEvent('compositionend',{bubbles:true})));
+    assert(await get('execute').isVisible());assert.equal(await page.evaluate(()=>window.weatherReads||0),0,'IME completion only previews');
     await get('result').fill('明日の天気を教えて');
-    await get('confirm').click();
-    assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
+    
+    assert.equal(await get('result').inputValue(),'明日の天気を教えて');
     assert.equal(await get('analysis').textContent(),'明日の天気を確認');
     assert.match(await get('route').textContent(),/処理先を確認/);
     assert.equal(await page.evaluate(()=>window.weatherReads||0),0);
-    assert(await get('execute').isEnabled());
+    assert(await get('confirm').isHidden(),'no second confirm button');
+    assert(await get('execute').isVisible()&&await get('execute').isEnabled());
+    assert.equal(await get('state').locator('[data-voice-icon]').getAttribute('aria-hidden'),'true');
     await get('execute').click();
     await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/最高気温 18℃/);
     assert.equal(await page.evaluate(()=>window.weatherReads),1);
     assert(await get('speak').isDisabled(),'No consent, no answer speech');
     assert.equal(await page.evaluate(()=>window.utterance),undefined,'No auto speech');
-    await get('result').fill('山陽本線の運行情報を確認して');await get('confirm').click();
+    await get('result').fill('山陽本線の運行情報を確認して');
     assert.equal(await page.evaluate(()=>window.trafficReads||0),0);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/山陽本線（広島地区）.*遅延/);
     assert.equal(await page.evaluate(()=>window.trafficReads),1);
     assert(await get('speak').isDisabled());
-    await get('result').fill('呉線の運行情報を確認して');await get('confirm').click();
+    await get('result').fill('呉線の運行情報を確認して');
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/登録対象にありません/);
     assert(await get('preview').isVisible());
     assert.equal(await page.evaluate(()=>window.rec),undefined);
     await get('result').fill('<img src=x> 修正');
-    assert(!await get('preview').isVisible());
-    await get('confirm').click();
-    assert.equal(await get('confirmed').textContent(),'<img src=x> 修正');
-    assert.equal(await get('confirmed').locator('img').count(),0);
+    assert(await get('preview').isVisible());
+    assert.equal(await get('result').inputValue(),'<img src=x> 修正');
+    assert.equal(await get('preview').locator('img').count(),0);
+    assert(await get('execute').isHidden());
     assert.match(await get('analysis').textContent(),/対応していない命令/);
-    await get('result').fill('天気を更新しないで');await get('confirm').click();
+    await get('result').fill('天気を更新しないで');
     assert.match(await get('analysis').textContent(),/否定/);
     assert.equal(await get('route').textContent(),'');
-    await get('result').fill('災害情報を確認して');await get('confirm').click();
+    await get('result').fill('災害情報を確認して');
     assert.equal(await page.evaluate(()=>window.disasterReads||0),0);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/レベル４大雨危険警報/);
@@ -205,7 +211,7 @@ function html(theme,tab='0'){
     assert.match(await get('answer').textContent(),/安全を意味しません/);
     // One coordinated read, with independent targets and a shared weather snapshot.
     const countsBefore=await page.evaluate(()=>[weatherReads,trafficReads,disasterReads]);
-    await get('result').fill('天気と運行情報と災害情報を教えて');await get('confirm').click();
+    await get('result').fill('天気と運行情報と災害情報を教えて');
     assert.deepEqual(await page.evaluate(()=>[weatherReads,trafficReads,disasterReads]),countsBefore);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/最高気温 18℃/);
@@ -213,13 +219,13 @@ function html(theme,tab='0'){
     assert.match(await get('answer').textContent(),/0件の電文情報/);
     assert.deepEqual(await page.evaluate(()=>[weatherReads,trafficReads,disasterReads]),countsBefore.map(n=>n+1));
     const beforeShared=await page.evaluate(()=>weatherReads);
-    await get('result').fill('明日の天気と傘の必要性を教えて');await get('confirm').click();await get('execute').click();
+    await get('result').fill('明日の天気と傘の必要性を教えて');await get('execute').click();
     await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/最高気温 18℃/);
     assert.match(await get('answer').textContent(),/傘は原則不要/);
     assert.equal(await page.evaluate(()=>weatherReads),beforeShared+1,'one weather snapshot');
     await page.evaluate(()=>{window.removedTraffic=document.querySelector('[data-dashboard-widget-id="18"]');window.removedTraffic.remove();});
-    await get('result').fill('天気と運行情報を教えて');await get('confirm').click();
+    await get('result').fill('天気と運行情報を教えて');
     assert.match(await get('route').textContent(),/対象Widgetがありません/);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/一部または全ての照会/);
@@ -250,50 +256,50 @@ function html(theme,tab='0'){
             throw Error('unexpected request');
         }};
     });
-    await get('result').fill('明日の予定と天気を教えて');await get('confirm').click();
+    await get('result').fill('明日の予定と天気を教えて');
     assert.equal(await page.evaluate(()=>personalReads.length),0);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/09:00 PRIVATE_CALENDAR/);
     assert.match(await get('answer').textContent(),/最高気温 18℃/);
     assert.match(await get('context').textContent(),/明日/);
-    await get('result').fill('傘は必要？');await get('confirm').click();
+    await get('result').fill('傘は必要？');
     assert.match(await get('analysis').textContent(),/明日の傘の必要性/);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
-    await get('result').fill('予定は？');await get('confirm').click();
+    await get('result').fill('予定は？');
     assert.match(await get('analysis').textContent(),/明日の予定/);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/PRIVATE_CALENDAR/);
-    await get('result').fill('じゃあ今日は？');await get('confirm').click();
+    await get('result').fill('じゃあ今日は？');
     assert.match(await get('analysis').textContent(),/今日の予定/);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/0件/);
     // A resolved follow-up cannot execute after the previous target is replaced.
-    await get('result').fill('天気は？');await get('confirm').click();
+    await get('result').fill('天気は？');
     assert(await get('execute').isEnabled());
     await page.evaluate(()=>{const card=document.querySelector('[data-dashboard-widget-id="20"]');card.replaceWith(card.cloneNode(true));});
     await page.waitForFunction(()=>document.querySelector('[data-voice-execute]').disabled);
     assert.match(await get('route').textContent(),/会話条件/);
-    assert(await get('context').isHidden());
-    await get('result').fill('明日の予定は？');await get('confirm').click();await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert(await get('context').isHidden());assert(await get('confirm').isVisible(),'explicit recheck for stale context');
+    await get('result').fill('明日の予定は？');await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     await get('context-reset').click();assert(await get('context').isHidden());
-    await get('result').fill('じゃあ明日は？');await get('confirm').click();
+    await get('result').fill('じゃあ明日は？');
     assert(await get('execute').isHidden());
-    await get('result').fill('未読メールと新着記事と保存した記事を教えて');await get('confirm').click();await get('execute').click();
+    await get('result').fill('未読メールと新着記事と保存した記事を教えて');await get('execute').click();
     await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/未読メールは2件/);
     assert.match(await get('answer').textContent(),/RSSの新着は4件/);
     assert.match(await get('answer').textContent(),/保存した記事は9件/);
     assert(!((await get('answer').textContent()).includes('PRIVATE_MAIL')));
-    await get('result').fill('タスクを教えて');await get('confirm').click();await get('execute').click();
+    await get('result').fill('タスクを教えて');await get('execute').click();
     await get('answer-panel').waitFor({state:'visible'});assert.match(await get('answer').textContent(),/PRIVATE_TASK/);
-    await get('result').fill('メモを表示して');await get('confirm').click();await get('execute').click();
+    await get('result').fill('メモを表示して');await get('execute').click();
     await waitModal('hidden');await page.waitForFunction(()=>document.activeElement?.dataset.dashboardWidgetId==='24');
     await page.evaluate(()=>{for(const id of ['20','21','22','23','24'])document.querySelector('[data-dashboard-widget-id="'+id+'"]').remove();delete window.IGuguruDashboardCore;});
     await trigger.click();await waitModal('shown');
     // Refresh requires a distinct execution confirmation, and never speaks automatically.
     for(const [command,name] of [['天気を更新して','Weather'],['交通情報を更新して','Traffic'],['災害情報を更新して','Disaster']]){
         const before=await page.evaluate(()=>widgetRefreshes.length);
-        await get('result').fill(command);await get('confirm').click();
+        await get('result').fill(command);
         assert.equal(await page.evaluate(()=>widgetRefreshes.length),before);
         await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
         assert.match(await get('answer').textContent(),/更新処理が完了/);
@@ -307,24 +313,23 @@ function html(theme,tab='0'){
     // Show closes the modal and focuses the original card, without reading.
     const beforeShow=await page.evaluate(()=>widgetRefreshes.length);
     for(const [command,id] of [['天気を表示して','17'],['運行情報を表示して','18'],['防災情報を表示して','19']]){
-        await get('result').fill(command);await get('confirm').click();await get('execute').click();
+        await get('result').fill(command);await get('execute').click();
         await waitModal('hidden');
         await page.waitForFunction(id=>document.activeElement?.dataset.dashboardWidgetId===id,id);
         assert.equal(await page.evaluate(()=>widgetRefreshes.length),beforeShow);
         await trigger.click();await waitModal('shown');
     }
-    await get('result').fill('災害情報を確認して');
     await page.evaluate(()=>document.querySelector('[data-dashboard-widget-id="19"]').remove());
-    await get('confirm').click();assert.match(await get('route').textContent(),/対象Widgetがありません/);
-    await get('result').fill('タブ２を開いて');await get('confirm').click();
+    await get('result').fill('災害情報を確認して');assert.match(await get('route').textContent(),/対象Widgetがありません/);
+    await get('result').fill('タブ２を開いて');
     assert.equal(await get('analysis').textContent(),'タブ 2 に切り替え');
     assert.equal(new URL(page.url()).pathname,'/');
     assert(await get('execute').isEnabled());
-    await get('result').fill('タブ1を開いて');await get('confirm').click();await get('execute').click();
+    await get('result').fill('タブ1を開いて');await get('execute').click();
     await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/すでにタブ 1/);
     assert.equal(new URL(page.url()).search,'');
-    await get('result').fill('タブ2に切り替えて');await get('confirm').click();
+    await get('result').fill('タブ2に切り替えて');
     await page.evaluate(()=>{const n=document.createElement('div');n.id='memo-navigation-fixture';n.dataset.memoInlineEditing='true';document.querySelector('#main-content').appendChild(n);});
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});assert.match(await get('answer').textContent(),/Memoを編集中/);
     await page.evaluate(()=>document.getElementById('memo-navigation-fixture').remove());
@@ -340,7 +345,7 @@ function html(theme,tab='0'){
     // Primary action combines consent and recognition; settings retain revocation.
     await get('start').click();
     assert(await consent.isChecked(),'Primary action grants consent');
-    assert.match(await get('start').textContent(),/確定・実行/);
+    assert.match(await get('start').textContent(),/聞き取り終了・実行|この内容で実行/);
     const readsBeforeVoice=await page.evaluate(()=>window.weatherReads||0);
     await get('start').click();
     await get('answer-panel').waitFor({state:'visible'});
@@ -356,7 +361,8 @@ function html(theme,tab='0'){
         window.rec.onend();
     });
     assert.equal(await page.evaluate(()=>window.weatherReads),beforeNatural,'Natural end has no execution');
-    assert.match(await get('start').textContent(),/確定・実行/);
+    assert.match(await get('start').textContent(),/この内容で実行/);
+    assert(await get('execute').isHidden()&&await get('confirm').isHidden(),'voice result has one execution action');
     await get('start').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/最低気温10℃未満/);
     assert.equal(await page.evaluate(()=>window.weatherReads),beforeNatural+1);
@@ -377,12 +383,12 @@ function html(theme,tab='0'){
     await page.keyboard.press('Space');
     assert(await consent.isChecked(),'Space restores consent');
     assert(await get('start').isEnabled()&&await get('test').isEnabled(),'Restored consent enables controls');
-    await get('start').click();assert.match(await get('start').textContent(),/確定・実行/);
+    await get('start').click();assert.match(await get('start').textContent(),/聞き取り終了・実行|この内容で実行/);
     await get('start').click();await get('answer-panel').waitFor({state:'visible'});assert.equal(await get('result').inputValue(),'今日の天気を教えて');
     assert.match(await get('state').textContent(),/回答を取得/);
     await get('result').fill('明日の天気を教えて');
-    await get('confirm').click();
-    assert.equal(await get('confirmed').textContent(),'明日の天気を教えて');
+    
+    assert.equal(await get('result').inputValue(),'明日の天気を教えて');
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     await page.evaluate(()=>window.invalidateWeather=true);
     await page.waitForFunction(()=>document.querySelector('[data-voice-speak]').disabled);
@@ -438,7 +444,7 @@ function html(theme,tab='0'){
     await page.waitForFunction(()=>document.querySelector('[data-voice-pack-state]').textContent.includes('インストールが必要'));
     assert.equal(await page.evaluate(()=>window.rec===undefined),previousRec);
     assert(await get('pack-install').isEnabled());
-    await get('pack-install').click();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').textContent==='端末内認識を開始');
+    await get('pack-install').click();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').textContent==='端末内音声入力を開始');
     assert.equal(await page.evaluate(()=>window.rec===undefined),previousRec);
     await get('start').click();assert(await page.evaluate(()=>window.rec.processLocally===true));
     await get('cancel').click();
@@ -469,7 +475,7 @@ function html(theme,tab='0'){
     await get('cancel').click();
     // Text submission remains manual and must not trigger auto-speech.
     await page.evaluate(()=>window.previousUtterance=window.utterance);
-    await get('result').fill('今日の天気を教えて');await get('confirm').click();
+    await get('result').fill('今日の天気を教えて');
     assert.equal(await page.evaluate(()=>weatherReads),beforeAuto+1);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert(await page.evaluate(()=>window.previousUtterance===window.utterance&&!window.speechSynthesis.speaking));
@@ -483,14 +489,14 @@ function html(theme,tab='0'){
     assert(await get('execute').isEnabled());assert.equal(new URL(page.url()).search,'');
     await get('start').click();
     await page.evaluate(()=>{window.rec.onresult({results:[Object.assign([{transcript:'天気',isFinal:true}],{isFinal:true}),Object.assign([{transcript:'と'}],{isFinal:false})]});window.rec.onend();});
-    assert.match(await get('start').textContent(),/確定・実行/);assert.equal(await page.evaluate(()=>weatherReads),beforeAuto+2);
+    assert.match(await get('start').textContent(),/聞き取り終了・実行|この内容で実行/);assert.equal(await page.evaluate(()=>weatherReads),beforeAuto+2);
     await get('cancel').click();
     // D10: combine local STT, automatic execution, dialogue and TTS consent.
     await get('recognition-mode').selectOption('local');await get('save').click();
     await page.evaluate(()=>{window.localPack='available';window.previousUtterance=window.utterance;});
     if(await consent.isChecked())await consentLabel.click();
     assert(!await consent.isChecked());
-    await get('start').click();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').textContent==='端末内認識を開始');
+    await get('start').click();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').textContent==='端末内音声入力を開始');
     const beforeLocal=await page.evaluate(()=>weatherReads);
     await get('start').click();
     await page.evaluate(()=>{if(!window.rec.processLocally)throw Error('not local');window.rec.onresult({results:[Object.assign([{transcript:'明日の天気は？'}],{isFinal:true})]});window.rec.onend();});
@@ -514,8 +520,8 @@ function html(theme,tab='0'){
     await get('enabled').selectOption('off');await get('save').click();
     assert(await get('start').isDisabled()&&await get('test').isDisabled());
     await get('result').fill('音声無効でも文字入力');
-    await get('confirm').click();
-    assert.equal(await get('confirmed').textContent(),'音声無効でも文字入力');
+    
+    assert.equal(await get('result').inputValue(),'音声無効でも文字入力');
     await get('clear').click();
     await get('reset').click();
     assert(!await consent.isChecked());
@@ -535,7 +541,7 @@ function html(theme,tab='0'){
     // This exercises the restore handler, not the browser's actual cache eligibility.
     await trigger.click();await waitModal('shown');
     await get('settings').locator('summary').click();await consentLabel.click();assert(await consent.isChecked(),'Consent granted before persisted pagehide');
-    await get('result').fill('明日の天気を教えて');await get('confirm').click();
+    await get('result').fill('明日の天気を教えて');
     assert(await get('preview').isVisible());
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
     assert(await modal.isVisible(),'Fixture retains open Modal after pagehide');
@@ -553,7 +559,7 @@ function html(theme,tab='0'){
     await modal.getByRole('button',{name:'閉じる'}).click();await waitModal('hidden');
     // Use the real shared swipe navigator and a real browser navigation.
     await trigger.click();await waitModal('shown');
-    await get('result').fill('タブ3を開いて');await get('confirm').click();
+    await get('result').fill('タブ3を開いて');
     page.once('dialog',async dialog=>{assert.match(dialog.message(),/タブ 3/);await dialog.accept();});
     await Promise.all([page.waitForURL('**/?tab=2'),get('execute').click()]);
     await page.waitForFunction(()=>document.querySelector('#main-content')?.dataset.dashboardCurrentTab==='2');
