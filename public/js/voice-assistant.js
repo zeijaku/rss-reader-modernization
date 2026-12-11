@@ -212,7 +212,7 @@
         confirmedTarget=parsed?.ok?router?.inspect(parsed):null;
         route.textContent=parsed?.ok?(confirmedTarget?.text||'処理先を確認できません。'):'';
         preview.hidden=false;
-        notice=parsed?.ok?(confirmedTarget?.ok?'実行待ち':'対象を確認してください'):'入力内容を確認してください';refresh();
+        notice=parsed?.ok?(confirmedTarget?.ok?'実行待ち':'対象を確認してください'):'';refresh();
         if(submit==='auto'&&parsed?.ok&&!readOnly(parsed)){notice='自動実行の対象外です。内容を確認して実行してください。';refresh();return;}
         if(parsed?.ok&&confirmedTarget?.ok){
             if(submit===true){void executeCommand('voice');return;}
@@ -230,7 +230,7 @@
         if(contextLabel.textContent!==contextText)contextLabel.textContent=contextText;
         contextLabel.hidden=!contextText;contextReset.hidden=!contextText;contextReset.disabled=local||processing;
         const routable=!!(command&&confirmedTarget?.ok&&confirmedTarget.isCurrent()&&(!contextGuard||contextGuard())),routerIdle=router?.state().state==='IDLE';
-        const completed=completion==='success';
+        const completed=completion==='success',parseRejected=!preview.hidden&&!command;
         if(!completed&&command&&confirmedTarget?.ok&&!routable){
             const message=contextGuard&&!contextGuard()?'会話条件の有効期限切れ、または処理対象が変更されました。日時を指定して入力内容を確認してください。':'処理対象が変更されました。内容を再確認してください。';
             if(route.textContent!==message)route.textContent=message;
@@ -269,6 +269,9 @@
         // Completed answers retain the original snapshot. The microphone
         // control group stays above the input in every state, without reparenting.
         preview.dataset.voiceCompleted=completed?'yes':'no';
+        preview.dataset.voiceParseRejected=parseRejected?'yes':'no';
+        const title=parseRejected?'解析結果（実行不可）':'実行内容';
+        if(previewTitle.textContent!==title)previewTitle.textContent=title;
         previewTitle.hidden=completed;
         route.hidden=completed;
         speak.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth||!freshSpeech();
@@ -282,6 +285,7 @@
             else if(packPending)label='端末内認識を確認中…';
             else if(composing)label='文字入力中';
             else if(countdown)label='聞き取り完了・自動実行待ち';
+            else if(parseRejected)label='解析できませんでした。実行待ちではありません。';
             else if(!completed&&command&&confirmedTarget?.ok&&!routable)label='内容の再確認が必要です';
             else if(notice)label=notice;
             else if(!prefs().enabled)label='共通音声操作は無効です。文字入力は利用できます。';
@@ -290,7 +294,8 @@
         }
         const warning=shared.state==='BLOCKED'||(idle&&!local&&!processing&&(completion==='failed'||completion==='partial'||!completed&&!preview.hidden&&(!command||!routable)||/失敗|できません|中断|制限|確認してください/.test(label)));
         const icon=warning?'fa-exclamation-triangle':countdown?'fa-clock':processing||packPending||['STARTING','STOPPING'].includes(shared.state)?'fa-spinner fa-spin':shared.state==='LISTENING'?'fa-microphone':shared.state==='SPEAKING'?'fa-volume-up':pendingVoice||!preview.hidden?'fa-check-circle':'fa-microphone';
-        status.dataset.voiceTone=warning?'warning':processing||packPending||!idle?'busy':pendingVoice||!preview.hidden?'ready':'idle';
+        const parseWarning=idle&&!local&&!processing&&!packPending&&!composing&&parseRejected;
+        status.dataset.voiceTone=parseWarning?'parse-error':warning?'warning':processing||packPending||!idle?'busy':pendingVoice||!preview.hidden?'ready':'idle';
         paint(status,label,icon);
     }
     function begin(kind,recognition='standard'){

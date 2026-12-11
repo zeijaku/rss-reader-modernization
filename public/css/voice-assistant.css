@@ -80,11 +80,23 @@
 .voice-assistant-modal .voice-assistant-state > i { flex: 0 0 1.25em; margin-top: .2em; }
 .voice-assistant-modal .voice-assistant-state[data-voice-tone="warning"] { border-inline-start-color: var(--bs-warning, currentColor); }
 .voice-assistant-modal .voice-assistant-state[data-voice-tone="ready"] { border-inline-start-color: var(--bs-success, currentColor); }
+/* An unaccepted command is not an execution wait. Use a fixed, readable
+   warning palette across light/dark themes; the label also states the failure. */
+.voice-assistant-modal .voice-assistant-state[data-voice-tone="parse-error"] {
+    color: #842029;
+    background: #fff1e6;
+    border-inline-start-color: #b54708;
+    border-inline-start-width: 4px;
+}
 .voice-assistant-modal .voice-assistant-preview {
     border: 1px solid var(--bs-border-color, currentColor);
     border-radius: .375rem;
     padding: .65rem .75rem;
     overflow-wrap: anywhere;
+}
+.voice-assistant-modal .voice-assistant-preview[data-voice-parse-rejected="yes"] {
+    border-color: #b54708;
+    box-shadow: inset 0 0 0 1px #b54708;
 }
 .voice-assistant-modal .voice-assistant-interim:empty { display: none; }
 .voice-assistant-modal .voice-assistant-controls button > i { margin-inline-end: .35rem; }
