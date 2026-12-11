@@ -516,7 +516,6 @@ function search_feed_form_fields(string $prefix): string
             <div class="text-break" data-voice-answer role="status" aria-live="polite" style="white-space: pre-wrap;"></div>
             <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-outline-primary" data-voice-speak disabled><i class="fas fa-fw fa-volume-up" aria-hidden="true"></i>読み上げ</button></div>
         </div>
-        <div data-voice-main-bottom hidden></div>
         <div class="voice-assistant-help">
           <p class="small text-body-secondary mb-1" data-voice-note>入力は保存しません・会話条件は最長2分・防災情報は補助情報</p>
           <details class="small" data-voice-help><summary><i class="fas fa-info-circle me-1" aria-hidden="true"></i>使い方・注意事項</summary>
