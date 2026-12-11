@@ -138,3 +138,27 @@
     --bs-btn-active-border-color: #104b30;
     --bs-btn-focus-shadow-rgb: 23, 107, 69;
 }
+
+/* The review countdown starts only after a complete recognition result. */
+.voice-assistant-modal .voice-countdown { margin-top: .375rem; }
+.voice-assistant-modal .voice-countdown-track {
+    height: 2px;
+    border-radius: 1px;
+    overflow: hidden;
+    background: var(--bs-border-color, #adb5bd);
+}
+.voice-assistant-modal .voice-countdown-fill {
+    height: 100%;
+    width: 0;
+    background: #16956b;
+}
+.voice-assistant-modal .voice-countdown-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+.voice-assistant-modal .voice-countdown-stop { min-height: 32px; }
+@media (max-width:575.98px) {
+    .voice-assistant-modal .voice-countdown-stop { min-height: 44px; }
+}
