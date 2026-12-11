@@ -1,3 +1,5 @@
+> **1.61.0-dev.3 — 実機確認用Preview（正式Releaseではありません）。** CI #1836で検証した回答画面の簡略化版です。dev.2からDB・Config・依存関係変更なし。詳細は [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+
 # RSS Reader Modernization
 
 
