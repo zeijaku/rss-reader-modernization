@@ -564,6 +564,12 @@ function html(theme,tab='0'){
     await get('cancel').click();
     await recognized();await get('start').click();await get('answer-panel').waitFor({state:'visible'});
     assert(await get('countdown').isHidden());assert.equal(await page.evaluate(()=>weatherReads),manualBase+2);await get('cancel').click();
+    // Isolate the next scenario from the completed answer and dialogue above.
+    await get('clear').click();
+    assert(await get('answer-panel').isHidden(),'D14 answer cleared before D10 local recognition');
+    assert.equal(await get('result').inputValue(),'');
+    assert(await get('context').isHidden());
+    assert(await get('countdown').isHidden());
     await get('auto-delay').selectOption('1000');await get('save').click();
     // D10: combine local STT, automatic execution, dialogue and TTS consent.
     await get('recognition-mode').selectOption('local');await get('save').click();
