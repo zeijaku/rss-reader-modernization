@@ -478,43 +478,41 @@ function search_feed_form_fields(string $prefix): string
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button>
       </div>
       <div class="modal-body">
-        <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
-        <p class="small">音声認識または文字入力で命令を入力できます。天気・交通運行・防災情報・予定・タスク・未読メール・RSS新着・保存記事件数の照会（例：明日の予定と天気を教えて）、メモの表示、対応Widgetの更新・表示、Dashboardのタブ切替に対応しています。防災情報は補助情報です。</p>
-        <p class="small text-body-secondary mb-2">標準・外部認識では音声が、外部読み上げでは文字がブラウザーのサービスに送信される場合があります。端末内認識の設定は音声設定から変更できます。</p>
+        <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state><i class="fas fa-fw fa-microphone" data-voice-icon aria-hidden="true"></i><span data-voice-label>待機中</span></p>
+        <p class="small mb-2">話すか文字を入力してください。例：明日の予定と天気を教えて</p>
+        <p class="small text-body-secondary mb-2">外部音声サービスには音声・文字が送信される場合があります。</p>
         <div class="voice-assistant-controls mb-3">
-          <button type="button" class="btn btn-primary voice-main-action" data-voice-start disabled>同意して認識開始</button>
+          <button type="button" class="btn btn-primary voice-main-action" data-voice-start disabled><i class="fas fa-fw fa-microphone" data-voice-icon aria-hidden="true"></i><span data-voice-label>同意して音声入力を開始</span></button>
           <button type="button" class="btn btn-outline-secondary" data-voice-stop disabled hidden>停止・確定</button>
-          <button type="button" class="btn btn-outline-secondary" data-voice-cancel disabled hidden>中断・破棄</button>
+          <button type="button" class="btn btn-outline-secondary" data-voice-cancel disabled hidden><i class="fas fa-fw fa-times" aria-hidden="true"></i>中断・破棄</button>
         </div>
         <div class="mb-2">
-          <label class="form-label" for="voiceAssistantResult">命令入力（文字入力・音声認識結果）</label>
+          <label class="form-label" for="voiceAssistantResult">入力内容</label>
           <textarea id="voiceAssistantResult" class="form-control" data-voice-result rows="3" maxlength="600" placeholder="例：今日の天気を教えて" aria-describedby="voiceAssistantInputHelp"></textarea>
-          <div class="form-text" id="voiceAssistantInputHelp">音声はメインボタンで確定・実行。文字入力や認識結果の修正には音声サービス利用確認は不要です（600文字以内）。</div>
+          <div class="form-text" id="voiceAssistantInputHelp">入力・編集すると解析結果が表示されます。実行ボタンを押すまで実行しません（600文字以内）。</div>
         </div>
         <div class="voice-assistant-interim small mb-3" data-voice-interim aria-hidden="true"></div>
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
           <span class="small text-body-secondary" data-voice-context role="status" hidden></span>
           <button type="button" class="btn btn-sm btn-outline-secondary" data-voice-context-reset hidden>会話条件を消去</button>
         </div>
-        <div class="voice-assistant-controls">
-          
-          <button type="button" class="btn btn-primary" data-voice-confirm disabled>入力を確定</button>
-          <button type="button" class="btn btn-outline-secondary" data-voice-clear disabled>結果を消去</button>
-        </div>
-        <div class="mt-3" data-voice-preview hidden>
-          <p class="fw-semibold mb-1">確定した入力</p>
-          <div class="text-break" data-voice-confirmed style="white-space: pre-wrap;"></div>
-          <p class="fw-semibold mt-2 mb-1">命令の解析結果</p>
+        <div class="voice-assistant-preview mb-2" data-voice-preview hidden>
+          <p class="fw-semibold mb-1">実行内容</p>
           <div class="text-break" data-voice-analysis role="status" aria-live="polite"></div>
-          <p class="small mt-2 mb-0" data-voice-route role="status" aria-live="polite"></p>
-          <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-primary" data-voice-execute disabled hidden>命令を実行</button></div>
-          <div class="mt-3" data-voice-answer-panel hidden>
+          <p class="small mt-1 mb-0" data-voice-route role="status" aria-live="polite"></p>
+        </div>
+        <div class="voice-assistant-controls voice-input-actions">
+          <button type="button" class="btn btn-primary" data-voice-execute disabled hidden><i class="fas fa-fw fa-check" data-voice-icon aria-hidden="true"></i><span data-voice-label>この内容で実行</span></button>
+          <button type="button" class="btn btn-outline-primary" data-voice-confirm disabled hidden><i class="fas fa-fw fa-redo" aria-hidden="true"></i>内容を再確認</button>
+          <button type="button" class="btn btn-outline-secondary" data-voice-clear disabled><i class="fas fa-fw fa-eraser" aria-hidden="true"></i>入力を消去</button>
+        </div>
+        <div class="mt-3 voice-assistant-preview" data-voice-answer-panel hidden>
             <p class="fw-semibold mb-1">回答（取得時点の情報）</p>
             <div class="text-break" data-voice-answer role="status" aria-live="polite" style="white-space: pre-wrap;"></div>
             <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-outline-primary" data-voice-speak disabled>回答を読み上げ</button></div>
-          </div>
         </div>
-        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、会話の日時・照会条件は画面内で最長2分保持します。情報照会・更新では既存Widgetの取得処理のみを使用します。音声認識の開始は手動です。設定により読み取り専用の音声照会を自動確定・読み上げできます。外部認識と読み上げは利用確認が必要です。認識方式と読み上げ音声の範囲は独立した設定です。起動ショートカット：Alt+Shift+V</p>
+        <p class="small text-body-secondary mt-3 mb-0" data-voice-note>入力は保存しません。会話条件は最長2分保持。外部認識と読み上げは利用確認が必要です。防災情報は補助情報です。</p>
+        <details class="small mt-2"><summary>使い方・対応する命令</summary><p class="mt-2 mb-1">天気・交通運行・防災・予定・タスク・未読メール・RSS新着・保存記事件数を照会できます。メモ表示、対応Widgetの更新・表示、タブ切替にも対応。既存Widgetの取得処理を使用します。認識開始は手動で、音声設定により読み取り専用照会を自動実行・読み上げできます。認識方式と読み上げ音声の範囲は独立した設定です。Alt+Shift+Vで起動。</p></details>
         <details class="voice-assistant-settings mt-3" data-voice-settings>
           <summary>音声設定</summary>
           <p class="small mt-2">共通音声操作（マイク・読み上げ）の設定です。無効にしても文字入力は利用できます。GPT Widgetの音声入力には影響しません。</p>
