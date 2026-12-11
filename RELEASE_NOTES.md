@@ -1,6 +1,16 @@
-# RSS Reader Modernization 1.61.0
+# RSS Reader Modernization 1.61.0-dev.3
 
-Dashboardの共通音声操作を追加するFeature Releaseです。最低対応PHPは8.3。
+正式Releaseではありません。dev.2に続く音声操作UI実機確認用Previewです。最低対応PHPは8.3。
+検証済みソース: 1e19581b90e451899157a1315ff782d3ce536a3f（CI #1836、主要8ジョブ成功）。
+本Previewの差分はVersion/Asset Revisionと検証版説明のみです。mainへのマージ・正式公開・Tag作成は行っていません。
+
+## dev.2からの変更
+
+- 正常回答取得後は再実行を非表示。実行内容を簡潔な見出しにし、回答の下へ音声入力ボタンを移動（利用確認済みの場合は「続けて質問」）。
+- 取得失敗・一部取得時は処理先が有効な場合のみ再試行。入力変更時は自動解析と明示実行を復帰。処理対象が変化した場合は再確認。
+- 入力欄を2行に縮小し、消去ボタンを入力欄の右上へ移動。注意事項を短く常時表示し、詳細は折りたたみ。読み上げボタンを短縮。
+- 命令辞書、データ取得処理、権限、自動実行設定に変更なし。「電車の遅れはありますか」は未対応のまま。
+- dev.2からDB・Config・依存関係変更なし。dev.2のvendor/Lock一式が正常に適用済みなら再置換不要。
 
 ## 主な変更
 
@@ -16,7 +26,7 @@ Dashboardの共通音声操作を追加するFeature Releaseです。最低対�
 ## 更新
 
 - V1.60.0から追加SQL・必須Configなし。Mail RuntimeのCarbonを3.15.2へセキュリティ更新したため、vendorとcomposer.lockは整合する一式で置換し、旧版と混在させないでください。既存DB・設定・鍵・利用者ファイル・永続varを保持し、整合したバックアップを取得してください。旧Versionからは未適用Migrationを順に確認し、既存DBへschema.sqlを再実行しないでください。
-- Runtime ZIPとSHA-256を照合し、PHP 8.3以上・必要拡張・vendor/Lockの整合、HTTPS、実際のPermissions-Policy、フッターとAsset Revision 1.61.0を確認してください。
+- Runtime ZIPとSHA-256を照合し、PHP 8.3以上・必要拡張・vendor/Lockの整合、HTTPS、実際のPermissions-Policy、フッターとAsset Revision 1.61.0-dev.3を確認してください。
 - 実機で認識開始・停止・中断、権限拒否・取り消し、文字入力、読み上げ、端末内音声、画面遷移、Widgetの照会・更新・表示、Tab切替・未保存入力保護、GPT権限・添付・送信、既存機能を確認してください。
 - 既存Weather/Traffic/Disasterの外部取得条件・任意の鉄道情報設定・Cache運用を変更しません。災害・運行情報は公式情報を確認してください。
 
@@ -24,7 +34,7 @@ Dashboardの共通音声操作を追加するFeature Releaseです。最低対�
 
 ## Verification limits
 
-D9-H CI #1833 (47270a51) passed all seven core jobs, including 16 mocked Chromium voice-panel configurations and the Composer advisory scan. D10 verifies the cumulative source, combined local-recognition/automation/context behavior, and both package types; its result is pending until the D10 CI run completes. No publication or production deployment has been performed.
+D9-H CI #1833 (47270a51) passed all seven core jobs, including 16 mocked Chromium voice-panel configurations and the Composer advisory scan. D10 CI #1834 (b77689bd), compact UI CI #1835 (c0ff671c), and compact answer UI CI #1836 (1e19581b) passed all eight required jobs. CI #1836 includes 923 voice assertions, 16 mocked Chromium voice-panel configurations, both formal dry-run package verifiers and Composer advisory scan (no advisories at CI time). Browser fixtures cover completed-answer execution suppression, failure retry, input editing, next-question controls and retained safeguards. Preview packaging rechecks markers, locked dependencies and both archive manifests; actual device verification remains open. No publication or production deployment has been performed.
 
 D7-B baseline CI #1820 (eafa463a) passed all seven core jobs: 716 voice runtime assertions on each PHP 8.1/8.3/8.4 source regression, 16 voice browser configurations, 296 UI readability, 286 account settings and 240 current Settings checks; six additional MariaDB scripts (26 reported checks, zero failure/skip), existing migrations and isolated rollback, Apache security policy and extracted PHP 8.3 Runtime, both preview package types and voice payload/private-state checks. No PHP Warning appeared in the fetched seven job logs. Historical Python Playwright Settings and Article Actions fixtures still skip in the source matrix; current Settings and individual Article contracts are covered, not an exact replay of the historical Article integration scenario. D8 formal source/package and exact-main CI gates must pass before publication.
 
