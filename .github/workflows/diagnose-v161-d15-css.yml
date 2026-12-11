@@ -1,0 +1,63 @@
+name: D15 focused browser diagnostic
+on:
+  push:
+    branches: ['diagnostic/v161-d15-css-037d6ab5']
+    paths: ['.github/workflows/diagnose-v161-d15-css.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '037d6ab5ba29b0a99183181a2267bbfc9b3c94e6'
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.4'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml
+          coverage: none
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+      - name: Add diagnostic output without weakening assertions
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '037d6ab5ba29b0a99183181a2267bbfc9b3c94e6'
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('tests/test_current_voice_assistant_browser.js')
+          s=p.read_text()
+          old="    assert(await get('state').evaluate(n=>{const s=getComputedStyle(n);return s.color==='rgb(132, 32, 41)'&&s.backgroundColor==='rgb(255, 241, 230)'&&s.borderInlineStartWidth==='4px';}),'parse warning uses production CSS');"
+          new="""    const observedStyle=await get('state').evaluate(n=>{
+              const s=getComputedStyle(n);
+              const sheets=Array.from(document.styleSheets).map(sheet=>{
+                  try{return {href:sheet.href,rules:Array.from(sheet.cssRules).filter(r=>r.selectorText?.includes('parse-error')).map(r=>r.cssText)};}
+                  catch(e){return {href:sheet.href,error:String(e)};}
+              });
+              return {color:s.color,backgroundColor:s.backgroundColor,borderInlineStartWidth:s.borderInlineStartWidth,borderInlineStartColor:s.borderInlineStartColor,borderLeftWidth:s.borderLeftWidth,zoom:s.zoom,devicePixelRatio,outerHTML:n.outerHTML,sheets};
+          });
+          console.log('D15 CSS OBSERVED '+theme+' '+width+'px '+JSON.stringify(observedStyle));
+          assert.deepEqual({color:observedStyle.color,backgroundColor:observedStyle.backgroundColor,borderInlineStartWidth:observedStyle.borderInlineStartWidth},{color:'rgb(132, 32, 41)',backgroundColor:'rgb(255, 241, 230)',borderInlineStartWidth:'4px'},'parse warning uses production CSS');"""
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          git diff --stat
+      - name: Run only full voice assistant browser test
+        run: |
+          set -euo pipefail
+          test_dir="$RUNNER_TEMP/rss-voice-browser"
+          npm install --prefix "$test_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CODEX_PRIMARY_RUNTIME_NODE_MODULES="$test_dir/node_modules"
+          if command -v google-chrome >/dev/null 2>&1; then
+            export GAME_TEST_CHROME="$(command -v google-chrome)"
+            google-chrome --version
+          else
+            "$test_dir/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          node --version
+          php --version
+          node --check tests/test_current_voice_assistant_browser.js
+          node tests/test_current_voice_assistant_browser.js
