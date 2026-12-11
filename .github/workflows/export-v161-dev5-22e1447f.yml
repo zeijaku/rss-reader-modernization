@@ -1,0 +1,146 @@
+name: V1.61.0-dev.5 verified preview export
+on:
+  push:
+    branches: ['package/v1.61.0-dev.5-22e1447f']
+    paths: ['.github/workflows/export-v161-dev5-22e1447f.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Require successful exact-source CI before creating any ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_id=48741875788
+          expected_sha='22e1447fb9deee6c61eb98de674fd1b2bbd6cfbc'
+          for attempt in $(seq 1 160); do
+            run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id")"
+            jq -e --arg sha "$expected_sha" '.head_sha == $sha and .head_branch == "feature/v1.61-d9-voice-intent-ui" and .event == "pull_request" and .name == "CI"' <<< "$run" >/dev/null
+            if [ "$(jq -r '.status' <<< "$run")" = completed ]; then
+              test "$(jq -r '.conclusion' <<< "$run")" = success
+              jobs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/jobs" -f filter=latest -f per_page=100)"
+              jq -e --argjson expected '["Packaged Runtime PHP 8.3 compatibility","PHP 8.1 regression","PHP 8.3 regression","PHP 8.4 regression","Calendar transfer desktop/mobile browser","Calendar transfer MariaDB migration","P2-B Apache isolation probe","Generic final release source and package dry run"]' '.jobs as $jobs | all($expected[]; . as $name | any($jobs[]; .name == $name and .status == "completed" and .conclusion == "success"))' <<< "$jobs" >/dev/null
+              echo "PASS: exact CI #1840 and eight required jobs"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo 'Required exact-source CI did not complete successfully; preview export blocked.' >&2
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '4271e03a14abdc3cf68227fe0efc04af45cbbd21'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Verify pinned preview scope and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '4271e03a14abdc3cf68227fe0efc04af45cbbd21'
+          git merge-base --is-ancestor 22e1447fb9deee6c61eb98de674fd1b2bbd6cfbc HEAD
+          test "$(git diff --name-only 22e1447fb9deee6c61eb98de674fd1b2bbd6cfbc HEAD | LC_ALL=C sort)" = "$(printf '%s\n' README.md RELEASE_NOTES.md app/version.php | LC_ALL=C sort)"
+          test -z "$(git status --porcelain)"
+          php -r 'require "app/version.php"; if (APP_VERSION !== "1.61.0-dev.5" || APP_VERSION_LABEL !== "RSS Reader Modernization 1.61.0-dev.5" || APP_ASSET_REVISION !== APP_VERSION) exit(1);'
+      - name: Build and audit locked Mail dependencies
+        run: bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+      - name: Build and verify non-publishable preview archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/preview-dist"
+          mkdir -p "$out"
+          python3 tools/build_release_package.py --release 1.61.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$out"
+          runtime="$out/rss-reader-modernization-1.61.0-preview.zip"
+          python3 tools/verify_release_package.py --release 1.61.0 --require-mail-dependencies "$runtime" "$runtime.sha256" > "$RUNNER_TEMP/runtime-verification.txt"
+          tail -n 3 "$RUNNER_TEMP/runtime-verification.txt"
+          python3 tools/build_complete_package.py --mode preview --release 1.61.0-dev.5 --output-dir "$out"
+          complete="$out/rss-reader-modernization-1.61.0-dev.5-complete.zip"
+          python3 tools/verify_complete_package.py --mode preview --release 1.61.0-dev.5 "$complete" "$complete.sha256" > "$RUNNER_TEMP/complete-verification.txt"
+          tail -n 3 "$RUNNER_TEMP/complete-verification.txt"
+          (cd "$out" && sha256sum -c rss-reader-modernization-1.61.0-preview.zip.sha256 && sha256sum -c rss-reader-modernization-1.61.0-dev.5-complete.zip.sha256)
+          if python3 tools/build_release_package.py --mode final --release 1.61.0 --output-dir "$RUNNER_TEMP/invalid-final"; then echo 'Final Runtime builder accepted preview' >&2; exit 1; fi
+          if python3 tools/build_complete_package.py --mode final --release 1.61.0 --output-dir "$RUNNER_TEMP/invalid-final"; then echo 'Final Complete builder accepted preview' >&2; exit 1; fi
+          echo 'PASS: final builders reject preview version'
+          unzip -q "$runtime" -d "$RUNNER_TEMP/preview-extracted"
+          root="$RUNNER_TEMP/preview-extracted/rss-reader-modernization-1.61.0-preview"
+          cmp tools/mail-runtime/composer.lock "$root/composer.lock"
+          cmp tools/mail-runtime/composer.json "$root/composer.json"
+          composer check-platform-reqs --working-dir="$root" --no-dev
+          php -r 'require $argv[1]."/app/version.php"; if (APP_VERSION !== "1.61.0-dev.5" || APP_ASSET_REVISION !== APP_VERSION) exit(1); require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream") || \Composer\InstalledVersions::getPrettyVersion("nesbot/carbon") !== "3.15.2") exit(1); echo "PASS: extracted preview version, Carbon 3.15.2 and Mail autoload\n";' "$root"
+          RSS_RUNTIME_TEST_ROOT="$root" php tests/test_current_mail_imap_stream.php
+          cat > "$out/DEPLOY_1.61.0-dev.5.txt" <<'GUIDE'
+          RSS Reader Modernization 1.61.0-dev.5 実機検証用
+          正式リリースではありません。検証環境・使い捨てコピーで先に確認してください。
+          検証済みソース: 22e1447fb9deee6c61eb98de674fd1b2bbd6cfbc
+          CI #1840: https://github.com/zeijaku/rss-reader-modernization/actions/runs/48741875788
+          Previewソース: 4271e03a14abdc3cf68227fe0efc04af45cbbd21
+          Preview差分: app/version.php, README.md, RELEASE_NOTES.md のみ。
+          同梱バージョン/Asset Revision: 1.61.0-dev.5
+          
+          【パッケージ】
+          rss-reader-modernization-1.61.0-preview.zip = 実行用Runtime（内部Versionは1.61.0-dev.5）
+          rss-reader-modernization-1.61.0-dev.5-complete.zip = 開発・監査用Complete Source（vendorなし）
+          各 .sha256 = ZIPのSHA-256。
+          Runtimeを使用してください。Complete Sourceを稼働環境へ丸ごと配置しないでください。
+          
+          【更新手順】
+          1. PHP 8.3以上・必要拡張・HTTPS・現在のDBマイグレーション状態を確認。
+          2. 稼働環境の整合したバックアップを取得（コード、vendor、composer.json/lock、設定、鍵、DB、ユーザーファイル、永続var）。復元できることを確認し、検証用コピーを準備。
+          3. ZIPとSHA-256を照合。展開先の最上位フォルダー rss-reader-modernization-1.61.0-preview の中身がApplication Rootに対応します。稼働環境へ展開フォルダーごと追加しないでください。
+          4. DB・config/local.php・.env・鍵・アップロード・永続varなど既存の環境固有データを保護し、Runtimeのコード/公開Asset/ツール/必要な文書を反映。public/.htaccessなど隠しファイルも確認。稼働中のロックやキャッシュをむやみに削除しないこと。生成済みDashboard Bundleは同梱の新しいAsset Revisionに合わせ、旧Bundleと混在させないこと。
+          5. dev.4からの更新で、Carbon 3.15.2と対応するcomposer.json/lock・vendorが正常に適用済みなら依存関係の再更新は不要です。それ以前の版から更新する場合、同梱のcomposer.json・composer.lock・vendorを整合する一式で配置し、旧版と混在させないこと。依存関係を独自にcomposer updateしないでください。
+          6. V1.60.0以降および前回の1.61.0-dev.4検証版から追加SQL・必須Config変更はありません。dev.4適用済みの場合はapp/version.phpとpublic/の更新（同梱の生成済みAssetを含む）が実行時の必要差分です。README・RELEASE_NOTES・その他の文書は任意更新。古い版からは未適用Migrationを順に確認し、既存DBにschema.sqlを再実行しないこと。
+          7. フッターの1.61.0-dev.5、Asset Revision、php tools/healthcheck.php、php tools/db_current.php verifyを確認。ブラウザーを再読込し、必要に応じて旧Assetのキャッシュを更新。
+          8. 問題がある場合は運用を停止して、コード・vendor・設定・DBを同じ復旧点から復元。実際の更新・復元は環境依存です。docs/update.md、docs/backup-and-restore.md、docs/rollback.mdも参照。
+          
+          【実機確認】
+          - dev.4からの変更点: 音声認識終了後の自動実行待ち（初期3秒、1/2/3/5/10秒）。2pxの減少バーと残り秒数。初期OFF、無音時間とは独立。
+          - 停止・入力操作・設定/同意変更・取消・非表示・対象や会話条件変更で待機中止。手動実行は待機を省略し1回だけ処理。更新・Tab切替は自動実行しない。
+          - 音声入力・続けて質問ボタンの上部固定、濃緑色の後続質問表示は維持。
+          - 外部認識への同意や言語パック確認が必要な場合は従来の表示。文字入力時の実行優先表示も維持。
+          - 取得失敗・部分取得は再試行、対象変更時は明示再確認。成功時は同じ入力の再実行ができないこと、入力編集で実行ボタンが戻ることを確認。
+          - 続けて質問で音声入力が始まり、旧回答を消去し、会話条件は保持することを確認。
+          - 文字入力・修正で解析結果が表示されても実行されないこと、IME変換中は実行不可、実行ボタン1回で照会することを確認。
+          - 音声の聞き取り完了後に実行ボタンが1つだけ表示されること、入力修正時は手動の文字入力モードになることを確認。
+          - 命令辞書はdev.4と同一。「電車の遅れはありますか」への対応は今回の対象外。
+          - 音声設定の自動確定・自動読み上げは初期OFF。個別に設定保存して試す。
+          - 明日の天気は？ → 傘は必要？ → 予定は？ → じゃあ今日は？
+          - 明日の予定と天気を教えて（同一タブにCalendarとWeatherが必要）。
+          - 未読メールと新着記事を教えて（対象Widgetが必要）。
+          - 天気を更新して、タブ2を開いて：自動処理せず明示確認。
+          - 標準/ローカル優先/ローカル限定/無効、ja-JPパック、マイク権限拒否、キャンセル、画面非表示、読み上げ同意を確認。
+          - ローカル限定はAssistantの認識設定。読み上げとGPT Widgetの音声入力は別設定/従来仕様。
+          - 予定・タスクのタイトルは画面のみ。Mail本文/件名は読み上げ対象外。
+          - 実機認識精度、ネイティブ音声・実際の外部通信、実運用の更新/復旧はCIでは未検証。
+          GUIDE
+          printf 'REVIEW ONLY / PREVIEW / publishable=no\nCI-tested source: 22e1447fb9deee6c61eb98de674fd1b2bbd6cfbc\nPreview source: 4271e03a14abdc3cf68227fe0efc04af45cbbd21\nCI: https://github.com/zeijaku/rss-reader-modernization/actions/runs/48741875788\n' > "$out/REVIEW_ONLY.txt"
+      - name: Save verified preview ZIPs and deployment guide
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: V1.61.0-dev.5-22e1447f-review-packages
+          path: |
+            ${{ runner.temp }}/preview-dist/rss-reader-modernization-1.61.0-preview.zip
+            ${{ runner.temp }}/preview-dist/rss-reader-modernization-1.61.0-preview.zip.sha256
+            ${{ runner.temp }}/preview-dist/rss-reader-modernization-1.61.0-dev.5-complete.zip
+            ${{ runner.temp }}/preview-dist/rss-reader-modernization-1.61.0-dev.5-complete.zip.sha256
+            ${{ runner.temp }}/preview-dist/DEPLOY_1.61.0-dev.5.txt
+            ${{ runner.temp }}/preview-dist/REVIEW_ONLY.txt
+          if-no-files-found: error
+          retention-days: 30
