@@ -495,6 +495,13 @@ function search_feed_form_fields(string $prefix): string
             <button type="button" class="btn btn-sm btn-outline-secondary voice-clear-action" data-voice-clear disabled hidden><i class="fas fa-fw fa-eraser" aria-hidden="true"></i>消去</button>
           </div>
           <textarea id="voiceAssistantResult" class="form-control" data-voice-result rows="2" maxlength="600" placeholder="例：明日の予定と天気を教えて" aria-describedby="voiceAssistantInputHelp"></textarea>
+          <div class="voice-countdown" data-voice-countdown hidden>
+            <div class="voice-countdown-track" aria-hidden="true"><div class="voice-countdown-fill" data-voice-countdown-bar></div></div>
+            <div class="voice-countdown-meta">
+              <span class="small text-body-secondary" data-voice-countdown-text aria-live="off"></span>
+              <button type="button" class="btn btn-sm btn-outline-secondary voice-countdown-stop" data-voice-countdown-stop>停止</button>
+            </div>
+          </div>
           <div class="form-text" id="voiceAssistantInputHelp">文字入力は実行ボタンで処理（600文字まで）。</div>
         </div>
         <div class="voice-assistant-interim small mb-3" data-voice-interim aria-hidden="true"></div>
@@ -539,9 +546,11 @@ function search_feed_form_fields(string $prefix): string
             <p class="small" data-voice-pack-state role="status" hidden></p>
             <div class="voice-assistant-controls mb-2"><button type="button" class="btn btn-outline-secondary" data-voice-pack-check disabled hidden>端末内認識を再確認</button><button type="button" class="btn btn-outline-secondary" data-voice-pack-install disabled hidden>日本語言語パックを取得</button></div>
             <p class="form-text">言語パックの取得にはブラウザーの通信・保存容量が必要な場合があります。</p>
-            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="voiceAutoSubmit" data-voice-auto-submit><label class="form-check-label" for="voiceAutoSubmit">発話終了後に照会を自動確定・実行</label></div>
+            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="voiceAutoSubmit" data-voice-auto-submit><label class="form-check-label" for="voiceAutoSubmit">音声認識完了後に照会を自動実行</label></div>
             <div class="mb-2"><label class="form-label" for="voiceSilence">発話終了後の待ち時間</label><select class="form-select" id="voiceSilence" data-voice-silence><option value="500">0.5秒</option><option value="1000">1秒</option><option value="1500" selected>1.5秒</option><option value="2000">2秒</option><option value="2500">2.5秒</option><option value="3000">3秒</option></select></div>
-            <p class="form-text">ブラウザーの発話終了通知を利用します。ブラウザーが先に認識を終了した場合はその時点で確定します。更新・画面移動は手動確認が必要です。</p>
+            <p class="form-text">ブラウザーの発話終了通知を利用します。ブラウザーが先に認識を終了する場合もあります。</p>
+            <div class="mb-2"><label class="form-label" for="voiceAutoDelay">自動実行までの確認時間</label><select class="form-select" id="voiceAutoDelay" data-voice-auto-delay><option value="1000">1秒</option><option value="2000">2秒</option><option value="3000" selected>3秒</option><option value="5000">5秒</option><option value="10000">10秒</option></select></div>
+            <p class="form-text">認識完了後に確認時間を表示します。入力欄を操作するか停止を押すと手動実行になります。更新・画面移動は自動実行しません。</p>
             <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="voiceAutoSpeak" data-voice-auto-speak><label class="form-check-label" for="voiceAutoSpeak">音声照会の回答を自動読み上げ</label></div>
             <p class="form-text">読み上げには利用確認が必要です。音声・文字入力の設定とは独立しています。</p>
             <div class="mb-2"><label class="form-label" for="voiceLocalOnly">読み上げ音声の範囲</label><select class="form-select" id="voiceLocalOnly" data-voice-local><option value="any">端末内音声を優先</option><option value="local">端末内音声のみ</option></select></div>
