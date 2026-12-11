@@ -124,7 +124,7 @@
         if(automatic&&(!prefs().autoSubmit||!prefs().enabled||recognitionPreference()==='off'||!readOnly(command)))return;
         if(!visible||document.hidden||own||execution||!command||!router)return;
         refresh();if(execute.disabled)return;
-        pendingVoice=false;const pending={};execution=pending;contextGuard=null;clearAnswer();notice='命令処理中…';refresh();
+        pendingVoice=false;const pending={source};execution=pending;contextGuard=null;clearAnswer();notice='命令処理中…';refresh();
         let reply;
         try{reply=await router.execute(command,{confirmed:true,automatic});}
         catch(ignore){reply={ok:false,text:'命令処理に失敗しました。'};}
@@ -173,14 +173,14 @@
         contextLabel.hidden=!contextText;contextReset.hidden=!contextText;contextReset.disabled=local||processing;
         const routable=!!(command&&confirmedTarget?.ok&&confirmedTarget.isCurrent()&&(!contextGuard||contextGuard())),routerIdle=router?.state().state==='IDLE';
         if(command&&confirmedTarget?.ok&&!routable){
-            const message=contextGuard&&!contextGuard()?'会話条件の有効期限切れ、または処理対象が変更されました。日時を指定して再確定してください。':'処理対象が変更されました。入力を再確定してください。';
+            const message=contextGuard&&!contextGuard()?'会話条件の有効期限切れ、または処理対象が変更されました。日時を指定して入力内容を確認してください。':'処理対象が変更されました。内容を再確認してください。';
             if(route.textContent!==message)route.textContent=message;
         }
         const canRec=supported(rec),canSynth=supported(synth);
         const listening=visible&&local&&own.kind==='recognition'&&shared.state==='LISTENING';
         const ready=visible&&!document.hidden&&!processing&&idle&&!local&&!packPending;
         const mode=recognitionPreference(),pack=packCurrent(),localMode=['prefer','local'].includes(mode);
-        start.disabled=!(listening||(ready&&!composing&&(pendingVoice?input?.prepare(result.value).ok:prefs().enabled&&canRec&&mode!=='off')));
+        start.disabled=!(listening||(ready&&!composing&&(pendingVoice?input?.prepare(result.value).ok&&(!routable||routerIdle):prefs().enabled&&canRec&&mode!=='off')));
         const mainLabel=listening?'聞き取り終了・実行':processing?'実行中…':local&&own.kind==='recognition'?'音声処理中…':local&&own.kind!=='recognition'?'読み上げ中…':pendingVoice?(routable?'この内容で実行':'内容を再確認'):packPending?'端末内認識を確認中…':mode==='off'?'音声入力無効':localMode?(pack==='available'?'端末内音声入力を開始':mode==='prefer'&&pack&&pack!=='busy'?'外部認識に同意して開始':'端末内認識を確認'):!consent.checked?'同意して音声入力を開始':'音声入力を開始';
         const mainIcon=listening?'fa-stop-circle':processing||local||packPending?'fa-spinner fa-spin':pendingVoice?(routable?'fa-check':'fa-exclamation-triangle'):mode==='off'?'fa-microphone-slash':'fa-microphone';
         const needsReview=!pendingVoice&&!composing&&!!input?.prepare(result.value).ok&&(preview.hidden||!!(command&&confirmedTarget?.ok&&!routable));
@@ -190,15 +190,17 @@
         packCheck.disabled=!ready||!prefs().enabled||!localMode||!canRec;
         packState.hidden=!localMode;packInstall.hidden=!localMode;packCheck.hidden=!localMode;
         paint(start,mainLabel,mainIcon);
+        const textAction=!pendingVoice&&!processing&&!local&&(routable||needsReview);
+        start.classList.toggle('btn-primary',!textAction);start.classList.toggle('btn-outline-primary',textAction);
         test.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth;
         stop.disabled=!visible||!local||own.kind!=='recognition'||shared.state!=='LISTENING';
         cancel.disabled=!visible||(!pendingVoice&&!processing&&(!local||!['STARTING','LISTENING','SPEAKING','STOPPING'].includes(shared.state)));
         cancel.hidden=cancel.disabled;
         result.readOnly=!visible||local||processing;
         confirm.hidden=!needsReview;confirm.disabled=!ready||!needsReview;
-        execute.hidden=!routable||pendingVoice||processing||composing;
+        execute.hidden=!routable||pendingVoice||composing||processing&&execution?.source!=='manual';
         execute.disabled=!visible||local||processing||!idle||!routerIdle||document.hidden||!routable||composing;
-        paint(execute,answerPanel.hidden?'この内容で実行':'再実行','fa-check');
+        paint(execute,processing?'実行中…':answerPanel.hidden?'この内容で実行':'再実行',processing?'fa-spinner fa-spin':'fa-check');
         speak.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth||!freshSpeech();
         clear.disabled=!visible||local||processing||!result.value;
         consent.disabled=local||processing;
@@ -207,6 +209,9 @@
         if(!idle&&!local&&shared.state!=='BLOCKED')label='別の音声機能が使用中です。';
         if(idle&&!local){
             if(processing)label='命令処理中…';
+            else if(packPending)label='端末内認識を確認中…';
+            else if(composing)label='文字入力中';
+            else if(command&&confirmedTarget?.ok&&!routable)label='内容の再確認が必要です';
             else if(notice)label=notice;
             else if(!prefs().enabled)label='共通音声操作は無効です。文字入力は利用できます。';
             else if(!canRec&&!canSynth)label='音声機能を利用できません。文字入力は利用できます。';
@@ -358,16 +363,16 @@
         refresh();
     });
     cancel.addEventListener('click',()=>{dialogue?.clear();if(execution){stopExecution();clearAnswer();notice='命令処理を中断しました。';}else if(pendingVoice){pendingVoice=false;result.value='';clearConfirmed();notice='認識結果を破棄しました。';}else cancelOwn();refresh();});
-    execute.addEventListener('click',()=>executeCommand());
+    execute.addEventListener('click',()=>{if(!execute.hidden&&!execute.disabled)void executeCommand();});
     speak.addEventListener('click',()=>begin('answer'));
     function reviewEdit(){
         pendingVoice=false;stopExecution();clearConfirmed();notice='';
-        if(!composing&&input?.prepare(result.value).ok)confirmInput();else refresh();
+        if(!composing&&input?.prepare(result.value).ok&&(!audio||audio.state().state==='IDLE'))confirmInput();else refresh();
     }
     result.addEventListener('compositionstart',()=>{composing=true;reviewEdit();});
     result.addEventListener('compositionend',()=>{composing=false;reviewEdit();});
     result.addEventListener('input',event=>{if(event.isComposing)composing=true;reviewEdit();});
-    confirm.addEventListener('click',()=>confirmInput());
+    confirm.addEventListener('click',()=>{if(!confirm.hidden&&!confirm.disabled)confirmInput();});
     clear.addEventListener('click',()=>{if(!own&&!execution){dialogue?.clear();pendingVoice=false;result.value='';interim.textContent='';clearConfirmed();notice='';refresh();}});
     contextReset.addEventListener('click',()=>{if(!own&&!execution){dialogue?.clear();clearConfirmed();notice='会話条件を消去しました。';refresh();}});
     document.addEventListener('keydown',event=>{
