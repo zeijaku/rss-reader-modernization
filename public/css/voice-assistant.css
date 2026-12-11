@@ -92,3 +92,5 @@
 @media (prefers-reduced-motion: reduce) {
     .voice-assistant-modal .fa-spin { animation: none; }
 }
+
+.voice-assistant-modal .voice-assistant-context:not(:has(> :not([hidden]))) { display: none !important; }
