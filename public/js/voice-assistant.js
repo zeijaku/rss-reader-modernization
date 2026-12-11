@@ -8,7 +8,14 @@
     const status=get('state'),consent=get('consent'),result=get('result'),interim=get('interim');
     const start=get('start'),stop=get('stop'),cancel=get('cancel'),test=get('test'),clear=get('clear');
     const input=window.IGuguruVoiceInput,parser=window.IGuguruVoiceParser;
-    const confirm=get('confirm'),preview=get('preview'),confirmed=get('confirmed'),analysis=get('analysis'),route=get('route');
+    const confirm=get('confirm'),preview=get('preview'),analysis=get('analysis'),route=get('route');
+    let composing=false;
+    function paint(node,label,icon){
+        const text=node.querySelector('[data-voice-label]'),glyph=node.querySelector('[data-voice-icon]');
+        if(text.textContent!==label)text.textContent=label;
+        const css='fas fa-fw '+icon;
+        if(glyph.className!==css)glyph.className=css;
+    }
     const execute=get('execute'),answerPanel=get('answer-panel'),answer=get('answer'),speak=get('speak');
     const weather=window.IGuguruVoiceWeather,traffic=window.IGuguruVoiceTraffic,disaster=window.IGuguruVoiceDisaster,widgets=window.IGuguruVoiceWidgets;
     const adapters={...(weather?{'weather.query:weather':weather.query}:{}),...(traffic?{'traffic.query:traffic':traffic.query}:{}),...(disaster?{'disaster.query:disaster':disaster.query}:{})};
@@ -103,7 +110,7 @@
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
     function clearAnswer(){spoken=null;answer.textContent='';answerPanel.hidden=true;}
-    function clearConfirmed(){command=null;confirmedTarget=null;contextGuard=null;confirmed.textContent='';analysis.textContent='';route.textContent='';preview.hidden=true;clearAnswer();}
+    function clearConfirmed(){command=null;confirmedTarget=null;contextGuard=null;analysis.textContent='';route.textContent='';preview.hidden=true;clearAnswer();}
     function stopExecution(){
         if(execution){execution=null;router?.cancel();}
     }
@@ -117,7 +124,7 @@
         if(automatic&&(!prefs().autoSubmit||!prefs().enabled||recognitionPreference()==='off'||!readOnly(command)))return;
         if(!visible||document.hidden||own||execution||!command||!router)return;
         refresh();if(execute.disabled)return;
-        const pending={};execution=pending;contextGuard=null;clearAnswer();notice='命令処理中…';refresh();
+        pendingVoice=false;const pending={};execution=pending;contextGuard=null;clearAnswer();notice='命令処理中…';refresh();
         let reply;
         try{reply=await router.execute(command,{confirmed:true,automatic});}
         catch(ignore){reply={ok:false,text:'命令処理に失敗しました。'};}
@@ -141,7 +148,7 @@
     }
     function confirmInput(submit=false){
         pendingVoice=false;
-        if(!visible||own||execution||document.hidden||!input)return;
+        if(!visible||own||execution||document.hidden||!input||composing)return;
         if(audio&&audio.state().state!=='IDLE')return;
         const prepared=input.prepare(result.value);
         if(!prepared.ok){notice='空欄または入力範囲を確認してください。';refresh();return;}
@@ -150,12 +157,11 @@
         const parsed=resolution?.parsed||parser?.parse(result.value);
         contextGuard=resolution?.expanded?resolution.isCurrent:null;
         command=parsed?.ok?parsed:null;
-        confirmed.textContent=prepared.text;
         analysis.textContent=parsed?parser.describe(parsed)+(resolution?.expanded?'（会話条件を補完：'+resolution.expanded+'）':''):'命令解析を利用できません。';
         confirmedTarget=parsed?.ok?router?.inspect(parsed):null;
         route.textContent=parsed?.ok?(confirmedTarget?.text||'処理先を確認できません。'):'';
         preview.hidden=false;
-        notice=parsed?.ok?'命令解析完了（命令は未実行）':'入力確定（対応する命令を確認してください）';refresh();
+        notice=parsed?.ok?(confirmedTarget?.ok?'実行待ち':'対象を確認してください'):'入力内容を確認してください';refresh();
         if(submit==='auto'&&parsed?.ok&&!readOnly(parsed)){notice='自動実行の対象外です。内容を確認して実行してください。';refresh();return;}
         if((submit===true||submit==='auto')&&parsed?.ok&&confirmedTarget?.ok)void executeCommand(submit==='auto'?'auto':'voice');
     }
@@ -174,22 +180,25 @@
         const listening=visible&&local&&own.kind==='recognition'&&shared.state==='LISTENING';
         const ready=visible&&!document.hidden&&!processing&&idle&&!local&&!packPending;
         const mode=recognitionPreference(),pack=packCurrent(),localMode=['prefer','local'].includes(mode);
-        start.disabled=!(listening||(ready&&(pendingVoice?input?.prepare(result.value).ok:prefs().enabled&&canRec&&mode!=='off')));
-        const mainLabel=listening||pendingVoice?'確定・実行':processing?'命令処理中…':local&&own.kind==='recognition'?'音声処理中…':packPending?'端末内認識を確認中…':mode==='off'?'音声認識無効':localMode?(pack==='available'?'端末内認識を開始':mode==='prefer'&&pack&&pack!=='busy'?'外部認識に同意して開始':'端末内認識を確認'):!consent.checked?'同意して認識開始':spoken||!answerPanel.hidden?'続けて質問':'認識開始';
+        start.disabled=!(listening||(ready&&!composing&&(pendingVoice?input?.prepare(result.value).ok:prefs().enabled&&canRec&&mode!=='off')));
+        const mainLabel=listening?'聞き取り終了・実行':processing?'実行中…':local&&own.kind==='recognition'?'音声処理中…':local&&own.kind!=='recognition'?'読み上げ中…':pendingVoice?(routable?'この内容で実行':'内容を再確認'):packPending?'端末内認識を確認中…':mode==='off'?'音声入力無効':localMode?(pack==='available'?'端末内音声入力を開始':mode==='prefer'&&pack&&pack!=='busy'?'外部認識に同意して開始':'端末内認識を確認'):!consent.checked?'同意して音声入力を開始':'音声入力を開始';
+        const mainIcon=listening?'fa-stop-circle':processing||local||packPending?'fa-spinner fa-spin':pendingVoice?(routable?'fa-check':'fa-exclamation-triangle'):mode==='off'?'fa-microphone-slash':'fa-microphone';
+        const needsReview=!pendingVoice&&!composing&&!!input?.prepare(result.value).ok&&(preview.hidden||!!(command&&confirmedTarget?.ok&&!routable));
         const packText=packPending?'日本語言語パックを確認・準備中…':pack?(packMessages[pack]||'利用状況を確認できません。'):'端末内認識は未確認です。';
         if(packState.textContent!==packText)packState.textContent=packText;
         packInstall.disabled=!ready||!prefs().enabled||!localMode||!['downloadable','downloading'].includes(pack)||!rec?.localCapability().available;
         packCheck.disabled=!ready||!prefs().enabled||!localMode||!canRec;
         packState.hidden=!localMode;packInstall.hidden=!localMode;packCheck.hidden=!localMode;
-        if(start.textContent!==mainLabel)start.textContent=mainLabel;
+        paint(start,mainLabel,mainIcon);
         test.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth;
         stop.disabled=!visible||!local||own.kind!=='recognition'||shared.state!=='LISTENING';
         cancel.disabled=!visible||(!pendingVoice&&!processing&&(!local||!['STARTING','LISTENING','SPEAKING','STOPPING'].includes(shared.state)));
         cancel.hidden=cancel.disabled;
         result.readOnly=!visible||local||processing;
-        confirm.disabled=!visible||local||processing||!idle||document.hidden||!input||!input.prepare(result.value).ok;
-        execute.hidden=!routable;
-        execute.disabled=!visible||local||processing||!idle||!routerIdle||document.hidden||!routable;
+        confirm.hidden=!needsReview;confirm.disabled=!ready||!needsReview;
+        execute.hidden=!routable||pendingVoice||processing||composing;
+        execute.disabled=!visible||local||processing||!idle||!routerIdle||document.hidden||!routable||composing;
+        paint(execute,answerPanel.hidden?'この内容で実行':'再実行','fa-check');
         speak.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth||!freshSpeech();
         clear.disabled=!visible||local||processing||!result.value;
         consent.disabled=local||processing;
@@ -203,7 +212,10 @@
             else if(!canRec&&!canSynth)label='音声機能を利用できません。文字入力は利用できます。';
             else if(!canRec)label=(errors[rec?.capability().code]||'音声入力を利用できません。')+' 文字入力は利用できます。';
         }
-        if(status.textContent!==label)status.textContent=label;
+        const warning=shared.state==='BLOCKED'||(idle&&!local&&!processing&&(!preview.hidden&&(!command||!routable)||/失敗|できません|中断|制限|確認してください/.test(label)));
+        const icon=warning?'fa-exclamation-triangle':processing||packPending||['STARTING','STOPPING'].includes(shared.state)?'fa-spinner fa-spin':shared.state==='LISTENING'?'fa-microphone':shared.state==='SPEAKING'?'fa-volume-up':pendingVoice||!preview.hidden?'fa-check-circle':'fa-microphone';
+        status.dataset.voiceTone=warning?'warning':processing||packPending||!idle?'busy':pendingVoice||!preview.hidden?'ready':'idle';
+        paint(status,label,icon);
     }
     function begin(kind,recognition='standard'){
         if(!visible||(!consent.checked&&!(kind==='recognition'&&recognition==='local'))||own||document.hidden||packPending)return;
@@ -228,7 +240,9 @@
                         result.value=done.transcript;
                         if(operation.submit===true&&!document.hidden){confirmInput(true);return;}
                         if(operation.auto&&done.autoEligible===true&&prefs().autoSubmit===true&&!document.hidden){confirmInput('auto');return;}
-                        pendingVoice=true;notice='認識完了。内容を確認し、確定・実行を押してください。';
+                        confirmInput();
+                        pendingVoice=!!(command&&confirmedTarget?.ok);
+                        if(pendingVoice)notice='聞き取り完了・実行待ち';
                     }
                     else notice='読み上げ完了';
                 }else {if(kind==='recognition'&&recognition==='local')packResult=null;notice=done.message||'音声操作を中断しました。';}
@@ -268,7 +282,7 @@
             else synth.stop(op.id);
         }
         if(unwatch){unwatch();unwatch=null;}
-        pendingVoice=false;result.value='';interim.textContent='';clearConfirmed();consent.checked=false;notice='';
+        pendingVoice=false;composing=false;result.value='';interim.textContent='';clearConfirmed();consent.checked=false;notice='';
         settingsStatus.textContent='';get('settings').open=false;
         refresh();
     }
@@ -314,7 +328,14 @@
             if(audio?.state().state==='LISTENING'){own.submit=true;if(!rec.stop(own.id))own.submit=false;}
             refresh();return;
         }
-        if(pendingVoice){confirmInput(true);return;}
+        if(pendingVoice){
+            refresh();
+            if(execute.disabled){
+                if(start.querySelector('[data-voice-label]').textContent==='内容を再確認')confirmInput();
+                return;
+            }
+            void executeCommand('voice');return;
+        }
         if(!prefs().enabled||!supported(rec)||audio?.state().state!=='IDLE')return;
         const mode=recognitionPreference(),pack=packCurrent();
         if(mode==='off'||packPending)return;
@@ -323,7 +344,7 @@
             if(mode==='local'||!pack||pack==='busy'){void prepareLocal();return;}
             // The separately labelled click is required every time; remembered
             // consent never silently switches a local request to external STT.
-            if(start.textContent!=='外部認識に同意して開始')return;
+            if(start.querySelector('[data-voice-label]').textContent!=='外部認識に同意して開始')return;
         }
         // Explicit labelled gesture is the consent; opening never starts recording.
         if(!consent.checked)consent.checked=true;
@@ -339,7 +360,13 @@
     cancel.addEventListener('click',()=>{dialogue?.clear();if(execution){stopExecution();clearAnswer();notice='命令処理を中断しました。';}else if(pendingVoice){pendingVoice=false;result.value='';clearConfirmed();notice='認識結果を破棄しました。';}else cancelOwn();refresh();});
     execute.addEventListener('click',()=>executeCommand());
     speak.addEventListener('click',()=>begin('answer'));
-    result.addEventListener('input',()=>{if(!result.value.trim())pendingVoice=false;stopExecution();clearConfirmed();notice='';refresh();});
+    function reviewEdit(){
+        pendingVoice=false;stopExecution();clearConfirmed();notice='';
+        if(!composing&&input?.prepare(result.value).ok)confirmInput();else refresh();
+    }
+    result.addEventListener('compositionstart',()=>{composing=true;reviewEdit();});
+    result.addEventListener('compositionend',()=>{composing=false;reviewEdit();});
+    result.addEventListener('input',event=>{if(event.isComposing)composing=true;reviewEdit();});
     confirm.addEventListener('click',()=>confirmInput());
     clear.addEventListener('click',()=>{if(!own&&!execution){dialogue?.clear();pendingVoice=false;result.value='';interim.textContent='';clearConfirmed();notice='';refresh();}});
     contextReset.addEventListener('click',()=>{if(!own&&!execution){dialogue?.clear();clearConfirmed();notice='会話条件を消去しました。';refresh();}});
