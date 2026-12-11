@@ -1,3 +1,5 @@
+> **1.61.0-dev.6 — 実機確認用Preview（正式Releaseではありません）。** D15解析失敗表示の強調。単独ブラウザ16/16およびCI #1842の全8必須ジョブ成功を確認済み。dev.5からDB・Config・依存関係変更なし。[RELEASE_NOTES.md](RELEASE_NOTES.md)参照。
+
 # RSS Reader Modernization
 
 
@@ -7,10 +9,10 @@
 
 全面的な作り直しではなく、RSS閲覧を中心とした既存資産を残しつつ、Security、Dashboard、Productivity、Mail、File管理、Release運用を小さなRelease単位で改善しています。
 
-## Stable Release
+## Target release (preview only)
 
-**Stable release:** `RSS Reader Modernization 1.61.0`
-Release tag: `v1.61.0`
+**Target release:** `RSS Reader Modernization 1.61.0`
+Planned release tag: `v1.61.0` (not published by this preview)
 
 Version 1.61.0はDashboardに共通音声操作を追加します。日本語の音声認識・読み上げ、文字入力、Weather／Traffic／Disaster・Calendar・Task・Mail・RSS・Stockの照会、対応Widgetの更新・表示、確認付きTab切替に対応します。最大3件の読み取り専用複合照会、短時間の日時条件継承、端末内認識の選択、自動確定・自動読み上げ（初期値OFF）を追加。GPT Widgetの音声入力は従来の仕様を維持します。認識と読み上げの端末内設定は独立し、Browser対応が必要です。新規AI API呼出し・音声履歴保存・自動マイク開始・緊急音声配信はありません。V1.60.0から追加Migration・必須Configなし。Mail RuntimeのCarbonを3.15.2へセキュリティ更新したため、vendorとLockの一式更新が必要です。PHP 8.3以上。[更新手順](docs/update.md#v1610-正式版へ更新)、[命令仕様](docs/voice-command-parser.md)を参照してください。
 
