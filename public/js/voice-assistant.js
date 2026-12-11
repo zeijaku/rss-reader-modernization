@@ -30,7 +30,7 @@
     if(dashboard)adapters['dashboard.switchTab:dashboard']=dashboard.switchTab;
     const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document,adapters});
     let command=null,confirmedTarget=null,execution=null,spoken=null,pendingVoice=false,completion=null;
-    const mainControls=get('main-controls'),mainTop=get('main-top'),mainBottom=get('main-bottom'),previewTitle=get('preview-title');
+    const previewTitle=get('preview-title');
     const dialogue=parser?.createContext();
     const contextLabel=get('context'),contextReset=get('context-reset');
     let contextGuard=null;
@@ -194,7 +194,13 @@
         packState.hidden=!localMode;packInstall.hidden=!localMode;packCheck.hidden=!localMode;
         paint(start,mainLabel,mainIcon);
         const textAction=!completed&&!pendingVoice&&!processing&&!local&&(routable||needsReview);
-        start.classList.toggle('btn-primary',!textAction);start.classList.toggle('btn-outline-primary',textAction);
+        // Keep one fixed microphone action. Color only a ready follow-up green;
+        // consent, language-pack checks, disabled and busy states keep their own labels.
+        const nextQuestion=completed&&ready&&!start.disabled&&(mainLabel==='続けて質問'||mainLabel==='端末内で続けて質問');
+        start.classList.toggle('btn-primary',!textAction&&!nextQuestion);
+        start.classList.toggle('btn-outline-primary',textAction);
+        start.classList.toggle('btn-success',nextQuestion);
+        start.classList.toggle('voice-next-action',nextQuestion);
         test.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth;
         stop.disabled=!visible||!local||own.kind!=='recognition'||shared.state!=='LISTENING';
         cancel.disabled=!visible||(!pendingVoice&&!processing&&(!local||!['STARTING','LISTENING','SPEAKING','STOPPING'].includes(shared.state)));
@@ -204,19 +210,11 @@
         execute.hidden=completed||!routable||pendingVoice||composing||processing&&execution?.source!=='manual';
         execute.disabled=completed||!visible||local||processing||!idle||!routerIdle||document.hidden||!routable||composing;
         paint(execute,processing?'実行中…':completion?'再試行':'この内容で実行',processing?'fa-spinner fa-spin':completion?'fa-redo':'fa-check');
-        // Completed answers retain their original snapshot and a single next-question action.
-        // Move the same controls in DOM order instead of duplicating buttons.
+        // Completed answers retain the original snapshot. The microphone
+        // control group stays above the input in every state, without reparenting.
         preview.dataset.voiceCompleted=completed?'yes':'no';
         previewTitle.hidden=completed;
         route.hidden=completed;
-        const slot=completed?mainBottom:mainTop;
-        if(mainControls.parentElement!==slot){
-            const focused=document.activeElement;
-            const restore=focused&&mainControls.contains(focused)&&!focused.disabled;
-            slot.hidden=false;slot.appendChild(mainControls);
-            if(restore)focused.focus({preventScroll:true});
-        }
-        mainTop.hidden=completed;mainBottom.hidden=!completed;
         speak.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth||!freshSpeech();
         clear.disabled=!visible||local||processing||!result.value;clear.hidden=!result.value;
         consent.disabled=local||processing;
