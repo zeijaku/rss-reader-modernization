@@ -67,3 +67,28 @@
 /* One primary action for consent, recognition and explicit submission. */
 .voice-assistant-modal .voice-main-action { flex: 1 1 auto; min-height: 48px; }
 .voice-assistant-modal [hidden] { display: none !important; }
+
+/* Compact state and action hierarchy; icons are decorative, text stays accessible. */
+.voice-assistant-modal .voice-assistant-state {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+    margin-bottom: .75rem;
+    background: rgba(127,127,127,.08);
+    border-radius: .25rem;
+}
+.voice-assistant-modal .voice-assistant-state > i { flex: 0 0 1.25em; margin-top: .2em; }
+.voice-assistant-modal .voice-assistant-state[data-voice-tone="warning"] { border-inline-start-color: var(--bs-warning, currentColor); }
+.voice-assistant-modal .voice-assistant-state[data-voice-tone="ready"] { border-inline-start-color: var(--bs-success, currentColor); }
+.voice-assistant-modal .voice-assistant-preview {
+    border: 1px solid var(--bs-border-color, currentColor);
+    border-radius: .375rem;
+    padding: .65rem .75rem;
+    overflow-wrap: anywhere;
+}
+.voice-assistant-modal .voice-assistant-interim:empty { display: none; }
+.voice-assistant-modal .voice-assistant-controls button > i { margin-inline-end: .35rem; }
+.voice-assistant-modal .voice-input-actions [data-voice-execute] { flex: 1 1 auto; }
+@media (prefers-reduced-motion: reduce) {
+    .voice-assistant-modal .fa-spin { animation: none; }
+}
