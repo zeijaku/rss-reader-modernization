@@ -1,3 +1,5 @@
+> **1.61.0-dev.4 — 実機確認用Preview（正式Releaseではありません）。** CI #1837で検証した音声操作ボタン位置固定・配色改善版です。dev.3からDB・Config・依存関係変更なし。詳細は [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+
 # RSS Reader Modernization
 
 
