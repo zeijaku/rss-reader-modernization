@@ -95,7 +95,7 @@
 
 .voice-assistant-modal .voice-assistant-context:not(:has(> :not([hidden]))) { display: none !important; }
 
-/* Answer-first layout: keep disclosure, input and next action compact. */
+/* Compact answer layout with a stable upper microphone action. */
 .voice-assistant-modal .voice-main-controls { margin: .25rem 0 .75rem; }
 .voice-assistant-modal .voice-input-heading {
     display: flex;
@@ -122,4 +122,19 @@
 @media (max-width:575.98px) {
     .voice-assistant-modal .voice-clear-action,
     .voice-assistant-modal .voice-assistant-help summary { min-height: 44px; }
+}
+
+/* Follow-up action: readable green in light/dark themes, including hover/focus.
+   Labels and icons remain the primary state cues; color is supplementary. */
+.voice-assistant-modal .voice-next-action {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: #176b45;
+    --bs-btn-border-color: #176b45;
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: #125637;
+    --bs-btn-hover-border-color: #125637;
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: #104b30;
+    --bs-btn-active-border-color: #104b30;
+    --bs-btn-focus-shadow-rgb: 23, 107, 69;
 }
