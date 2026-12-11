@@ -1,3 +1,5 @@
+> **1.61.0-dev.2 — 実機確認用Preview（正式Releaseではありません）。** CI #1835で検証した音声操作UIの簡略化版です。dev.1からDB・Config・依存関係変更なし。詳細は [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+
 # RSS Reader Modernization
 
 
