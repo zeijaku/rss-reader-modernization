@@ -1,3 +1,5 @@
+> **1.61.0-dev.5 — 実機確認用Preview（正式Releaseではありません）。** D14音声認識後の自動実行カウントダウン追加。CI #1840の全必須ジョブ成功後にのみExport。dev.4からDB・Config・依存関係変更なし。[RELEASE_NOTES.md](RELEASE_NOTES.md)参照。
+
 # RSS Reader Modernization
 
 
