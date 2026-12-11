@@ -172,6 +172,7 @@ function html(theme,tab='0'){
     assert.equal(await page.evaluate(()=>window.weatherReads||0),0);
     assert(await get('confirm').isHidden(),'no second confirm button');
     assert(await get('execute').isVisible()&&await get('execute').isEnabled());
+    assert(await get('start').evaluate(n=>n.classList.contains('btn-outline-primary')),'typed action is primary, microphone secondary');
     assert.equal(await get('state').locator('[data-voice-icon]').getAttribute('aria-hidden'),'true');
     await get('execute').click();
     await get('answer-panel').waitFor({state:'visible'});
@@ -363,8 +364,18 @@ function html(theme,tab='0'){
     assert.equal(await page.evaluate(()=>window.weatherReads),beforeNatural,'Natural end has no execution');
     assert.match(await get('start').textContent(),/この内容で実行/);
     assert(await get('execute').isHidden()&&await get('confirm').isHidden(),'voice result has one execution action');
+    assert(await get('start').evaluate(n=>n.classList.contains('btn-primary')));
     await get('start').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/最低気温10℃未満/);
+    assert.equal(await page.evaluate(()=>window.weatherReads),beforeNatural+1);
+    await get('clear').click();
+    // Editing a voice result switches to manual text mode without executing.
+    await get('start').click();
+    await page.evaluate(()=>{window.rec.onresult({results:[Object.assign([{transcript:'今日の天気'}],{isFinal:true})]});window.rec.onend();});
+    assert(await get('execute').isHidden());
+    await get('result').fill('明日の天気');
+    assert(await get('execute').isVisible()&&await get('confirm').isHidden());
+    assert.match(await get('start').textContent(),/音声入力を開始/);
     assert.equal(await page.evaluate(()=>window.weatherReads),beforeNatural+1);
     await get('clear').click();
     await get('settings').locator('summary').click();
