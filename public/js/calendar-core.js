@@ -1532,5 +1532,23 @@
         scheduleRefresh();
     }
 
+    // Voice only reuses the authenticated range endpoint; no view change or holiday refresh.
+    window.IGuguruVoiceCalendarRead=Object.freeze({
+        async read(card,start,end){
+            if(!card?.isConnected||document.hidden||card.dataset.dashboardWidgetType!=='calendar'||!/^\d+$/.test(card.dataset.dashboardWidgetId)||
+                !/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end))return null;
+            const $card=$(card),module=window.iGuguruCalendarSources;
+            if(typeof module?.filterCardData!=='function')return null;
+            const response=await calendarRequest({action:'calendar.range.list',widget_id:card.dataset.dashboardWidgetId,calendar_range_start:start,calendar_range_end:end});
+            if(!card.isConnected||document.hidden||response?.ok!==true||!Array.isArray(response.data?.events)||!Array.isArray(response.data?.sources))return null;
+            const data=module.filterCardData($card,response.data);
+            return {data,raw:response.data,signature:JSON.stringify(data.events),revision:$card.data('calendar-range-signature')};
+        },
+        isCurrent(card,snapshot){
+            if(!card?.isConnected||document.hidden||!snapshot||typeof window.iGuguruCalendarSources?.filterCardData!=='function')return false;
+            const $card=$(card);
+            return $card.data('calendar-range-signature')===snapshot.revision&&JSON.stringify(window.iGuguruCalendarSources.filterCardData($card,snapshot.raw).events)===snapshot.signature;
+        }
+    });
     $(init);
 })(jQuery, window, document);

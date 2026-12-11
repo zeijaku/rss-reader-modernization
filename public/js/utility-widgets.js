@@ -750,10 +750,13 @@
             return;
         }
         var $refresh = $card.find('.weather-refresh-trigger');
-        if ($card.data('weather-read-pending') === true || (force && !start($refresh))) {
-            return;
+        if ($card.data('weather-read-pending') === true) {
+            return $card.data('weather-read-task') || Promise.resolve(null);
         }
-        $card.data('weather-read-pending', true).removeData('weather-last-forecast');
+        if (force && !start($refresh)) { return Promise.resolve(null); }
+        var settle;
+        var task = new Promise(function (resolve) { settle = resolve; });
+        $card.data('weather-read-task', task).data('weather-read-pending', true).removeData('weather-last-forecast');
         common.setState($card, '.weather-card-body', '天気を取得しています', true);
         var core = window.IGuguruDashboardCore;
         var payload = {widget_id: widgetId, force: force ? '1' : '0'};
@@ -778,13 +781,38 @@
             })
             .always(function () {
                 var reload = $card.data('weather-reload-after-read') === true;
-                $card.data('weather-read-pending', false).removeData('weather-reload-after-read');
+                var forecast = !reload && $card[0].isConnected ? $card.data('weather-last-forecast') || null : null;
+                $card.data('weather-read-pending', false).removeData('weather-reload-after-read').removeData('weather-read-task');
                 if (force) { end($refresh); }
+                settle(forecast);
                 // The previous scheduler job has settled. Collapse all intervening
                 // saved location/day changes into one read of the latest server config.
                 if (reload && $card[0].isConnected) { loadWeather($card, true); }
             });
+        return task;
     }
+
+    // Use the same card read and server cache. Never force refresh for a query.
+    window.IGuguruWeatherRead = Object.freeze({
+        isCurrent: function (card, forecast) {
+            if (!card || !card.isConnected || document.hidden || !forecast || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return false;
+            var $card=$(card);
+            return $card.data('weather-read-pending')!==true && $card.data('weather-reload-after-read')!==true &&
+                $card.data('weather-last-forecast')===forecast;
+        },
+        read: function (card) {
+            if (!card || !card.isConnected || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return Promise.resolve(null);
+            return loadWeather($(card), false) || Promise.resolve(null);
+        },
+        refresh: function (card) {
+            if (!card || !card.isConnected || document.hidden || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return {kind:'unavailable'};
+            var $card=$(card);
+            if ($card.data('weather-read-pending')===true) return {kind:'joined',task:$card.data('weather-read-task')};
+            if ($card.find('.weather-refresh-trigger').prop('disabled')) return {kind:'blocked'};
+            var task=loadWeather($card,true);
+            return task?{kind:'started',task:task}:{kind:'unavailable'};
+        }
+    });
 
     function initWeather() {
         $(document)
@@ -2535,6 +2563,7 @@
         var req=s.request;
         if(!req){return;}
         s.generation++; s.request=null;
+        if(s.voiceSettle){s.voiceSettle(null);s.voiceSettle=null;s.voiceTask=null;}
         $card.data('traffic-read-pending',false).attr('aria-busy','false');
         s.coolUntil=clock()+MANUAL_MS; s.nextAuto=s.coolUntil; s.lastComplete=clock();
         if(typeof req.abort==='function'){req.abort();}
@@ -2570,6 +2599,8 @@
         $card.data('traffic-read-pending',true);
         common.setState($card,'.traffic-card-body','運行情報を取得しています',true);
         var started={wall:Date.now(),mono:clock()}, core=window.IGuguruDashboardCore, payload={widget_id:id,force:force?'1':'0'};
+        if(document.getElementById('voiceAssistantModal')){payload.include_voice='1';}
+        s.voiceTask=new Promise(function(resolve){s.voiceSettle=resolve;});
         var request=core && typeof core.scheduleDashboardRead==='function' ? core.scheduleDashboardRead('traffic.status',payload,60000,$card[0],force===true) : common.apiRequest('traffic.status',payload,60000);
         s.request=request;syncButton($card,s);
         function current(){return activeCards.get($card[0])===s && s.generation===generation && $card[0].isConnected;}
@@ -2585,6 +2616,7 @@
         }).always(function(){
             if(!current()){return;}
             s.request=null;s.lastComplete=clock();s.coolUntil=s.lastComplete+MANUAL_MS;s.nextAuto=s.lastComplete+AUTO_MS;
+            if(s.voiceSettle){s.voiceSettle(visible()&&sameConfig()?$card.data('traffic-snapshot')||null:null);s.voiceSettle=null;s.voiceTask=null;}
             $card.data('traffic-read-pending',false).attr('aria-busy','false');schedule($card,s);
         });
     }
@@ -2604,6 +2636,7 @@
         // Invalidate the old generation before abort: late replies cannot repaint the new routes.
         clearRefresh(s);clearExpiry($card);$card.removeData('traffic-open-keys').removeData('traffic-source-open');
         var req=s.request;s.generation++;s.request=null;
+        if(s.voiceSettle){s.voiceSettle(null);s.voiceSettle=null;s.voiceTask=null;}
         $card.data('traffic-read-pending',false).attr('aria-busy','false');
         if(req && typeof req.abort==='function'){req.abort();}
         s.coolUntil=0;s.nextAuto=0;
@@ -2620,8 +2653,37 @@
         var s=activeCards.get(element);if(!s){return;}
         var $card=$(element);activeCards.delete(element);clearRefresh(s);clearExpiry($card);
         s.generation++;var req=s.request;s.request=null;
+        if(s.voiceSettle){s.voiceSettle(null);s.voiceSettle=null;s.voiceTask=null;}
         if(req && typeof req.abort==='function'){req.abort();}
     }
+    // Voice joins the normal card lifecycle; no independent requests or
+    // cancellation, no bypass of the completion-based refresh cadence.
+    function voiceCurrent(card,snapshot){
+        return !!(visible()&&card?.isConnected&&activeCards.has(card)&&snapshot&&
+            $(card).data('traffic-snapshot')===snapshot&&snapshot.raw===$(card).attr('data-traffic-config'));
+    }
+    window.IGuguruTrafficRead=Object.freeze({
+        isCurrent:voiceCurrent,
+        read:function(card){
+            var s=activeCards.get(card);
+            if(!s||!visible()||!card.isConnected)return Promise.resolve(null);
+            var $card=$(card);
+            if(s.request)return s.voiceTask||Promise.resolve(null);
+            var snapshot=$card.data('traffic-snapshot');
+            if(voiceCurrent(card,snapshot))return Promise.resolve(snapshot);
+            if(clock()<s.coolUntil)return Promise.resolve(null);
+            load($card,false);
+            return s.voiceTask||Promise.resolve($card.data('traffic-snapshot')||null);
+        },
+        refresh:function(card){
+            var s=activeCards.get(card);
+            if(!s||!visible()||!card.isConnected)return {kind:'unavailable'};
+            if(s.request)return {kind:'joined',task:s.voiceTask};
+            if(clock()<s.coolUntil)return {kind:'blocked'};
+            load($(card),true);
+            return s.voiceTask?{kind:'started',task:s.voiceTask}:{kind:'unavailable'};
+        }
+    });
     function reconcile() {
         activeCards.forEach(function(s,element){if(!element.isConnected){detach(element);}});
         $('.traffic-card').each(function(){attach(this);});

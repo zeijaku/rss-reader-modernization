@@ -27,7 +27,7 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
         for(const width of [390,1280]){
             const page=await browser.newPage({viewport:{width,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
             await page.clock.install();
-            await page.setContent('<section class="traffic-card" data-dashboard-widget-id="1"><button class="traffic-refresh-trigger">更新</button><div class="traffic-card-body"></div></section>');
+            await page.setContent('<div id="voiceAssistantModal" hidden></div><section class="traffic-card" data-dashboard-widget-id="1"><button class="traffic-refresh-trigger">更新</button><div class="traffic-card-body"></div></section>');
             await page.addScriptTag({path:path.join(root,'public/js/jquery-3.7.1.min.js')});
             await page.evaluate(cfg=>{
                 $('.traffic-card').attr('data-traffic-config',JSON.stringify(cfg));
@@ -50,7 +50,18 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
             await page.waitForFunction(()=>calls.length===1);
             await page.evaluate(()=>{refresh();refresh();});
             assert.ok(await page.evaluate(()=>calls.length===1&&calls[0].action==='traffic.status'&&calls[0].payload.force==='0'));
+            assert.equal(await page.evaluate(()=>calls[0].payload.include_voice),'1');
+            await page.evaluate(()=>{
+                const card=$('.traffic-card')[0];
+                window.voiceWait=IGuguruTrafficRead.read(card);
+                window.voiceJoined=voiceWait===IGuguruTrafficRead.read(card);
+            });
+            assert.ok(await page.evaluate(()=>voiceJoined&&calls.length===1));
             await page.evaluate(d=>{window.original=d;reply(d);},snapshot);
+            assert.ok(await page.evaluate(async()=>{
+                const card=$('.traffic-card')[0],s=await voiceWait;
+                return s===await IGuguruTrafficRead.read(card)&&IGuguruTrafficRead.isCurrent(card,s)&&calls.length===1;
+            }));
             assert.ok(await page.evaluate(()=>$('.traffic-route[open]').length===0&&$('.traffic-route').first().attr('data-route-index')==='0'&&$('.monitor-overview').text().includes('遅延・変更等 1路線')&&$('.monitor-overview').text().includes('未確認 1路線')));
             await page.locator('.traffic-route[data-route-index="0"] > summary').click();
             assert.equal(await page.locator('.traffic-route[data-route-index="0"]').evaluate(e=>e.open),true);
@@ -83,8 +94,8 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
             assert.ok(await page.evaluate(n=>calls.length===n+1&&!calls[n].manual&&calls[n].payload.force==='0',baseline));
             await page.clock.runFor(240000);
             assert.equal(await page.evaluate(()=>calls.length),baseline+1);
-            await page.evaluate(()=>{visibility(true);reply(original);});
-            assert.ok(await page.evaluate(()=>aborts===1&&!$('.traffic-card-body').text().includes('42分')));
+            await page.evaluate(()=>{window.voiceWait=IGuguruTrafficRead.read($('.traffic-card')[0]);visibility(true);reply(original);});
+            assert.ok(await page.evaluate(async()=>await voiceWait===null&&aborts===1&&!$('.traffic-card-body').text().includes('42分')));
             await page.clock.runFor(360000);
             assert.equal(await page.evaluate(()=>calls.length),baseline+1);
             await page.evaluate(()=>visibility(false));
@@ -94,9 +105,10 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
             assert.equal(await page.evaluate(()=>calls.length),baseline+2);
             await page.evaluate(()=>{visibility(false);visibility(false);refresh();});
             assert.equal(await page.evaluate(()=>calls.length),baseline+3);
-            await page.evaluate(()=>{window.removedCard=$('.traffic-card')[0];removedCard.remove();});
+            await page.evaluate(()=>{window.removedCard=$('.traffic-card')[0];window.voiceWait=IGuguruTrafficRead.read(removedCard);removedCard.remove();});
             await page.clock.runFor(10);
             assert.equal(await page.evaluate(()=>aborts),2);
+            assert.equal(await page.evaluate(async()=>await voiceWait),null);
             await page.evaluate(()=>reply(original));
             await page.clock.runFor(180000);
             assert.equal(await page.evaluate(()=>calls.length),baseline+3);

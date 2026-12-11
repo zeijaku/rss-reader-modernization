@@ -1,0 +1,176 @@
+/* Shared voice controls; preserve the Navbar's 56px row and theme colors. */
+.app-navbar .app-voice-button {
+    display: inline-flex;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: .375rem;
+    background: transparent;
+    color: var(--bs-navbar-color, inherit);
+    padding: 0;
+}
+.app-navbar .app-voice-button:hover,
+.app-navbar .app-voice-button:focus-visible {
+    background: rgba(127,127,127,.16);
+    color: var(--bs-navbar-hover-color, inherit);
+}
+.voice-assistant-modal .modal-content {
+    color: var(--bs-body-color, #212529);
+    background-color: var(--bs-body-bg, #fff);
+}
+.voice-assistant-modal .voice-assistant-state {
+    border-inline-start: 3px solid currentColor;
+    padding: .5rem .75rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.voice-assistant-modal .voice-assistant-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+.voice-assistant-modal .voice-assistant-controls > button {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+}
+.voice-assistant-modal .voice-assistant-interim,
+.voice-assistant-modal textarea {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.voice-assistant-modal .voice-assistant-interim {
+    max-height: 6rem;
+    overflow-y: auto;
+}
+.voice-assistant-modal .btn-close {
+    min-width: 24px;
+    min-height: 24px;
+}
+@media (max-width:575.98px) {
+    .voice-assistant-modal .modal-dialog { margin: .5rem; }
+    .voice-assistant-modal .voice-assistant-controls > button { flex: 1 1 auto; }
+}
+
+.voice-assistant-settings { border-top:1px solid var(--bs-border-color,currentColor); padding-top:.75rem; }
+.voice-assistant-settings > summary { cursor:pointer; min-height:44px; padding:.5rem 0; font-weight:600; }
+.voice-assistant-settings fieldset { min-width:0; }
+.voice-assistant-settings .form-select, .voice-assistant-settings .form-control { min-width:0; max-width:100%; }
+
+/* Focused voice display target; no permanent layout or motion change. */
+.voice-widget-target { scroll-margin-top: 5rem; }
+.voice-widget-target:focus { outline: 2px solid var(--bs-primary, currentColor); outline-offset: 2px; }
+
+/* One primary action for consent, recognition and explicit submission. */
+.voice-assistant-modal .voice-main-action { flex: 1 1 auto; min-height: 48px; }
+.voice-assistant-modal [hidden] { display: none !important; }
+
+/* Compact state and action hierarchy; icons are decorative, text stays accessible. */
+.voice-assistant-modal .voice-assistant-state {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+    margin-bottom: .75rem;
+    background: rgba(127,127,127,.08);
+    border-radius: .25rem;
+}
+.voice-assistant-modal .voice-assistant-state > i { flex: 0 0 1.25em; margin-top: .2em; }
+.voice-assistant-modal .voice-assistant-state[data-voice-tone="warning"] { border-inline-start-color: var(--bs-warning, currentColor); }
+.voice-assistant-modal .voice-assistant-state[data-voice-tone="ready"] { border-inline-start-color: var(--bs-success, currentColor); }
+/* An unaccepted command is not an execution wait. Use a fixed, readable
+   warning palette across light/dark themes; the label also states the failure. */
+.voice-assistant-modal .voice-assistant-state[data-voice-tone="parse-error"] {
+    color: #842029;
+    background: #fff1e6;
+    border-inline-start-color: #b54708;
+    border-inline-start-width: 4px;
+}
+.voice-assistant-modal .voice-assistant-preview {
+    border: 1px solid var(--bs-border-color, currentColor);
+    border-radius: .375rem;
+    padding: .65rem .75rem;
+    overflow-wrap: anywhere;
+}
+.voice-assistant-modal .voice-assistant-preview[data-voice-parse-rejected="yes"] {
+    border-color: #b54708;
+    box-shadow: inset 0 0 0 1px #b54708;
+}
+.voice-assistant-modal .voice-assistant-interim:empty { display: none; }
+.voice-assistant-modal .voice-assistant-controls button > i { margin-inline-end: .35rem; }
+.voice-assistant-modal .voice-input-actions [data-voice-execute] { flex: 1 1 auto; }
+@media (prefers-reduced-motion: reduce) {
+    .voice-assistant-modal .fa-spin { animation: none; }
+}
+
+.voice-assistant-modal .voice-assistant-context:not(:has(> :not([hidden]))) { display: none !important; }
+
+/* Compact answer layout with a stable upper microphone action. */
+.voice-assistant-modal .voice-main-controls { margin: .25rem 0 .75rem; }
+.voice-assistant-modal .voice-input-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    min-height: 2rem;
+    margin-bottom: .25rem;
+}
+.voice-assistant-modal .voice-clear-action { min-height: 32px; }
+.voice-assistant-modal .voice-assistant-preview[data-voice-completed="yes"] {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: .15rem 0;
+    font-weight: 600;
+}
+.voice-assistant-modal .voice-input-actions:not(:has(> :not([hidden]))) { display: none !important; }
+.voice-assistant-modal .voice-answer-panel { margin: .5rem 0 .75rem; }
+.voice-assistant-modal .voice-assistant-help { border-top: 1px solid var(--bs-border-color, currentColor); padding-top: .5rem; margin-top: .75rem; }
+.voice-assistant-modal .voice-assistant-help summary { cursor: pointer; padding: .25rem 0; min-height: 32px; }
+.voice-assistant-modal .voice-assistant-settings { padding-top: .25rem; }
+.voice-assistant-modal .voice-assistant-settings > summary { min-height: 40px; padding: .25rem 0; }
+@media (max-width:575.98px) {
+    .voice-assistant-modal .voice-clear-action,
+    .voice-assistant-modal .voice-assistant-help summary { min-height: 44px; }
+}
+
+/* Follow-up action: readable green in light/dark themes, including hover/focus.
+   Labels and icons remain the primary state cues; color is supplementary. */
+.voice-assistant-modal .voice-next-action {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: #176b45;
+    --bs-btn-border-color: #176b45;
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: #125637;
+    --bs-btn-hover-border-color: #125637;
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: #104b30;
+    --bs-btn-active-border-color: #104b30;
+    --bs-btn-focus-shadow-rgb: 23, 107, 69;
+}
+
+/* The review countdown starts only after a complete recognition result. */
+.voice-assistant-modal .voice-countdown { margin-top: .375rem; }
+.voice-assistant-modal .voice-countdown-track {
+    height: 2px;
+    border-radius: 1px;
+    overflow: hidden;
+    background: var(--bs-border-color, #adb5bd);
+}
+.voice-assistant-modal .voice-countdown-fill {
+    height: 100%;
+    width: 0;
+    background: #16956b;
+}
+.voice-assistant-modal .voice-countdown-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+.voice-assistant-modal .voice-countdown-stop { min-height: 32px; }
+@media (max-width:575.98px) {
+    .voice-assistant-modal .voice-countdown-stop { min-height: 44px; }
+}

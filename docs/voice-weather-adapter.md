@@ -1,0 +1,9 @@
+# V1.61 D5-A — Weather query
+
+Weather query is the only production adapter connected. Explicit input confirmation performs preflight only. Explicit execution invokes the existing card's `loadWeather(card,false)` through `IGuguruWeatherRead.read`. An initial or manual in-flight read is shared by promise, including the existing scheduler, owner-scoped API and server cache. No force refresh, alternate API, raw command transmission or cancellation of shared reads. When idle, a new nonforce read revalidates the server cache; stale fallback, read failure, detached cards and superseded configuration results are not used.
+
+Consumes existing forecast.voice schema 1 and forecast_context. The configured timezone determines today/tomorrow; reference date, stale flags, update age, selected day and observation/rain baseline must be consistent. Reject stale/missing/mismatched data rather than infer an answer. Positive partial rain forecasts carry an explicit caveat; no negative umbrella advice with incomplete or contradictory coverage. Actual times/dates are location-local and answers describe the retrieved snapshot, not guaranteed conditions.
+
+A separate answer button uses the existing TTS engine and saved voice/volume/rate/pitch/local-only settings, requires consent and an explicit click, never auto speaks. The in-memory speech text expires after 60 seconds (wall/monotonic clocks); cleared on edit/close/new recognition/visibility loss. Router cancellation discards late answers but leaves Widget read running. Text-only queries remain available when audio is disabled. Actual provider data and hardware audio require deployment testing.
+
+D7-A audit: Weather speech now requires the original current card snapshot and a fresh formatting pass, including local date rollover. A new pending read, configuration change, hidden page, or stale response invalidates the previous speech. No extra network read is performed.

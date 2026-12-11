@@ -15,6 +15,11 @@ function pageWithDrawer(allowed) {
         $showOpenaiWidget = $argv[2] === '1';
         $tabParam = $addTargetLocation = 0;
         $ui = [];
+        for ($i = 1; $i <= 4; $i++) {
+            $ui['conf_style_navlink' . $i] = '';
+            $ui['conf_style_navlink_icon' . $i] = '';
+            $ui['conf_style_navlink_view' . $i] = '';
+        }
         $source = file_get_contents($argv[1]);
         $start = strpos($source, '<nav class="offcanvas offcanvas-end drawer-nav"');
         $end = strpos($source, '</nav>', $start);
