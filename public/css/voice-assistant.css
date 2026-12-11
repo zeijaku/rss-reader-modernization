@@ -94,3 +94,32 @@
 }
 
 .voice-assistant-modal .voice-assistant-context:not(:has(> :not([hidden]))) { display: none !important; }
+
+/* Answer-first layout: keep disclosure, input and next action compact. */
+.voice-assistant-modal .voice-main-controls { margin: .25rem 0 .75rem; }
+.voice-assistant-modal .voice-input-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    min-height: 2rem;
+    margin-bottom: .25rem;
+}
+.voice-assistant-modal .voice-clear-action { min-height: 32px; }
+.voice-assistant-modal .voice-assistant-preview[data-voice-completed="yes"] {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: .15rem 0;
+    font-weight: 600;
+}
+.voice-assistant-modal .voice-input-actions:not(:has(> :not([hidden]))) { display: none !important; }
+.voice-assistant-modal .voice-answer-panel { margin: .5rem 0 .75rem; }
+.voice-assistant-modal .voice-assistant-help { border-top: 1px solid var(--bs-border-color, currentColor); padding-top: .5rem; margin-top: .75rem; }
+.voice-assistant-modal .voice-assistant-help summary { cursor: pointer; padding: .25rem 0; min-height: 32px; }
+.voice-assistant-modal .voice-assistant-settings { padding-top: .25rem; }
+.voice-assistant-modal .voice-assistant-settings > summary { min-height: 40px; padding: .25rem 0; }
+@media (max-width:575.98px) {
+    .voice-assistant-modal .voice-clear-action,
+    .voice-assistant-modal .voice-assistant-help summary { min-height: 44px; }
+}
