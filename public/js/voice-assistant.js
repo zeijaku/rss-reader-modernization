@@ -29,7 +29,8 @@
     const dashboard=window.IGuguruVoiceDashboard;
     if(dashboard)adapters['dashboard.switchTab:dashboard']=dashboard.switchTab;
     const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document,adapters});
-    let command=null,confirmedTarget=null,execution=null,spoken=null,pendingVoice=false;
+    let command=null,confirmedTarget=null,execution=null,spoken=null,pendingVoice=false,completion=null;
+    const mainControls=get('main-controls'),mainTop=get('main-top'),mainBottom=get('main-bottom'),previewTitle=get('preview-title');
     const dialogue=parser?.createContext();
     const contextLabel=get('context'),contextReset=get('context-reset');
     let contextGuard=null;
@@ -109,7 +110,7 @@
         'local-policy-blocked':'端末内認識が制限されています。'
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
-    function clearAnswer(){spoken=null;answer.textContent='';answerPanel.hidden=true;}
+    function clearAnswer(){completion=null;spoken=null;answer.textContent='';answerPanel.hidden=true;}
     function clearConfirmed(){command=null;confirmedTarget=null;contextGuard=null;analysis.textContent='';route.textContent='';preview.hidden=true;clearAnswer();}
     function stopExecution(){
         if(execution){execution=null;router?.cancel();}
@@ -140,6 +141,7 @@
             try{reply=dashboard?.navigate(reply.resolveTab,modal)||{ok:false,text:'タブ切替機能を利用できません。'};}
             catch(ignore){reply={ok:false,text:'タブ移動を開始できませんでした。'};}
         }
+        completion=reply.ok?(reply.code==='partial'?'partial':'success'):'failed';
         answer.textContent=reply.text;answerPanel.hidden=false;
         if(reply.ok&&reply.speechText)spoken={text:reply.speechText,wall:Date.now(),mono:window.performance.now(),ttl:reply.speechValidForMs??60000,check:reply.speechCheck};
         notice=reply.ok?(reply.code==='partial'?'一部の情報を取得しました。':command?.intent==='widget.refresh'?'更新処理が完了しました。':command?.intent==='dashboard.switchTab'?'タブ操作を受け付けました。':'回答を取得しました。'):'命令処理を完了できませんでした。';refresh();
@@ -172,7 +174,8 @@
         if(contextLabel.textContent!==contextText)contextLabel.textContent=contextText;
         contextLabel.hidden=!contextText;contextReset.hidden=!contextText;contextReset.disabled=local||processing;
         const routable=!!(command&&confirmedTarget?.ok&&confirmedTarget.isCurrent()&&(!contextGuard||contextGuard())),routerIdle=router?.state().state==='IDLE';
-        if(command&&confirmedTarget?.ok&&!routable){
+        const completed=completion==='success';
+        if(!completed&&command&&confirmedTarget?.ok&&!routable){
             const message=contextGuard&&!contextGuard()?'会話条件の有効期限切れ、または処理対象が変更されました。日時を指定して入力内容を確認してください。':'処理対象が変更されました。内容を再確認してください。';
             if(route.textContent!==message)route.textContent=message;
         }
@@ -181,16 +184,16 @@
         const ready=visible&&!document.hidden&&!processing&&idle&&!local&&!packPending;
         const mode=recognitionPreference(),pack=packCurrent(),localMode=['prefer','local'].includes(mode);
         start.disabled=!(listening||(ready&&!composing&&(pendingVoice?input?.prepare(result.value).ok&&(!routable||routerIdle):prefs().enabled&&canRec&&mode!=='off')));
-        const mainLabel=listening?'聞き取り終了・実行':processing?'実行中…':local&&own.kind==='recognition'?'音声処理中…':local&&own.kind!=='recognition'?'読み上げ中…':pendingVoice?(routable?'この内容で実行':'内容を再確認'):packPending?'端末内認識を確認中…':mode==='off'?'音声入力無効':localMode?(pack==='available'?'端末内音声入力を開始':mode==='prefer'&&pack&&pack!=='busy'?'外部認識に同意して開始':'端末内認識を確認'):!consent.checked?'同意して音声入力を開始':'音声入力を開始';
+        const mainLabel=listening?'聞き取り終了・実行':processing?'実行中…':local&&own.kind==='recognition'?'音声処理中…':local&&own.kind!=='recognition'?'読み上げ中…':pendingVoice?(routable?'この内容で実行':'内容を再確認'):packPending?'端末内認識を確認中…':mode==='off'?'音声入力無効':localMode?(pack==='available'?(completed?'端末内で続けて質問':'端末内音声入力を開始'):mode==='prefer'&&pack&&pack!=='busy'?'外部認識に同意して開始':'端末内認識を確認'):!consent.checked?'同意して音声入力を開始':completed?'続けて質問':'音声入力を開始';
         const mainIcon=listening?'fa-stop-circle':processing||local||packPending?'fa-spinner fa-spin':pendingVoice?(routable?'fa-check':'fa-exclamation-triangle'):mode==='off'?'fa-microphone-slash':'fa-microphone';
-        const needsReview=!pendingVoice&&!composing&&!!input?.prepare(result.value).ok&&(preview.hidden||!!(command&&confirmedTarget?.ok&&!routable));
+        const needsReview=!completed&&!pendingVoice&&!composing&&!!input?.prepare(result.value).ok&&(preview.hidden||!!(command&&confirmedTarget?.ok&&!routable));
         const packText=packPending?'日本語言語パックを確認・準備中…':pack?(packMessages[pack]||'利用状況を確認できません。'):'端末内認識は未確認です。';
         if(packState.textContent!==packText)packState.textContent=packText;
         packInstall.disabled=!ready||!prefs().enabled||!localMode||!['downloadable','downloading'].includes(pack)||!rec?.localCapability().available;
         packCheck.disabled=!ready||!prefs().enabled||!localMode||!canRec;
         packState.hidden=!localMode;packInstall.hidden=!localMode;packCheck.hidden=!localMode;
         paint(start,mainLabel,mainIcon);
-        const textAction=!pendingVoice&&!processing&&!local&&(routable||needsReview);
+        const textAction=!completed&&!pendingVoice&&!processing&&!local&&(routable||needsReview);
         start.classList.toggle('btn-primary',!textAction);start.classList.toggle('btn-outline-primary',textAction);
         test.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth;
         stop.disabled=!visible||!local||own.kind!=='recognition'||shared.state!=='LISTENING';
@@ -198,11 +201,24 @@
         cancel.hidden=cancel.disabled;
         result.readOnly=!visible||local||processing;
         confirm.hidden=!needsReview;confirm.disabled=!ready||!needsReview;
-        execute.hidden=!routable||pendingVoice||composing||processing&&execution?.source!=='manual';
-        execute.disabled=!visible||local||processing||!idle||!routerIdle||document.hidden||!routable||composing;
-        paint(execute,processing?'実行中…':answerPanel.hidden?'この内容で実行':'再実行',processing?'fa-spinner fa-spin':'fa-check');
+        execute.hidden=completed||!routable||pendingVoice||composing||processing&&execution?.source!=='manual';
+        execute.disabled=completed||!visible||local||processing||!idle||!routerIdle||document.hidden||!routable||composing;
+        paint(execute,processing?'実行中…':completion?'再試行':'この内容で実行',processing?'fa-spinner fa-spin':completion?'fa-redo':'fa-check');
+        // Completed answers retain their original snapshot and a single next-question action.
+        // Move the same controls in DOM order instead of duplicating buttons.
+        preview.dataset.voiceCompleted=completed?'yes':'no';
+        previewTitle.hidden=completed;
+        route.hidden=completed;
+        const slot=completed?mainBottom:mainTop;
+        if(mainControls.parentElement!==slot){
+            const focused=document.activeElement;
+            const restore=focused&&mainControls.contains(focused)&&!focused.disabled;
+            slot.hidden=false;slot.appendChild(mainControls);
+            if(restore)focused.focus({preventScroll:true});
+        }
+        mainTop.hidden=completed;mainBottom.hidden=!completed;
         speak.disabled=!allowed||!idle||local||processing||!!packPending||!canSynth||!freshSpeech();
-        clear.disabled=!visible||local||processing||!result.value;
+        clear.disabled=!visible||local||processing||!result.value;clear.hidden=!result.value;
         consent.disabled=local||processing;
         fields.disabled=local||processing||!!packPending||!store;
         let label=labels[shared.state]||'音声機能の状態を確認できません。';
@@ -211,13 +227,13 @@
             if(processing)label='命令処理中…';
             else if(packPending)label='端末内認識を確認中…';
             else if(composing)label='文字入力中';
-            else if(command&&confirmedTarget?.ok&&!routable)label='内容の再確認が必要です';
+            else if(!completed&&command&&confirmedTarget?.ok&&!routable)label='内容の再確認が必要です';
             else if(notice)label=notice;
             else if(!prefs().enabled)label='共通音声操作は無効です。文字入力は利用できます。';
             else if(!canRec&&!canSynth)label='音声機能を利用できません。文字入力は利用できます。';
             else if(!canRec)label=(errors[rec?.capability().code]||'音声入力を利用できません。')+' 文字入力は利用できます。';
         }
-        const warning=shared.state==='BLOCKED'||(idle&&!local&&!processing&&(!preview.hidden&&(!command||!routable)||/失敗|できません|中断|制限|確認してください/.test(label)));
+        const warning=shared.state==='BLOCKED'||(idle&&!local&&!processing&&(completion==='failed'||completion==='partial'||!completed&&!preview.hidden&&(!command||!routable)||/失敗|できません|中断|制限|確認してください/.test(label)));
         const icon=warning?'fa-exclamation-triangle':processing||packPending||['STARTING','STOPPING'].includes(shared.state)?'fa-spinner fa-spin':shared.state==='LISTENING'?'fa-microphone':shared.state==='SPEAKING'?'fa-volume-up':pendingVoice||!preview.hidden?'fa-check-circle':'fa-microphone';
         status.dataset.voiceTone=warning?'warning':processing||packPending||!idle?'busy':pendingVoice||!preview.hidden?'ready':'idle';
         paint(status,label,icon);
@@ -288,7 +304,7 @@
         }
         if(unwatch){unwatch();unwatch=null;}
         pendingVoice=false;composing=false;result.value='';interim.textContent='';clearConfirmed();consent.checked=false;notice='';
-        settingsStatus.textContent='';get('settings').open=false;
+        settingsStatus.textContent='';get('settings').open=false;get('help').open=false;
         refresh();
     }
     modal.addEventListener('shown.bs.modal',()=>{
