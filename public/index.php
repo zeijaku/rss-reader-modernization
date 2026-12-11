@@ -489,10 +489,10 @@ function search_feed_form_fields(string $prefix): string
         <div class="mb-2">
           <label class="form-label" for="voiceAssistantResult">入力内容</label>
           <textarea id="voiceAssistantResult" class="form-control" data-voice-result rows="3" maxlength="600" placeholder="例：今日の天気を教えて" aria-describedby="voiceAssistantInputHelp"></textarea>
-          <div class="form-text" id="voiceAssistantInputHelp">入力・編集すると解析結果が表示されます。実行ボタンを押すまで実行しません（600文字以内）。</div>
+          <div class="form-text" id="voiceAssistantInputHelp">文字入力・編集時は解析のみ行います。実行ボタンで処理します（600文字以内）。</div>
         </div>
         <div class="voice-assistant-interim small mb-3" data-voice-interim aria-hidden="true"></div>
-        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2 voice-assistant-context">
           <span class="small text-body-secondary" data-voice-context role="status" hidden></span>
           <button type="button" class="btn btn-sm btn-outline-secondary" data-voice-context-reset hidden>会話条件を消去</button>
         </div>
@@ -509,7 +509,7 @@ function search_feed_form_fields(string $prefix): string
         <div class="mt-3 voice-assistant-preview" data-voice-answer-panel hidden>
             <p class="fw-semibold mb-1">回答（取得時点の情報）</p>
             <div class="text-break" data-voice-answer role="status" aria-live="polite" style="white-space: pre-wrap;"></div>
-            <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-outline-primary" data-voice-speak disabled>回答を読み上げ</button></div>
+            <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-outline-primary" data-voice-speak disabled><i class="fas fa-fw fa-volume-up" aria-hidden="true"></i>回答を読み上げ</button></div>
         </div>
         <p class="small text-body-secondary mt-3 mb-0" data-voice-note>入力は保存しません。会話条件は最長2分保持。外部認識と読み上げは利用確認が必要です。防災情報は補助情報です。</p>
         <details class="small mt-2"><summary>使い方・対応する命令</summary><p class="mt-2 mb-1">天気・交通運行・防災・予定・タスク・未読メール・RSS新着・保存記事件数を照会できます。メモ表示、対応Widgetの更新・表示、タブ切替にも対応。既存Widgetの取得処理を使用します。認識開始は手動で、音声設定により読み取り専用照会を自動実行・読み上げできます。認識方式と読み上げ音声の範囲は独立した設定です。Alt+Shift+Vで起動。</p></details>
