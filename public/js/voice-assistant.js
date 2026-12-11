@@ -268,8 +268,9 @@
         paint(execute,processing?'実行中…':completion?'再試行':'この内容で実行',processing?'fa-spinner fa-spin':completion?'fa-redo':'fa-check');
         // Completed answers retain the original snapshot. The microphone
         // control group stays above the input in every state, without reparenting.
-        preview.dataset.voiceCompleted=completed?'yes':'no';
-        preview.dataset.voiceParseRejected=parseRejected?'yes':'no';
+        const completedMarker=completed?'yes':'no',rejectedMarker=parseRejected?'yes':'no';
+        if(preview.dataset.voiceCompleted!==completedMarker)preview.dataset.voiceCompleted=completedMarker;
+        if(preview.dataset.voiceParseRejected!==rejectedMarker)preview.dataset.voiceParseRejected=rejectedMarker;
         const title=parseRejected?'解析結果（実行不可）':'実行内容';
         if(previewTitle.textContent!==title)previewTitle.textContent=title;
         previewTitle.hidden=completed;
@@ -295,7 +296,8 @@
         const warning=shared.state==='BLOCKED'||(idle&&!local&&!processing&&(completion==='failed'||completion==='partial'||!completed&&!preview.hidden&&(!command||!routable)||/失敗|できません|中断|制限|確認してください/.test(label)));
         const icon=warning?'fa-exclamation-triangle':countdown?'fa-clock':processing||packPending||['STARTING','STOPPING'].includes(shared.state)?'fa-spinner fa-spin':shared.state==='LISTENING'?'fa-microphone':shared.state==='SPEAKING'?'fa-volume-up':pendingVoice||!preview.hidden?'fa-check-circle':'fa-microphone';
         const parseWarning=idle&&!local&&!processing&&!packPending&&!composing&&parseRejected;
-        status.dataset.voiceTone=parseWarning?'parse-error':warning?'warning':processing||packPending||!idle?'busy':pendingVoice||!preview.hidden?'ready':'idle';
+        const tone=parseWarning?'parse-error':warning?'warning':processing||packPending||!idle?'busy':pendingVoice||!preview.hidden?'ready':'idle';
+        if(status.dataset.voiceTone!==tone)status.dataset.voiceTone=tone;
         paint(status,label,icon);
     }
     function begin(kind,recognition='standard'){

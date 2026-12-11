@@ -142,6 +142,32 @@ function html(theme,tab='0'){
     }
     const savedVoiceSettings=()=>modal.evaluate(n=>JSON.parse(localStorage.getItem('iguguru.voice.settings.v1.'+n.dataset.voiceOwner)));
 
+    // Assert the actual rendered style, not just a DOM attribute. Allow a bounded
+    // rendering cycle, with initial/final values in the log; never relax the colors.
+    const parseWarningStyle={color:'rgb(132, 32, 41)',backgroundColor:'rgb(255, 241, 230)',borderInlineStartWidth:'4px',borderInlineStartColor:'rgb(181, 71, 8)',previewBorderColor:'rgb(181, 71, 8)'};
+    async function assertRenderedVoiceStyle(expected,description){
+        const initial=await page.evaluate(()=>{
+            const s=getComputedStyle(document.querySelector('[data-voice-state]')),p=getComputedStyle(document.querySelector('[data-voice-preview]'));
+            return {color:s.color,backgroundColor:s.backgroundColor,borderInlineStartWidth:s.borderInlineStartWidth,borderInlineStartColor:s.borderInlineStartColor,previewBorderColor:p.borderTopColor};
+        });
+        let failure=null;
+        try{
+            const handle=await page.waitForFunction(wanted=>{
+                const s=getComputedStyle(document.querySelector('[data-voice-state]')),p=getComputedStyle(document.querySelector('[data-voice-preview]'));
+                const actual={color:s.color,backgroundColor:s.backgroundColor,borderInlineStartWidth:s.borderInlineStartWidth,borderInlineStartColor:s.borderInlineStartColor,previewBorderColor:p.borderTopColor};
+                return Object.entries(wanted).every(([key,value])=>actual[key]===value);
+            },expected,{timeout:2000,polling:'raf'});
+            await handle.dispose();
+        }catch(error){failure=error;}
+        const actual=await page.evaluate(()=>{
+            const s=getComputedStyle(document.querySelector('[data-voice-state]')),p=getComputedStyle(document.querySelector('[data-voice-preview]'));
+            return {color:s.color,backgroundColor:s.backgroundColor,borderInlineStartWidth:s.borderInlineStartWidth,borderInlineStartColor:s.borderInlineStartColor,previewBorderColor:p.borderTopColor};
+        });
+        console.log('D15 STYLE '+theme+' '+width+'px '+description+' '+JSON.stringify({expected,initial,actual}));
+        assert.deepEqual(Object.fromEntries(Object.keys(expected).map(key=>[key,actual[key]])),expected,description);
+        if(failure)throw failure;
+    }
+
     assert.equal(await trigger.count(),1);
     const box=await trigger.boundingBox();assert(box.width>=44&&box.height>=44);
     assert(await trigger.evaluate(n=>{const b=n.getBoundingClientRect();return n.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));}));
@@ -212,8 +238,7 @@ function html(theme,tab='0'){
     assert.match(await get('state').textContent(),/解析できませんでした。実行待ちではありません。/);
     assert.equal(await get('state').getAttribute('data-voice-tone'),'parse-error');
     assert.equal(await get('preview-title').textContent(),'解析結果（実行不可）');
-    assert(await get('state').evaluate(n=>{const s=getComputedStyle(n);return s.color==='rgb(132, 32, 41)'&&s.backgroundColor==='rgb(255, 241, 230)'&&s.borderInlineStartWidth==='4px';}),'parse warning uses production CSS');
-    assert(await get('preview').evaluate(n=>getComputedStyle(n).borderTopColor==='rgb(181, 71, 8)'),'parse result has distinct border');
+    await assertRenderedVoiceStyle(parseWarningStyle,'typed parse warning uses production CSS');
     assert(await get('countdown').isHidden());
     await get('result').fill('天気を更新しないで');
     assert.match(await get('analysis').textContent(),/否定/);
@@ -222,6 +247,7 @@ function html(theme,tab='0'){
     assert.notEqual(await get('state').getAttribute('data-voice-tone'),'parse-error');
     assert.equal(await get('preview-title').textContent(),'実行内容');
     assert.equal(await get('preview').getAttribute('data-voice-parse-rejected'),'no');
+    await assertRenderedVoiceStyle({backgroundColor:'rgba(127, 127, 127, 0.08)',borderInlineStartWidth:'3px'},'corrected input restores ordinary state');
     assert.equal(await page.evaluate(()=>window.disasterReads||0),0);
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/レベル４大雨危険警報/);
@@ -549,6 +575,7 @@ function html(theme,tab='0'){
     assert.match(await get('analysis').textContent(),/対応していない命令/);
     assert(await get('start').isEnabled());assert.match(await get('start').textContent(),/音声入力を開始/);
     assert(await get('countdown').isHidden()&&await get('execute').isHidden()&&await get('execute').isDisabled()&&await get('answer-panel').isHidden());
+    await assertRenderedVoiceStyle(parseWarningStyle,'spoken parse warning uses production CSS');
     assert.deepEqual(await page.evaluate(()=>[weatherReads,trafficReads,disasterReads,widgetRefreshes.length]),rejectedBefore);
     await get('clear').click();
     assert.notEqual(await get('state').getAttribute('data-voice-tone'),'parse-error');
