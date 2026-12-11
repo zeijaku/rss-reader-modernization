@@ -145,7 +145,9 @@ function html(theme,tab='0'){
     await page.keyboard.press('Alt+Shift+V');await waitModal('shown');
     assert.equal(await page.evaluate(()=>voicePolls.size),1,'one foreground polling timer');
     assert(await get('note').isVisible(),'Speech service disclosure is visible');
-    assert.match(await get('note').textContent(),/外部認識と読み上げは利用確認が必要/);
+    assert.match(await get('help').textContent(),/外部認識と読み上げは利用確認が必要/);
+    assert(!await get('help').evaluate(n=>n.open));
+    assert.match(await get('main-controls').textContent(),/外部音声サービスに音声・文字が送信される場合/);
     assert.match(await modal.textContent(),/認識方式と読み上げ音声の範囲は独立した設定/);
     await page.evaluate(()=>{
         Object.defineProperty(document,'hidden',{configurable:true,value:true});
@@ -178,6 +180,10 @@ function html(theme,tab='0'){
     await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/最高気温 18℃/);
     assert.equal(await page.evaluate(()=>window.weatherReads),1);
+    assert(await get('execute').isHidden()&&await get('execute').isDisabled(),'success has no retry');
+    assert(await get('confirm').isHidden()&&await get('route').isHidden(),'success hides redundant routing/confirm details');
+    assert(await get('main-bottom').isVisible()&&await get('main-top').isHidden());
+    assert(await get('start').evaluate(n=>n.closest('[data-voice-main-bottom]')!==null),'next question follows the answer');
     assert(await get('speak').isDisabled(),'No consent, no answer speech');
     assert.equal(await page.evaluate(()=>window.utterance),undefined,'No auto speech');
     await get('result').fill('山陽本線の運行情報を確認して');
@@ -207,7 +213,9 @@ function html(theme,tab='0'){
     assert.match(await get('answer').textContent(),/安全を意味しません/);
     assert(await get('speak').isDisabled());
     await page.evaluate(()=>window.disasterEmpty=true);
-    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert(await get('execute').isHidden(),'successful disaster read cannot repeat without new input');
+    await get('clear').click();await get('result').fill('災害情報を確認して');
+    assert(await get('execute').isVisible());await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/0件の電文情報/);
     assert.match(await get('answer').textContent(),/安全を意味しません/);
     // One coordinated read, with independent targets and a shared weather snapshot.
@@ -232,6 +240,7 @@ function html(theme,tab='0'){
     assert.match(await get('answer').textContent(),/一部または全ての照会/);
     assert.match(await get('answer').textContent(),/最高気温 18℃/);
     assert.match(await get('answer').textContent(),/対象Widgetがありません/);
+    assert.match(await get('execute').textContent(),/再試行/,'partial response has explicit retry');
     await page.evaluate(()=>document.querySelector('#main-content').appendChild(window.removedTraffic));
     // Personal read-only adapter UI with bounded fixtures, no real network.
     await page.evaluate(()=>{
@@ -307,10 +316,15 @@ function html(theme,tab='0'){
         assert.equal(await page.evaluate(()=>widgetRefreshes.at(-1)),name);
         assert(await get('speak').isDisabled());
     }
+    assert(await get('execute').isHidden(),'successful update has no repeat');
     await page.evaluate(()=>window.blockRefresh=true);
+    await get('clear').click();await get('result').fill('災害情報を更新して');
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/更新間隔制限中/);
+    assert(await get('execute').isVisible()&&await get('execute').isEnabled());assert.match(await get('execute').textContent(),/再試行/);
     await page.evaluate(()=>window.blockRefresh=false);
+    await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.match(await get('answer').textContent(),/更新処理が完了/);assert(await get('execute').isHidden());
     // Show closes the modal and focuses the original card, without reading.
     const beforeShow=await page.evaluate(()=>widgetRefreshes.length);
     for(const [command,id] of [['天気を表示して','17'],['運行情報を表示して','18'],['防災情報を表示して','19']]){
@@ -397,7 +411,9 @@ function html(theme,tab='0'){
     await get('start').click();assert.match(await get('start').textContent(),/聞き取り終了・実行|この内容で実行/);
     await get('start').click();await get('answer-panel').waitFor({state:'visible'});assert.equal(await get('result').inputValue(),'今日の天気を教えて');
     assert.match(await get('state').textContent(),/回答を取得/);
+    assert.match(await get('start').textContent(),/続けて質問/);assert(await get('execute').isHidden());
     await get('result').fill('明日の天気を教えて');
+    assert(await get('main-top').isVisible()&&await get('main-bottom').isHidden());
     
     assert.equal(await get('result').inputValue(),'明日の天気を教えて');
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
