@@ -182,8 +182,10 @@ function html(theme,tab='0'){
     assert.equal(await page.evaluate(()=>window.weatherReads),1);
     assert(await get('execute').isHidden()&&await get('execute').isDisabled(),'success has no retry');
     assert(await get('confirm').isHidden()&&await get('route').isHidden(),'success hides redundant routing/confirm details');
-    assert(await get('main-bottom').isVisible()&&await get('main-top').isHidden());
-    assert(await get('start').evaluate(n=>n.closest('[data-voice-main-bottom]')!==null),'next question follows the answer');
+    assert(await get('main-top').isVisible()&&await get('main-bottom').count()===0);
+    assert(await get('start').evaluate(n=>n.closest('[data-voice-main-top]')!==null),'microphone action stays above the input');
+    assert(await get('start').evaluate(n=>!n.classList.contains('btn-success')),'no ready follow-up before consent');
+    assert(await get('start').evaluate(n=>!!(n.compareDocumentPosition(document.querySelector('[data-voice-result]'))&Node.DOCUMENT_POSITION_FOLLOWING)));
     assert(await get('speak').isDisabled(),'No consent, no answer speech');
     assert.equal(await page.evaluate(()=>window.utterance),undefined,'No auto speech');
     await get('result').fill('山陽本線の運行情報を確認して');
@@ -382,6 +384,15 @@ function html(theme,tab='0'){
     await get('start').click();await get('answer-panel').waitFor({state:'visible'});
     assert.match(await get('answer').textContent(),/最低気温10℃未満/);
     assert.equal(await page.evaluate(()=>window.weatherReads),beforeNatural+1);
+    assert(await get('start').evaluate(n=>n.classList.contains('btn-success')));
+    const originalAction=await get('start').elementHandle();
+    await get('start').click();
+    assert.match(await get('start').textContent(),/聞き取り終了・実行/);
+    assert(await originalAction.evaluate(n=>n===document.querySelector('[data-voice-start]')&&n.closest('[data-voice-main-top]')!==null&&n.classList.contains('btn-primary')&&!n.classList.contains('btn-success')),'same fixed element on follow-up');
+    assert(await get('answer-panel').isHidden());
+    assert.match(await get('context').textContent(),/明日/);
+    await originalAction.dispose();
+    await get('cancel').click();
     await get('clear').click();
     // Editing a voice result switches to manual text mode without executing.
     await get('start').click();
@@ -412,8 +423,11 @@ function html(theme,tab='0'){
     await get('start').click();await get('answer-panel').waitFor({state:'visible'});assert.equal(await get('result').inputValue(),'今日の天気を教えて');
     assert.match(await get('state').textContent(),/回答を取得/);
     assert.match(await get('start').textContent(),/続けて質問/);assert(await get('execute').isHidden());
+    assert(await get('start').evaluate(n=>n.classList.contains('btn-success')&&n.classList.contains('voice-next-action')&&!n.classList.contains('btn-primary')&&!n.classList.contains('btn-outline-primary')),'green ready follow-up');
+    assert(await get('start').evaluate(n=>n.closest('[data-voice-main-top]')!==null));
     await get('result').fill('明日の天気を教えて');
-    assert(await get('main-top').isVisible()&&await get('main-bottom').isHidden());
+    assert(await get('main-top').isVisible()&&await get('main-bottom').count()===0);
+    assert(await get('start').evaluate(n=>n.classList.contains('btn-outline-primary')&&!n.classList.contains('btn-success')),'editing restores secondary mic');
     
     assert.equal(await get('result').inputValue(),'明日の天気を教えて');
     await get('execute').click();await get('answer-panel').waitFor({state:'visible'});
@@ -531,6 +545,8 @@ function html(theme,tab='0'){
     assert.match(await get('context').textContent(),/明日/);
     assert.equal(await page.evaluate(()=>weatherReads),beforeLocal+1);
     assert(await page.evaluate(()=>window.utterance===window.previousUtterance&&!window.speechSynthesis.speaking),'local STT does not grant TTS consent');
+    assert.match(await get('start').textContent(),/端末内で続けて質問/);
+    assert(await get('start').evaluate(n=>n.classList.contains('btn-success')&&n.closest('[data-voice-main-top]')!==null),'local follow-up stays in fixed position');
     // Grant speech consent explicitly. The local pack check was invalidated by
     // revocation before the first query; it remains ready for the second.
     await consentLabel.click();
