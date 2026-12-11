@@ -504,12 +504,17 @@ function html(theme,tab='0'){
     await get('recognition-mode').selectOption('off');await get('save').click();assert(await get('start').isDisabled());
     await get('recognition-mode').selectOption('standard');await get('save').click();
     // Opt-in automation, read-only, with explicit microphone gesture.
-    await modal.locator('label[for="voiceAutoSubmit"]').click();await modal.locator('label[for="voiceAutoSpeak"]').click();await get('silence').selectOption('500');await get('save').click();
-    assert.equal((await savedVoiceSettings()).silenceMs,500);
+    await modal.locator('label[for="voiceAutoSubmit"]').click();await modal.locator('label[for="voiceAutoSpeak"]').click();await get('silence').selectOption('500');await get('auto-delay').selectOption('1000');await get('save').click();
+    assert.equal((await savedVoiceSettings()).silenceMs,500);assert.equal((await savedVoiceSettings()).autoDelayMs,1000);
     const beforeAuto=await page.evaluate(()=>window.weatherReads||0);
     await get('start').click();
     await page.evaluate(()=>{window.rec.onspeechstart();window.rec.onresult({results:[Object.assign([{transcript:'今日の天気を教えて'}],{isFinal:true})]});window.rec.onspeechend();});
+    await get('countdown').waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>weatherReads),beforeAuto,'no read before review delay');
+    assert.match(await get('state').textContent(),/自動実行待ち/);
+    assert(await get('countdown-bar').evaluate(n=>parseFloat(n.style.width)>0));
     await get('answer-panel').waitFor({state:'visible'});
+    assert(await get('countdown').isHidden());
     await page.waitForFunction(()=>window.speechSynthesis.speaking);
     assert.equal(await page.evaluate(()=>weatherReads),beforeAuto+1,'one auto read');
     assert(await page.evaluate(()=>window.utterance.text.length>0));
@@ -532,6 +537,30 @@ function html(theme,tab='0'){
     await page.evaluate(()=>{window.rec.onresult({results:[Object.assign([{transcript:'天気',isFinal:true}],{isFinal:true}),Object.assign([{transcript:'と'}],{isFinal:false})]});window.rec.onend();});
     assert.match(await get('start').textContent(),/聞き取り終了・実行|この内容で実行/);assert.equal(await page.evaluate(()=>weatherReads),beforeAuto+2);
     await get('cancel').click();
+    // Review cancellation and single-flight execution (long delay to avoid test timing races).
+    await get('auto-delay').selectOption('10000');await get('save').click();
+    const manualBase=await page.evaluate(()=>weatherReads);
+    const recognized=async()=>{
+        await get('start').click();
+        await page.evaluate(()=>{window.rec.onresult({results:[Object.assign([{transcript:'今日の天気を教えて'}],{isFinal:true})]});window.rec.onend();});
+        await get('countdown').waitFor({state:'visible'});
+    };
+    await recognized();await get('countdown-stop').click();assert(await get('countdown').isHidden());
+    assert.match(await get('start').textContent(),/この内容で実行/);
+    assert.equal(await page.evaluate(()=>weatherReads),manualBase);
+    await get('start').click();await get('answer-panel').waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>weatherReads),manualBase+1);await get('cancel').click();
+    await recognized();await get('result').click();assert(await get('countdown').isHidden());
+    await get('result').fill('明日の天気');assert(await get('execute').isVisible());
+    assert.equal(await page.evaluate(()=>weatherReads),manualBase+1);
+    await recognized();await get('cancel').click();assert(await get('countdown').isHidden());assert.equal(await get('result').inputValue(),'');
+    await recognized();await page.evaluate(()=>{const card=document.querySelector('[data-dashboard-widget-id="17"]');window.countdownCard=card;card.remove();});
+    await get('countdown').waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>weatherReads),manualBase+1);
+    await page.evaluate(()=>document.querySelector('#main-content').appendChild(window.countdownCard));
+    await get('cancel').click();
+    await recognized();await get('start').click();await get('answer-panel').waitFor({state:'visible'});
+    assert(await get('countdown').isHidden());assert.equal(await page.evaluate(()=>weatherReads),manualBase+2);await get('cancel').click();
+    await get('auto-delay').selectOption('1000');await get('save').click();
     // D10: combine local STT, automatic execution, dialogue and TTS consent.
     await get('recognition-mode').selectOption('local');await get('save').click();
     await page.evaluate(()=>{window.localPack='available';window.previousUtterance=window.utterance;});
