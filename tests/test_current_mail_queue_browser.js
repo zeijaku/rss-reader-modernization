@@ -45,10 +45,10 @@ async function checkMailQueue(browser) {
         const deadline = await page.evaluate(()=>reads[0].timeout);
         assert.deepEqual(initial.ids,['1']);
         assert.deepEqual(initial.timers,[deadline+1500]);
-        await page.evaluate(()=>reads[0].d.reject({status:503},'error'));
+        await page.evaluate(()=>{ reads[0].d.reject({status:503},'error'); });
         await page.waitForFunction(()=>reads.length===2,null,{timeout:3000});
         assert.deepEqual((await snapshot()).ids,['1','2']);
-        await page.evaluate(()=>reads[1].d.resolve({ok:true,data:{messages:[]}}));
+        await page.evaluate(()=>{ reads[1].d.resolve({ok:true,data:{messages:[]}}); });
         await page.waitForFunction(()=>reads.length===3,null,{timeout:3000});
         assert.deepEqual((await snapshot()).ids,['1','2','3']);
         await page.evaluate(()=>{for(const t of [...timers.values()]) t.fn();});
