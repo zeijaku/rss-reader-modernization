@@ -149,10 +149,14 @@ m1f_cache_check($entry instanceof FeedCacheEntry && $entry->etag === '"v1"' && $
 m1f_cache_check($entry?->bodyFetchedAt === 1000 && $entry?->validatedAt === 1000, 'initial body and validation timestamps are equal');
 
 $clock = 1059;
+[$current, $expired] = $cache->readByFreshness($source);
+m1f_cache_check($current?->body === 'VALID:one' && $expired === null, 'fresh snapshot never yields a stale candidate');
 $fresh = $service->load($source);
 m1f_cache_check(($fresh['cache_status'] ?? '') === FeedFetchService::CACHE_HIT && $transport->calls === 1, 'fresh cache avoids all HTTP communication');
 
 $clock = 1060;
+[$current, $expired] = $cache->readByFreshness($source);
+m1f_cache_check($current === null && $expired?->body === 'VALID:one', 'exact TTL boundary yields only an expired candidate');
 $before304 = $parser->calls;
 $revalidated = $service->load($source);
 m1f_cache_check($parser->calls === $before304 + 1, 'unchanged stale body is parsed once across lock acquisition');

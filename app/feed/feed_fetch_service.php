@@ -81,12 +81,12 @@ final class FeedFetchService
             return $this->fetchAndParse($source, self::CACHE_DISABLED, false, null, false);
         }
 
-        $cached = $this->loadFreshCache($source);
+        [$cached, $expired] = $this->loadFreshCache($source);
         if ($cached !== null) {
             return $cached;
         }
 
-        $stale = $this->loadStaleCache($source);
+        $stale = $this->loadStaleCache($source, $expired);
         $backoff = $this->loadBackoffResult($source, $stale);
         if ($backoff !== null) {
             return $backoff;
@@ -102,7 +102,7 @@ final class FeedFetchService
             }
         }
         if ($lock === null) {
-            $cached = $this->loadFreshCache($source);
+            [$cached] = $this->loadFreshCache($source);
             if ($cached !== null) {
                 return $cached;
             }
@@ -111,12 +111,12 @@ final class FeedFetchService
 
         try {
             // Lock待ちの間に別processが更新している可能性があるため再確認する。
-            $cached = $this->loadFreshCache($source);
+            [$cached, $expired] = $this->loadFreshCache($source);
             if ($cached !== null) {
                 return $cached;
             }
 
-            $stale = $this->loadStaleCache($source, $stale);
+            $stale = $this->loadStaleCache($source, $expired, $stale);
             $backoff = $this->loadBackoffResult($source, $stale);
             if ($backoff !== null) {
                 return $backoff;
@@ -132,43 +132,42 @@ final class FeedFetchService
         }
     }
 
-    /** @return array<string,mixed>|null */
-    private function loadFreshCache(FeedSource $source): ?array
+    /** @return array{0:?array<string,mixed>,1:?FeedCacheEntry} Fresh result or unparsed expired entry. */
+    private function loadFreshCache(FeedSource $source): array
     {
         if ($this->cache === null) {
-            return null;
+            return [null, null];
         }
 
-        $entry = $this->cache->readFresh($source);
+        [$entry, $expired] = $this->cache->readByFreshness($source);
         if ($entry === null) {
-            return null;
+            return [null, $expired];
         }
 
         $feed = $this->parser->parse_start($entry->body, $source->url, true);
         if ($feed === []) {
             $this->cache->delete($source);
-            return null;
+            return [null, null];
         }
 
-        return [
+        return [[
             'ok' => true,
             'cache_status' => self::CACHE_HIT,
             'result_feed' => $feed,
             'effective_url' => $entry->effectiveUrl,
-        ];
+        ], null];
     }
 
     /**
      * @param array{entry:FeedCacheEntry,feed:array<string,mixed>}|null $previous
      * @return array{entry:FeedCacheEntry,feed:array<string,mixed>}|null
      */
-    private function loadStaleCache(FeedSource $source, ?array $previous = null): ?array
+    private function loadStaleCache(FeedSource $source, ?FeedCacheEntry $entry, ?array $previous = null): ?array
     {
         if ($this->cache === null) {
             return null;
         }
 
-        $entry = $this->cache->readStale($source);
         if ($entry === null) {
             return null;
         }
