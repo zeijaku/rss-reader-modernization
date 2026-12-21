@@ -133,6 +133,30 @@ register_shutdown_function(static fn () => m1f_cache_remove($tmp));
 $source = m1f_cache_source();
 $clock = 1000;
 $clockFn = static function () use (&$clock): int { return $clock; };
+require_once $root . '/app/view/feed_preview.php';
+$previewCache = new FeedCache($tmp . '/preview', 60, 4096, $clockFn);
+$previewParser = new M1fCacheParser();
+$previewPath = $previewCache->cachePath($source);
+$previewRead = static fn (): string => DashboardFeedPreview::readRows($previewCache, $source, $previewParser, 4096, 1);
+m1f_cache_check($previewRead() === '', 'Missing preview is optional');
+$previewCache->writeSuccessfulFetch($source, m1f_cache_200('VALID:<img onerror="x">', $source->url));
+$previewOriginal = file_get_contents($previewPath);
+$clock = 1300;
+$previewHtml = $previewRead();
+m1f_cache_check(str_contains($previewHtml, '&lt;img') && !str_contains($previewHtml, '<img')
+    && str_contains($previewHtml, 'data-feed-preview') && file_get_contents($previewPath) === $previewOriginal,
+    'Preview escapes cached titles and leaves the file unchanged');
+$clock = 1301;
+m1f_cache_check($previewRead() === '', 'Preview expires after five minutes');
+$clock = 999;
+m1f_cache_check($previewRead() === '', 'Future preview rejected');
+$clock = 1000;
+foreach (['{', str_repeat(' ', 98305), str_replace('feed.example.test', 'other.example.test', (string) $previewOriginal)] as $bad) {
+    file_put_contents($previewPath, $bad);
+    m1f_cache_check($previewRead() === '' && file_get_contents($previewPath) === $bad, 'Invalid preview skipped without deletion');
+}
+m1f_cache_check($previewParser->calls === 1, 'Only eligible preview reaches parser');
+
 $cache = new FeedCache($tmp . '/main', 60, 4096, $clockFn);
 $transport = new M1fCacheTransport([
     m1f_cache_200('VALID:one', 'https://cdn.example.test/final.xml', '"v1"', 'Sat, 01 Aug 2026 06:00:00 GMT'),

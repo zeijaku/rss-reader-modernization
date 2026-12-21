@@ -68,7 +68,9 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
                 const c=IGuguruDashboardCore;
                 c.initCsrfSessionSync();
                 c.markFeedObservationInit(10);
+                jQuery('#card-8 .content-body, #card-2 .content-body').append('<tr data-feed-preview><td>Cached</td></tr>');
                 for(let i=1;i<=8;i++)IGuguruDashboardFeedFetch.fetch_content(jQuery('#card-'+i),{initial:true});
+                if(document.querySelectorAll('[data-feed-preview]').length!==2)throw Error('preview cleared during startup');
                 IGuguruDashboardSearchFeed.fetchSearchFeed(jQuery('#card-101'),false,true);
                 IGuguruDashboardSearchFeed.fetchSearchFeed(jQuery('#card-102'),false,true);
                 // Ordinary mutations bypass the read queue, even while all read slots are busy.
@@ -81,6 +83,8 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
             // CSRF token must be taken when dispatched, not when initially queued.
             await page.evaluate(()=>jQuery('meta[name="csrf-token"]').attr('content','b'.repeat(64)));
             await page.waitForFunction(()=>IGuguruDashboardCore.feedObservationSnapshot().initial_pending===0);
+            assert.equal(await page.locator('[data-feed-preview]').count(),0);
+            assert.equal(counts.get('feed.fetch:8'),1);
             assert.equal(peak,3);
             const snap=await page.evaluate(()=>IGuguruDashboardCore.feedObservationSnapshot());
             assert.equal(snap.initial_started,10);assert.equal(snap.initial_success,8);
