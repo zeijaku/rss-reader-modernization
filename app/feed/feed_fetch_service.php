@@ -116,7 +116,7 @@ final class FeedFetchService
                 return $cached;
             }
 
-            $stale = $this->loadStaleCache($source);
+            $stale = $this->loadStaleCache($source, $stale);
             $backoff = $this->loadBackoffResult($source, $stale);
             if ($backoff !== null) {
                 return $backoff;
@@ -158,8 +158,11 @@ final class FeedFetchService
         ];
     }
 
-    /** @return array{entry:FeedCacheEntry,feed:array<string,mixed>}|null */
-    private function loadStaleCache(FeedSource $source): ?array
+    /**
+     * @param array{entry:FeedCacheEntry,feed:array<string,mixed>}|null $previous
+     * @return array{entry:FeedCacheEntry,feed:array<string,mixed>}|null
+     */
+    private function loadStaleCache(FeedSource $source, ?array $previous = null): ?array
     {
         if ($this->cache === null) {
             return null;
@@ -168,6 +171,12 @@ final class FeedFetchService
         $entry = $this->cache->readStale($source);
         if ($entry === null) {
             return null;
+        }
+
+        // Re-read under lock for current validators and timestamps. Parsing only
+        // depends on body and source URL within this one load operation.
+        if ($previous !== null && $previous['entry']->body === $entry->body) {
+            return ['entry' => $entry, 'feed' => $previous['feed']];
         }
 
         $feed = $this->parser->parse_start($entry->body, $source->url, true);
