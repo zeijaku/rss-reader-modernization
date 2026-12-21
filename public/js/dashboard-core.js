@@ -144,6 +144,34 @@
         limit = Number.isInteger(limit) && limit >= 1 && limit <= 6 ? limit : 3;
         var pending = [], running = new Set(), waiting = new Set(), byCard = new WeakMap();
         var active = 0, peak = 0, manualBurst = 0, discoveryBurst = 0, stopped = false, paused = false, pumpTimer = null;
+        // Fixed labels only. No payload, widget ID, URL or request history.
+        var timings = Object.create(null);
+        function measure(job, success, args) {
+            var key = scheduledReads.indexOf(job.action) >= 0 || initialReads.indexOf(job.action) >= 0
+                ? job.action : 'other';
+            var row = timings[key] || (timings[key] = {
+                completed:0, failed:0, cancelled:0, timeout:0, http_429:0, http_503:0,
+                wait_ms_total:0, wait_ms_max:0, elapsed_ms_max:0, request_ms_max:0
+            });
+            var elapsed = Math.max(0, Math.round(clock() - job.createdAt));
+            row.completed++;
+            row.elapsed_ms_max = Math.max(row.elapsed_ms_max, elapsed);
+            row.wait_ms_total += Math.round(job.queueWait);
+            row.wait_ms_max = Math.max(row.wait_ms_max, Math.round(job.queueWait));
+            row.request_ms_max = Math.max(row.request_ms_max, job.requestMax);
+            if (!success && args[1] === 'abort') { row.cancelled++; }
+            else if (!success) {
+                row.failed++;
+                if (args[1] === 'timeout') { row.timeout++; }
+                if (args[0] && args[0].status === 429) { row.http_429++; }
+                if (args[0] && args[0].status === 503) { row.http_503++; }
+            }
+        }
+        function timingSnapshot() {
+            var result = {};
+            Object.keys(timings).forEach(function (key) { result[key] = Object.assign({}, timings[key]); });
+            return result;
+        }
         var totals = {queued:0, dispatched:0, completed:0, cancelled:0, retried:0, deduplicated:0,
             queue_wait_ms_total:0, queue_wait_ms_max:0};
         var clock = function () {
@@ -165,7 +193,10 @@
             }
         }
         function release(job) {
-            if (running.delete(job)) { active--; }
+            if (running.delete(job)) {
+                active--;
+                job.requestMax = Math.max(job.requestMax, Math.round(clock() - job.sentAt));
+            }
             waiting.delete(job);
             job.xhr = null;
         }
@@ -178,6 +209,7 @@
             cardState(job, null);
             if (job.card && byCard.get(job.card) === job) { byCard.delete(job.card); }
             totals.completed++;
+            try { measure(job, success, args); } catch (ignore) { /* telemetry only */ }
             if (!success && args[1] === 'abort') { totals.cancelled++; }
             var xhr = success ? args[2] : args[0];
             if (xhr && typeof xhr === 'object') {
@@ -231,6 +263,7 @@
             job.queueWait += wait;
             totals.queue_wait_ms_total += Math.round(wait);
             totals.queue_wait_ms_max = Math.max(totals.queue_wait_ms_max, Math.round(wait));
+            job.sentAt = now;
             job.attempts++;
             active++;
             running.add(job);
@@ -310,6 +343,8 @@
             var job = {action:action, card:card, manual:manual === true, timeout:timeout, send:send,
                 key:key, deferred:deferred, enqueuedAt:clock(), queueWait:0, attempts:0,
                 deadline:0, retryTimer:null, xhr:null, done:false, firstStatus:0, firstRequestId:null};
+            job.createdAt = job.enqueuedAt;
+            job.requestMax = 0;
             job.promise = deferred.promise({abort:function () { cancel(job); return job.promise; }});
             if (stopped) { cancel(job); return job.promise; }
             if (card) { byCard.set(card, job); }
@@ -321,6 +356,7 @@
         }
         return {
             enqueue:enqueue,
+            timingSnapshot:timingSnapshot,
             snapshot:function () { return Object.assign({}, totals, {limit:limit, active:active,
                 pending:pending.length, retry_waiting:waiting.size, peak_active:peak}); },
             pause:function () { paused = true; },
@@ -625,6 +661,7 @@
         scheduleInitialRead: scheduleInitialRead,
         initialWidgetList: initialWidgetList,
         readSchedulerSnapshot: readSchedulerSnapshot,
+        readTimingSnapshot: function () { return readScheduler ? readScheduler.timingSnapshot() : {}; },
         createReadScheduler: createReadScheduler,
         apiRequestPromise: apiRequestPromise,
         requestStart: requestStart,

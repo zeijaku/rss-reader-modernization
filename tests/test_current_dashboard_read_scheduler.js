@@ -190,3 +190,34 @@ for(const users of [1,3])for(const cards of [1,5,10,20])for(const capacity of [4
     }
 }
 console.log('PASS: D2 scheduler, priority, deduplication, CSRF, retries, lifecycle and overload model');
+
+{
+    const f = fixture(), c = f.core;
+    assert.deepStrictEqual(Object.keys(c.readTimingSnapshot()), []);
+    const read = (action,i) => c.scheduleDashboardRead(action,{widget_id:i},25000,f.card(),false);
+    read('feed.fetch',1);
+    read('feed.fetch',2);
+    read('feed.fetch',3);
+    read('traffic.status',4);
+    const cancelled = read('weather.forecast',5);
+    f.advance(800);
+    cancelled.abort();
+    f.calls[0].resolve();
+    f.advance(200);
+    f.calls[3].reject(503);
+    f.calls[1].reject(0,null,{},'timeout');
+    f.calls[2].resolve();
+    const rows = c.readTimingSnapshot();
+    assert.strictEqual(rows['traffic.status'].wait_ms_max,800);
+    assert.strictEqual(rows['traffic.status'].request_ms_max,200);
+    assert.strictEqual(rows['traffic.status'].elapsed_ms_max,1000);
+    assert.strictEqual(rows['traffic.status'].http_503,1);
+    assert.strictEqual(rows['feed.fetch'].timeout,1);
+    assert.strictEqual(rows['feed.fetch'].completed,3);
+    assert.strictEqual(rows['weather.forecast'].cancelled,1);
+    assert.strictEqual(rows['weather.forecast'].failed,0);
+    rows['feed.fetch'].timeout = 77;
+    assert.strictEqual(c.readTimingSnapshot()['feed.fetch'].timeout,1);
+    assert.ok(!JSON.stringify(rows).includes('widget_id'));
+}
+console.log('PASS: per-action queue and transport timing');
