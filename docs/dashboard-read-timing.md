@@ -9,6 +9,7 @@ Dashboard の Console で次を実行する。通信や保存は行わない。�
 const core = window.IGuguruDashboardCore;
 console.log(JSON.stringify({
   queue: core.readSchedulerSnapshot(),
+  live: core.readLiveSnapshot?.(),
   rss: core.feedObservationSnapshot(),
   actions: core.readTimingSnapshot?.()
 }, null, 2));
@@ -20,3 +21,5 @@ console.log(JSON.stringify({
 - wait_ms_max は送信前のキュー待ちの最大値。再試行時は同じ処理の各回の待ちを合計する。送信前に中止された待ち時間は含まない。request_ms_max は送信処理開始から応答・失敗・中止までの単一試行の最大値。サーバー処理と回線を含む。elapsed_ms_max は登録から終了までの最大値。各最大値は別の処理に由来しうるので差し引かない。
 - completed は中止も含む。failed は中止を除いた最終通信失敗で、timeout / http_429 / http_503 はその内訳の一部。画面描画の成功やデータの鮮度は別に確認する。rss は通常RSS・検索・全RSS新着に限った集計。
 - 実際の失敗箇所はブラウザーの Network に出る状態コード、必要なら既存の非公開通信ログの集計と照合する。HAR、Cookie、リクエスト本文、レスポンス本文、未加工のログは共有しない。
+
+live は実行時点の共通キューの内訳。queued は送信待ち、running は通信中、retry_waiting は再試行まで待機中。oldest_wait_ms は現在の順番待ちの最長時間、longest_request_ms は現在実行中の単一試行の最長経過時間。全処理が終わると空になる。集計操作自体は通信しない。

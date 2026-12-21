@@ -221,3 +221,28 @@ console.log('PASS: D2 scheduler, priority, deduplication, CSRF, retries, lifecyc
     assert.ok(!JSON.stringify(rows).includes('widget_id'));
 }
 console.log('PASS: per-action queue and transport timing');
+
+{
+    const f = fixture(), c = f.core;
+    assert.deepStrictEqual(Object.keys(c.readLiveSnapshot()), []);
+    const jobs = ['feed.fetch','feed.fetch','traffic.status','weather.forecast'].map((action,i)=>
+        c.scheduleDashboardRead(action,{widget_id:i,query:'private-fixture'},25000,f.card(),false));
+    f.advance(750);
+    const live = c.readLiveSnapshot();
+    assert.strictEqual(live['feed.fetch'].running,2);
+    assert.strictEqual(live['traffic.status'].longest_request_ms,750);
+    assert.strictEqual(live['weather.forecast'].oldest_wait_ms,750);
+    assert.strictEqual(f.calls.length,3);
+    assert.ok(!JSON.stringify(live).includes('private-fixture'));
+    live['feed.fetch'].running = 99;
+    assert.strictEqual(c.readLiveSnapshot()['feed.fetch'].running,2);
+    f.calls[0].reject(429,'rate_limited',rateHeaders);
+    f.advance(100);
+    assert.strictEqual(c.readLiveSnapshot()['feed.fetch'].retry_waiting,1);
+    assert.strictEqual(c.readLiveSnapshot()['weather.forecast'].longest_request_ms,100);
+    jobs.forEach(j=>j.abort());
+    f.advance(2000);
+    assert.deepStrictEqual(Object.keys(c.readLiveSnapshot()), []);
+    assert.strictEqual(f.calls.length,4);
+}
+console.log('PASS: live read snapshot is passive, bounded and clears on cancellation');

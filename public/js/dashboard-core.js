@@ -146,9 +146,12 @@
         var active = 0, peak = 0, manualBurst = 0, discoveryBurst = 0, stopped = false, paused = false, pumpTimer = null;
         // Fixed labels only. No payload, widget ID, URL or request history.
         var timings = Object.create(null);
-        function measure(job, success, args) {
-            var key = scheduledReads.indexOf(job.action) >= 0 || initialReads.indexOf(job.action) >= 0
+        function timingKey(job) {
+            return scheduledReads.indexOf(job.action) >= 0 || initialReads.indexOf(job.action) >= 0
                 ? job.action : 'other';
+        }
+        function measure(job, success, args) {
+            var key = timingKey(job);
             var row = timings[key] || (timings[key] = {
                 completed:0, failed:0, cancelled:0, timeout:0, http_429:0, http_503:0,
                 wait_ms_total:0, wait_ms_max:0, elapsed_ms_max:0, request_ms_max:0
@@ -170,6 +173,29 @@
         function timingSnapshot() {
             var result = {};
             Object.keys(timings).forEach(function (key) { result[key] = Object.assign({}, timings[key]); });
+            return result;
+        }
+        // Inspect existing collections on demand, without timers or extra requests.
+        function liveSnapshot() {
+            var now = clock(), result = {};
+            function row(job) {
+                var key = timingKey(job);
+                if (!result[key]) {
+                    result[key] = {queued:0, running:0, retry_waiting:0, oldest_wait_ms:0, longest_request_ms:0};
+                }
+                return result[key];
+            }
+            pending.forEach(function (job) {
+                var item = row(job);
+                item.queued++;
+                item.oldest_wait_ms = Math.max(item.oldest_wait_ms, Math.round(now - job.enqueuedAt));
+            });
+            running.forEach(function (job) {
+                var item = row(job);
+                item.running++;
+                item.longest_request_ms = Math.max(item.longest_request_ms, Math.round(now - job.sentAt));
+            });
+            waiting.forEach(function (job) { row(job).retry_waiting++; });
             return result;
         }
         var totals = {queued:0, dispatched:0, completed:0, cancelled:0, retried:0, deduplicated:0,
@@ -357,6 +383,7 @@
         return {
             enqueue:enqueue,
             timingSnapshot:timingSnapshot,
+            liveSnapshot:liveSnapshot,
             snapshot:function () { return Object.assign({}, totals, {limit:limit, active:active,
                 pending:pending.length, retry_waiting:waiting.size, peak_active:peak}); },
             pause:function () { paused = true; },
@@ -662,6 +689,7 @@
         initialWidgetList: initialWidgetList,
         readSchedulerSnapshot: readSchedulerSnapshot,
         readTimingSnapshot: function () { return readScheduler ? readScheduler.timingSnapshot() : {}; },
+        readLiveSnapshot: function () { return readScheduler ? readScheduler.liveSnapshot() : {}; },
         createReadScheduler: createReadScheduler,
         apiRequestPromise: apiRequestPromise,
         requestStart: requestStart,
