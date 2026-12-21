@@ -13,6 +13,7 @@ const defaultFlags=["1","0","1","0","0","0","0"];
 (async()=>{
     const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
     try {
+        await require('./test_current_mail_queue_browser.js')(browser);
         for(const width of [1280,360]){
             const context=await browser.newContext({viewport:{width,height:800}});
             const page=await context.newPage(), seen=[], errors=[];

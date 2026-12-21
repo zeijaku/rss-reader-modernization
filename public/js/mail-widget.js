@@ -1320,7 +1320,8 @@
     function fetchWidget(widgetId, showErrors) {
         var $card = $('[data-dashboard-widget-type="mail"][data-dashboard-widget-id="' + String(widgetId) + '"]');
         if ($card.length === 0) { return $.Deferred().resolve().promise(); }
-        $card.attr('aria-busy', 'true');
+        $card.removeData('mail-initial-queued').data('mail-fetch-timeout', mailInteractiveTimeout)
+            .attr('aria-busy', 'true');
         $card.find('.mail-list').empty().append($('<div>').addClass('mail-loading').text('Mailを読み込んでいます'));
         $card.find('.mail-widget-refresh i').addClass('fa-spin');
         var payload = {'widget_id': String(widgetId)};
@@ -1357,9 +1358,15 @@
                 var chain = $.Deferred().resolve().promise();
                 widgets.forEach(function (widget) {
                     widgetCache[String(widget.widget_id)] = widget;
-                    var $card = makeCard(widget);
+                    var $card = makeCard(widget).data('mail-initial-queued', true);
                     insertCard($card);
-                    chain = chain.then(function () { return fetchWidget(widget.widget_id, false); });
+                    function loadNext() {
+                        // A manual search or refresh may have already claimed this card.
+                        if (!$card[0].isConnected || !$card.data('mail-initial-queued')) { return; }
+                        return fetchWidget(widget.widget_id, false);
+                    }
+                    // Keep one initial read at a time, even after another account fails.
+                    chain = chain.then(loadNext, loadNext);
                 });
             })
             .fail(function () {
