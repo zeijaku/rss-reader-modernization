@@ -11,18 +11,20 @@ final class DashboardFeedPreview
     private function __construct(
         private readonly int $owner,
         private readonly FeedCache $cache,
-        private readonly int $deadline
+        private readonly int $deadline,
+        private readonly Closure $clock
     ) {
     }
 
-    public static function start(int $owner): ?self
+    public static function start(int $owner, ?Closure $clock = null): ?self
     {
-        if ($owner <= 0 || !defined('APP_FEED_CACHE_ENABLED') || !APP_FEED_CACHE_ENABLED
-            || !function_exists('app_env_bool') || !app_env_bool('APP_FEED_PREVIEW_ENABLED', false)) {
-            return null;
-        }
         try {
-            $deadline = hrtime(true) + 15000000;
+            if ($owner <= 0 || !defined('APP_FEED_CACHE_ENABLED') || !APP_FEED_CACHE_ENABLED
+                || !function_exists('app_env_bool') || !app_env_bool('APP_FEED_PREVIEW_ENABLED', false)) {
+                return null;
+            }
+            $clock ??= static fn (): int => hrtime(true);
+            $deadline = $clock() + 15000000;
             // Never display unfiltered titles when rules are active or cannot be checked.
             require_once dirname(__DIR__) . '/rss_rule.php';
             $stmt = conn_db()->prepare('SELECT COUNT(*) FROM ' . rss_rule_table_identifier()
@@ -31,7 +33,7 @@ final class DashboardFeedPreview
                 return null;
             }
             return new self($owner, new FeedCache((string) APP_FEED_CACHE_DIR,
-                (int) APP_FEED_CACHE_TTL_SECONDS, (int) APP_HTTP_MAX_BYTES), $deadline);
+                (int) APP_FEED_CACHE_TTL_SECONDS, (int) APP_HTTP_MAX_BYTES), $deadline, $clock);
         } catch (Throwable) {
             return null;
         }
@@ -39,7 +41,7 @@ final class DashboardFeedPreview
 
     public function rows(int $id, string $url, int $limit): string
     {
-        if ($this->remaining-- <= 0 || hrtime(true) >= $this->deadline) {
+        if ($this->remaining-- <= 0 || ($this->clock)() >= $this->deadline) {
             return '';
         }
         try {
