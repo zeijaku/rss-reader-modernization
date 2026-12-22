@@ -296,6 +296,58 @@ m1g_res_check(is_int($mode) && (($mode & 0077) === 0), 'state file has no group 
 $leftovers = glob(dirname($stateCache->statePath($source)) . '/.feed-state-*') ?: [];
 m1g_res_check($leftovers === [], 'state writes leave no temporary files');
 
+// Force the lock-timeout path without sleep or scheduling assumptions.
+// Publish a retry state on the second cache read (after the first backoff check).
+foreach (['transient_error', 'permanent_error', 'retry_disabled', 'no_state', 'expired_stale'] as $scenario) {
+    $raceNow = 10000;
+    $readCount = 0;
+    $armed = false;
+    $raceCache = null;
+    $raceClock = static function () use (&$raceNow, &$readCount, &$armed, &$raceCache, $source, $scenario): int {
+        if ($armed && ++$readCount === 3 && $scenario !== 'no_state') {
+            $kind = $scenario === 'permanent_error' ? 'permanent_error' : 'transient_error';
+            $raceCache->writeState($source, [
+                'schema' => 1, 'source_key' => $raceCache->cacheKey($source),
+                'last_attempt_at' => $raceNow, 'last_success_at' => 9900,
+                'last_result' => $kind, 'last_http_status' => $kind === 'permanent_error' ? 404 : 503,
+                'last_error_code' => 'http_status', 'consecutive_failures' => 1,
+                'next_retry_at' => $raceNow + 300,
+            ]);
+        }
+        return $raceNow;
+    };
+    $raceCache = new FeedCache($tmp . '/lock-race-' . $scenario, 10, 4096, $raceClock);
+    $raceNow = 9900;
+    m1g_res_check($raceCache->writeSuccessfulFetch($source, m1g_res_ok('VALID:race', $source->url)), 'seed ' . $scenario);
+    $raceNow = 10000;
+    $held = $raceCache->acquireLock($source, 0);
+    m1g_res_check($held !== null, 'fixture holds feed lock');
+    $raceTransport = new M1gResTransport([m1g_res_ok('VALID:bypass', $source->url)]);
+    $raceParser = new M1gResParser();
+    $race = new FeedFetchService($raceTransport, $raceParser, $raceCache, true, 0, true,
+        $scenario !== 'retry_disabled', 3600, true, $scenario === 'expired_stale' ? 50 : 86400);
+    $armed = true;
+    try {
+        $result = $race->load($source);
+    } finally {
+        $armed = false;
+        $held?->release();
+    }
+    if ($scenario === 'transient_error') {
+        m1g_res_check(($result['cache_status'] ?? '') === FeedFetchService::CACHE_STALE
+            && $raceTransport->calls === 0, 'lock timeout respects newly published transient retry window');
+    } elseif ($scenario === 'permanent_error' || $scenario === 'expired_stale') {
+        m1g_res_check(($result['fetch']['error_code'] ?? '') === 'retry_backoff'
+            && $raceTransport->calls === 0, 'lock timeout respects ' . $scenario . ' without showing stale');
+    } else {
+        m1g_res_check(($result['cache_status'] ?? '') === FeedFetchService::CACHE_BYPASS
+            && $raceTransport->calls === 1, 'original bypass retained for ' . $scenario);
+    }
+    m1g_res_check($raceParser->calls === ($raceTransport->calls === 0 ? 1 : 2)
+        && $raceCache->read($source)?->body === 'VALID:race',
+        'unchanged stale body parsed once; unlocked bypass does not overwrite cache');
+}
+
 if ($failures !== []) {
     fwrite(STDERR, sprintf("%d of %d M1-G resilience checks failed.\n", count($failures), $checks));
     exit(1);

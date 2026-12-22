@@ -102,9 +102,17 @@ final class FeedFetchService
             }
         }
         if ($lock === null) {
-            [$cached] = $this->loadFreshCache($source);
+            [$cached, $expired] = $this->loadFreshCache($source);
             if ($cached !== null) {
                 return $cached;
+            }
+            // Another worker may have recorded a failure just before our lock
+            // deadline. Respect its retry window and use the latest cache,
+            // even when the lock itself could not be acquired.
+            $stale = $this->loadStaleCache($source, $expired, $stale);
+            $backoff = $this->loadBackoffResult($source, $stale, true);
+            if ($backoff !== null) {
+                return $backoff;
             }
             return $this->fetchAndParse($source, self::CACHE_BYPASS, false, $stale, false);
         }
@@ -188,7 +196,7 @@ final class FeedFetchService
     }
 
     /** @param array{entry:FeedCacheEntry,feed:array<string,mixed>}|null $stale @return array<string,mixed>|null */
-    private function loadBackoffResult(FeedSource $source, ?array $stale): ?array
+    private function loadBackoffResult(FeedSource $source, ?array $stale, bool $afterUnavailableLock = false): ?array
     {
         if (!$this->retryEnabled || $this->cache === null) {
             return null;
@@ -202,6 +210,13 @@ final class FeedFetchService
             return null;
         }
 
+        if (class_exists('AppCommunicationLog', false) && AppCommunicationLog::active()) {
+            try {
+                AppCommunicationLog::feedRetryWait($afterUnavailableLock);
+            } catch (Throwable) {
+                // Observation cannot change retry or stale-cache policy.
+            }
+        }
         if ($state['last_result'] === 'transient_error' && $this->canUseStale($stale)) {
             return $this->staleResult($stale);
         }

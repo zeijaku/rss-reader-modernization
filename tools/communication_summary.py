@@ -28,6 +28,7 @@ ACTIONS |= {"http." + label for label in (
 OUTCOMES = {"success", "failure", "unclassified", "http_success", "http_failure"}
 CACHE = {"unknown", "hit", "miss", "revalidated", "stale", "disabled", "bypass", "mixed"}
 FEED_METRICS = ("feed_samples", "feed_failed", "feed_cache_hit", "feed_cache_stale", "feed_cache_miss",
+                "feed_cache_bypass", "feed_retry_wait", "feed_lock_retry_wait",
                 "feed_parse_failed", "feed_ms_total", "transport_count", "transport_ms_total",
                 "transport_429", "transport_5xx", "cache_lock_count", "cache_lock_ms_total", "cache_lock_unavailable")
 ERRORS = {
