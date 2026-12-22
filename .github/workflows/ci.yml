@@ -62,6 +62,17 @@ jobs:
           RSS_DEPENDENCY_AUDIT_TOKEN: ${{ github.token }}
         run: python3 tools/audit_vendored_dependencies.py
 
+      - name: Retain verified test runtime for the dashboard trial
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 237 && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rss-dashboard-trial-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/package/rss-reader-modernization-*.zip
+            ${{ runner.temp }}/package/rss-reader-modernization-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
   regression:
     name: PHP ${{ matrix.php }} regression
     runs-on: ubuntu-latest
