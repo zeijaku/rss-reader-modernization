@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
           php-version: '8.4'
@@ -62,14 +63,57 @@ jobs:
           RSS_DEPENDENCY_AUDIT_TOKEN: ${{ github.token }}
         run: python3 tools/audit_vendored_dependencies.py
 
+      - name: Build and verify separately versioned dashboard preview
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 237 && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          TRIAL_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Keep the normal runtime test and all release gates above intact.
+          # Only this temporary archive receives the preview version markers.
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/dashboard-preview-source"
+          mkdir -p "$source_dir"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$TRIAL_HEAD^{tree}")"
+          git archive "$TRIAL_HEAD" | tar -xf - -C "$source_dir"
+          BASE_VERSION="$(php -r 'require "app/version.php"; echo APP_VERSION;')"
+          IFS=. read -r major minor patch <<< "$BASE_VERSION"
+          RELEASE="$major.$minor.$((patch + 1))"
+          PREVIEW="$RELEASE-dev.1"
+          sed -i -e "s/^const APP_VERSION = '.*';$/const APP_VERSION = '$PREVIEW';/" \
+            -e "s/^const APP_VERSION_LABEL = '.*';$/const APP_VERSION_LABEL = 'RSS Reader Modernization $PREVIEW';/" \
+            -e "s/^const APP_ASSET_REVISION = '.*';$/const APP_ASSET_REVISION = '$PREVIEW';/" \
+            "$source_dir/app/version.php"
+          {
+            printf '# RSS Reader Modernization %s\n\n正式Releaseではありません。PR #237 dashboard performance trial.\n\n' "$PREVIEW"
+            printf 'Source commit: %s\n\n' "$TRIAL_HEAD"
+            printf '既存 %s から追加SQLなし。既存設定・DB・private varを保持。先行表示は既定で無効。詳しくは docs/dashboard-read-timing.md。\n\n' "$BASE_VERSION"
+            printf '以下は基準正式版のRelease Notesです。\n\n'
+            cat "$source_dir/RELEASE_NOTES.md"
+          } > "$RUNNER_TEMP/dashboard-preview-notes.md"
+          mv "$RUNNER_TEMP/dashboard-preview-notes.md" "$source_dir/RELEASE_NOTES.md"
+          output="$RUNNER_TEMP/dashboard-preview"
+          python3 "$source_dir/tools/build_release_package.py" --release "$RELEASE" --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$output"
+          zip="$output/rss-reader-modernization-$RELEASE-preview.zip"
+          python3 "$source_dir/tools/verify_release_package.py" --release "$RELEASE" --require-mail-dependencies "$zip" "$zip.sha256"
+          unzip -q "$zip" -d "$RUNNER_TEMP/dashboard-preview-extracted"
+          export RSS_RUNTIME_TEST_ROOT="$RUNNER_TEMP/dashboard-preview-extracted/rss-reader-modernization-$RELEASE-preview"
+          test "$(php -r 'require $argv[1]."/app/version.php"; echo APP_ASSET_REVISION;' "$RSS_RUNTIME_TEST_ROOT")" = "$PREVIEW"
+          composer check-platform-reqs --working-dir="$RSS_RUNTIME_TEST_ROOT" --no-dev
+          cmp tools/mail-runtime/composer.lock "$RSS_RUNTIME_TEST_ROOT/composer.lock"
+          php -r 'require $argv[1]."/vendor/autoload.php"; require $argv[1]."/app/mail/mail_client.php"; if (!mail_client_available() || !class_exists("AppMailPinnedImapStream")) exit(1);' "$RSS_RUNTIME_TEST_ROOT"
+          php -r 'require $argv[1]."/app/auth.php"; if (!auth_common_password_is_blocked("passwordpassword")) exit(1);' "$RSS_RUNTIME_TEST_ROOT"
+          python3 tests/test_current_memo_http.py
+          python3 tests/test_current_disaster_http.py
+          php tests/test_current_mail_imap_stream.php
+
       - name: Retain verified test runtime for the dashboard trial
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 237 && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: rss-dashboard-trial-${{ github.event.pull_request.head.sha }}
           path: |
-            ${{ runner.temp }}/package/rss-reader-modernization-*.zip
-            ${{ runner.temp }}/package/rss-reader-modernization-*.zip.sha256
+            ${{ runner.temp }}/dashboard-preview/rss-reader-modernization-*.zip
+            ${{ runner.temp }}/dashboard-preview/rss-reader-modernization-*.zip.sha256
           if-no-files-found: error
           retention-days: 7
 
