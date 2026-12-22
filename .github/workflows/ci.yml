@@ -174,6 +174,7 @@ jobs:
           node tests/test_current_memo_management_browser.js
           node tests/test_current_memo_integration_browser.js
           node tests/test_current_dashboard_read_scheduler_browser.js
+          node tests/measure_feed_preview_browser.js
           node tests/test_current_dashboard_bundle_browser.js
           node tests/test_current_dashboard_initial_reads_browser.js
           node tests/test_current_traffic_card_browser.js
