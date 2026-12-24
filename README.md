@@ -9,8 +9,10 @@
 
 ## Stable Release
 
-**Stable release:** `RSS Reader Modernization 1.60.0`
-Release tag: `v1.60.0`
+**Stable release:** `RSS Reader Modernization 1.60.1`
+Release tag: `v1.60.1`
+
+Version 1.60.1ではRSSの再解析を減らし、メールの初期取得で障害が起きても後続カードを読み込めるようにしました。見出しの先行表示は初期無効です。PHP 8.3以上。V1.60.0から追加Migration・必須Configなし。[更新手順](docs/update.md#v1601-正式版へ更新)。
 
 Version 1.60.0はDisaster Widgetを追加します。気象庁公開XMLの地震・津波・気象警報・土砂災害・指定河川洪水予報・台風・火山・その他防災情報を、47都道府県の展開ツリー・地域名検索から最大10の公式地域と全8カテゴリを選択表示します。共有Cache、訂正・解除・取消の区別、地域優先、取得履歴、将来の音声用構造化データに対応します。未取得・期限経過・取得制限を安全と判断しません。緊急地震速報、実測河川水位・自治体避難情報の直接取得、音声再生は対象外です。V1.59.0から追加Migration・必須Config・依存関係変更なし。PHP 8.3以上。[更新手順](docs/update.md#v1600-正式版へ更新)。
 
