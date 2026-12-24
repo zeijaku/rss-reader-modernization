@@ -9,8 +9,10 @@
 
 ## Stable Release
 
-**Stable release:** `RSS Reader Modernization 1.60.1`
-Release tag: `v1.60.1`
+**Stable release:** `RSS Reader Modernization 1.61.0`
+Release tag: `v1.61.0`
+
+Version 1.61.0はDashboardに共通音声操作を追加します。日本語の音声認識・読み上げ、文字入力、Weather／Traffic／Disaster・Calendar・Task・Mail・RSS・Stockの照会、対応Widgetの更新・表示、確認付きTab切替に対応します。最大3件の読み取り専用複合照会、短時間の日時条件継承、端末内認識の選択、自動確定・自動読み上げ（初期値OFF）を追加。GPT Widgetの音声入力は従来の仕様を維持します。認識と読み上げの端末内設定は独立し、Browser対応が必要です。新規AI API呼出し・音声履歴保存・自動マイク開始・緊急音声配信はありません。V1.60.1から追加Migration・必須Configなし。依存関係はV1.60.1を維持します。PHP 8.3以上。[更新手順](docs/update.md#v1610-正式版へ更新)、[命令仕様](docs/voice-command-parser.md)を参照してください。
 
 Version 1.60.1ではRSSの再解析を減らし、メールの初期取得で障害が起きても後続カードを読み込めるようにしました。見出しの先行表示は初期無効です。PHP 8.3以上。V1.60.0から追加Migration・必須Configなし。[更新手順](docs/update.md#v1601-正式版へ更新)。
 

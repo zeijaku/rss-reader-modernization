@@ -47,7 +47,7 @@
                 <textarea class="form-control" id="openai-prompt-<?php echo $widgetId; ?>" data-openai-prompt rows="2" placeholder="GPTにメッセージを送る" aria-describedby="openai-status-<?php echo $widgetId; ?>" disabled required></textarea>
                 <input type="file" data-openai-file accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.log,.md,.csv,.json,.php,.js,.py,.html,.css,.sql,.ps1,.sh,.yaml,.yml" hidden>
                 <button type="button" class="btn btn-outline-secondary" data-openai-attach aria-label="ファイルを添付" title="ファイルを添付（送信時にOpenAIへ渡されます。機密情報に注意）" disabled><i class="fas fa-paperclip" aria-hidden="true"></i></button>
-                <button type="button" class="btn btn-outline-secondary" data-openai-mic aria-label="音声入力" title="音声入力" aria-pressed="false" disabled><i class="fas fa-microphone" aria-hidden="true"></i></button>
+                <button type="button" class="btn btn-outline-secondary" data-openai-mic aria-label="音声入力" title="音声入力（ブラウザーの音声サービスに送信される場合があります）" aria-pressed="false" disabled><i class="fas fa-microphone" aria-hidden="true"></i></button>
                 <button type="submit" class="btn btn-primary" data-openai-send disabled><i class="fas fa-paper-plane me-1" aria-hidden="true"></i>送信</button>
                 <div class="openai-widget-attachment" data-openai-attachment hidden>
                     <span data-openai-attachment-name title="このファイルは送信時にOpenAIへ渡されます。機密情報に注意してください。"></span>

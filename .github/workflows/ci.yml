@@ -131,7 +131,7 @@ jobs:
   calendar_transfer_browser:
     name: Calendar transfer desktop/mobile browser
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -175,6 +175,9 @@ jobs:
           node tests/test_current_account_tabs_browser.js
           node tests/test_current_notification_links_browser.js
           node tests/test_current_openai_chat_browser.js
+          node tests/test_current_voice_assistant_browser.js
+          node tests/test_current_ui_readability_browser.js
+          node tests/test_current_settings_tabs_browser.js
           node tests/test_current_article_openai_browser.js
           node tests/test_current_openai_drawer_browser.js
 
@@ -182,7 +185,7 @@ jobs:
   calendar_transfer_mariadb:
     name: Calendar transfer MariaDB migration
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -190,10 +193,36 @@ jobs:
           persist-credentials: false
       - name: Install MariaDB server tools
         run: |
-          if ! command -v mariadbd >/dev/null 2>&1 || ! command -v mariadb-install-db >/dev/null 2>&1; then
+          if ! command -v mariadbd >/dev/null 2>&1 || ! command -v mariadb-install-db >/dev/null 2>&1 || ! command -v mariadb >/dev/null 2>&1; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends mariadb-server
           fi
+      - name: Verify remaining MariaDB contracts without optional-tool skips
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v mariadbd
+          command -v mariadb-install-db
+          command -v mariadb
+          failures=0
+          for test in \
+            test_current_fresh_install_schema_mariadb.sh \
+            test_current_feed_category_mariadb.sh \
+            test_v1_33_d_mariadb_migration.sh \
+            test_v1_44_a_calendar_source_mariadb.sh \
+            test_v1_44_b_calendar_location_mariadb.sh \
+            test_current_calendar_deadline_mariadb.sh; do
+            echo "== $test =="
+            if ! sh "tests/$test" 2>&1 | tee "$RUNNER_TEMP/$test.log"; then
+              echo "Failed: $test" >&2
+              failures=$((failures+1))
+            elif grep -Eq 'SKIP [1-9][0-9]*|SKIP:' "$RUNNER_TEMP/$test.log" || ! grep -Eq 'RESULT: PASS [1-9][0-9]* / FAIL 0 / SKIP 0' "$RUNNER_TEMP/$test.log"; then
+              echo "Missing successful result or unexpected skip: $test" >&2
+              failures=$((failures+1))
+            fi
+          done
+          echo "MariaDB additional contracts failed: $failures / 6"
+          test "$failures" -eq 0
       - name: Verify fresh schema and repeatable Migration 037
         env:
           REQUIRE_CALENDAR_TRANSFER_MARIADB: '1'
@@ -373,8 +402,9 @@ jobs:
 
   p2d_release_readiness:
     name: Generic final release source and package dry run
-    needs: [regression, p2b_apache_probe]
-    if: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'release/') || startsWith(github.event.pull_request.title, 'Release ')) }}
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    # Opt-in package verification on a draft review PR; no publishing or tag creation.
+    if: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'release/') || startsWith(github.event.pull_request.title, 'Release ') || contains(github.event.pull_request.labels.*.name, 'package-dry-run')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -2667,5 +2697,58 @@ jobs:
         with:
           name: RSS_Reader_V1.56.0-dev.17_d7_audit_review_packages
           path: ${{ runner.temp }}/dev17-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  voice_dev7_preview:
+    name: Verify 1.61.0-dev.7 device preview
+    needs: [runtime_php83, regression, calendar_transfer_browser, calendar_transfer_mariadb, p2b_apache_probe]
+    if: github.event_name == 'pull_request' && github.head_ref == 'integration/v1.61.0-dev.7' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, simplexml, intl, openssl, xml, dom, iconv
+          tools: composer:v2
+          coverage: none
+      - name: Package and verify the exact tested tree with preview markers
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$SOURCE_SHA^{tree}")"
+          bash tools/build_mail_dependencies.sh "$RUNNER_TEMP/mail"
+          mkdir "$RUNNER_TEMP/source"
+          git archive "$SOURCE_SHA" | tar -xf - -C "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          sed -i 's/1\.61\.0/1.61.0-dev.7/g' app/version.php
+          sed -i '1s/1\.61\.0/1.61.0-dev.7/;1a 正式Releaseではありません。V1.60.1と音声機能の実機確認用です。' RELEASE_NOTES.md
+          sed -i 's/Asset Revision 1\.61\.0を/Asset Revision 1.61.0-dev.7を/g' RELEASE_NOTES.md
+          out="$RUNNER_TEMP/device"
+          python3 tools/build_release_package.py --release 1.61.0 --mode preview --mail-dependencies-dir "$RUNNER_TEMP/mail" --output-dir "$out"
+          zip="$out/rss-reader-modernization-1.61.0-preview.zip"
+          python3 tools/verify_release_package.py --release 1.61.0 --require-mail-dependencies "$zip" "$zip.sha256" > "$RUNNER_TEMP/verify.txt" || { tail -30 "$RUNNER_TEMP/verify.txt"; exit 1; }
+          unzip -q "$zip" -d "$RUNNER_TEMP/unpacked"
+          export RSS_RUNTIME_TEST_ROOT="$RUNNER_TEMP/unpacked/rss-reader-modernization-1.61.0-preview"
+          composer check-platform-reqs --working-dir="$RSS_RUNTIME_TEST_ROOT" --no-dev
+          cmp tools/mail-runtime/composer.lock "$RSS_RUNTIME_TEST_ROOT/composer.lock"
+          php -r 'require $argv[1]."/app/version.php"; if(APP_VERSION !== "1.61.0-dev.7" || APP_ASSET_REVISION !== APP_VERSION) exit(1);' "$RSS_RUNTIME_TEST_ROOT"
+          python3 tests/test_current_memo_http.py
+          python3 tests/test_current_disaster_http.py
+          php tests/test_current_mail_imap_stream.php
+          cd "$out"
+          sha256sum -c rss-reader-modernization-1.61.0-preview.zip.sha256
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: voice-dev7-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/device/rss-reader-modernization-1.61.0-preview.zip
+            ${{ runner.temp }}/device/rss-reader-modernization-1.61.0-preview.zip.sha256
           if-no-files-found: error
           retention-days: 14

@@ -97,6 +97,9 @@ v124e_check(str_contains($pdo->lastSql, 's.stock_processed = 1') && str_contains
 v124e_check(str_contains($pdo->lastSql, 'stock_tag_map') && str_contains($pdo->lastSql, 'map_tag_id = :filter_tag_id'), 'count query keeps search/Tag filters alongside state filters');
 v124e_check(($pdo->lastParams[':owner'] ?? null) === 10 && ($pdo->lastParams[':filter_tag_id'] ?? null) === 7, 'count query keeps owner and Tag parameters');
 
+count_stock(10, '', null, false);
+v124e_check($pdo->lastSql === 'SELECT COUNT(*) FROM ig_content_stock s WHERE s.stock_flag = 0 AND s.stock_owner = :owner', 'Voice count includes archived and ignores request filters');
+v124e_check($pdo->lastParams === [':owner' => 10], 'Voice count binds only session owner');
 search_stock(10, 'needle', 'oldest', 20, 20, 7);
 v124e_check(str_contains($pdo->lastSql, 's.stock_processed = 1') && str_contains($pdo->lastSql, 's.stock_archived = 0'), 'list query applies state predicates');
 v124e_check(str_contains($pdo->lastSql, 'ORDER BY stock_id ASC LIMIT 20 OFFSET 20'), 'list query keeps allowlisted sort and pagination');

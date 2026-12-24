@@ -314,6 +314,14 @@ with tempfile.TemporaryDirectory(prefix="rss-d3-auth-") as tmp:
             check(db.execute("SELECT * FROM ig_remote_connection ORDER BY 1").fetchall()==remote_before,"foreign remote action changed connection")
             check(db.execute("SELECT * FROM ig_mail_account ORDER BY 1").fetchall()==mail_before,"foreign mail action changed account")
             check(db.execute("SELECT * FROM ig_user_file ORDER BY 1").fetchall()==files_before,"foreign library action changed file")
+        # Count only the authenticated owner's saved articles, regardless of request filters.
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            db.execute("INSERT INTO ig_content_stock (stock_id,stock_owner,stock_flag,stock_archived) VALUES (3,42,0,1)")
+            db.execute("INSERT INTO ig_content_stock (stock_id,stock_owner,stock_flag) VALUES (4,99,1)")
+        check(api(port,"stock.count",b,{"owner_id":"42","user_id":"42","archive":"archived"},200)["data"]=={"count":1},"Stock count leaked foreign or deleted rows")
+        check(api(port,"stock.count",a,{"owner_id":"99"},200)["data"]=={"count":2},"Stock count omitted archived owned row")
+        with sqlite3.connect(root/"fixture.sqlite") as db:
+            db.execute("DELETE FROM ig_content_stock WHERE stock_id IN (3,4)")
         # Mixed owned/foreign IDs must not partially update even the owned row.
         api(port,"stock.state.list",b,{"stock_ids[]":["1","2"]},404,"not_found")
         api(port,"stock.state.bulk",b,{"stock_ids[]":["1","2"],"state":"important","value":"1"},404,"not_found")
