@@ -31,6 +31,17 @@ php tools/healthcheck.php
 
 Production serverでLocal変更がある場合は、その内容を確認するまで更新を進めません。
 
+## V1.60.1 正式版へ更新
+
+V1.60.0からの追加Migration・必須設定変更はありません。PHP 8.3以上が必要です。
+
+1. DB・非公開設定・鍵・ユーザーファイルをバックアップし、Runtime ZIPのSHA-256を確認します。
+2. 展開先を分け、更新されたメール依存ライブラリを含むRuntime一式を入れ替えます。既存の設定とデータを引き継ぎます。
+3. バージョンとAsset Revisionがともに1.60.1であること、通常RSS・Search Feed・全RSS新着・Mailの初期表示と手動更新を確認します。
+4. 見出し先行表示は初期無効です。試用時に環境変数 APP_FEED_PREVIEW_ENABLED=1 を指定した場合は、未設定または0で無効に戻せます。
+
+問題があれば[切り分け手順](dashboard-read-timing.md)を参照し、必要に応じて[旧版一式に戻します](rollback.md)。
+
 ## V1.60.0 正式版へ更新
 
 1. PHP 8.3以上、64-bit PHP、curl・SimpleXML・mbstring、現在VersionとMigration状況を確認。V1.59.0から追加SQL・必須Config・依存関係変更なし。旧Versionからは未適用Migrationを順番に適用し、既存DBへschema.sqlを再実行しません。

@@ -81,12 +81,12 @@ final class FeedFetchService
             return $this->fetchAndParse($source, self::CACHE_DISABLED, false, null, false);
         }
 
-        $cached = $this->loadFreshCache($source);
+        [$cached, $expired] = $this->loadFreshCache($source);
         if ($cached !== null) {
             return $cached;
         }
 
-        $stale = $this->loadStaleCache($source);
+        $stale = $this->loadStaleCache($source, $expired);
         $backoff = $this->loadBackoffResult($source, $stale);
         if ($backoff !== null) {
             return $backoff;
@@ -102,21 +102,29 @@ final class FeedFetchService
             }
         }
         if ($lock === null) {
-            $cached = $this->loadFreshCache($source);
+            [$cached, $expired] = $this->loadFreshCache($source);
             if ($cached !== null) {
                 return $cached;
+            }
+            // Another worker may have recorded a failure just before our lock
+            // deadline. Respect its retry window and use the latest cache,
+            // even when the lock itself could not be acquired.
+            $stale = $this->loadStaleCache($source, $expired, $stale);
+            $backoff = $this->loadBackoffResult($source, $stale, true);
+            if ($backoff !== null) {
+                return $backoff;
             }
             return $this->fetchAndParse($source, self::CACHE_BYPASS, false, $stale, false);
         }
 
         try {
             // Lock待ちの間に別processが更新している可能性があるため再確認する。
-            $cached = $this->loadFreshCache($source);
+            [$cached, $expired] = $this->loadFreshCache($source);
             if ($cached !== null) {
                 return $cached;
             }
 
-            $stale = $this->loadStaleCache($source);
+            $stale = $this->loadStaleCache($source, $expired, $stale);
             $backoff = $this->loadBackoffResult($source, $stale);
             if ($backoff !== null) {
                 return $backoff;
@@ -132,42 +140,50 @@ final class FeedFetchService
         }
     }
 
-    /** @return array<string,mixed>|null */
-    private function loadFreshCache(FeedSource $source): ?array
+    /** @return array{0:?array<string,mixed>,1:?FeedCacheEntry} Fresh result or unparsed expired entry. */
+    private function loadFreshCache(FeedSource $source): array
     {
         if ($this->cache === null) {
-            return null;
+            return [null, null];
         }
 
-        $entry = $this->cache->readFresh($source);
+        [$entry, $expired] = $this->cache->readByFreshness($source);
         if ($entry === null) {
-            return null;
+            return [null, $expired];
         }
 
         $feed = $this->parser->parse_start($entry->body, $source->url, true);
         if ($feed === []) {
             $this->cache->delete($source);
-            return null;
+            return [null, null];
         }
 
-        return [
+        return [[
             'ok' => true,
             'cache_status' => self::CACHE_HIT,
             'result_feed' => $feed,
             'effective_url' => $entry->effectiveUrl,
-        ];
+        ], null];
     }
 
-    /** @return array{entry:FeedCacheEntry,feed:array<string,mixed>}|null */
-    private function loadStaleCache(FeedSource $source): ?array
+    /**
+     * @param array{entry:FeedCacheEntry,feed:array<string,mixed>}|null $previous
+     * @return array{entry:FeedCacheEntry,feed:array<string,mixed>}|null
+     */
+    private function loadStaleCache(FeedSource $source, ?FeedCacheEntry $entry, ?array $previous = null): ?array
     {
         if ($this->cache === null) {
             return null;
         }
 
-        $entry = $this->cache->readStale($source);
         if ($entry === null) {
             return null;
+        }
+
+        // Re-read under lock for current validators and timestamps. Parsing only
+        // depends on body and source URL within this one load operation.
+        if ($previous !== null && $previous['entry']->body === $entry->body) {
+            return ['entry' => $entry, 'feed' => $previous['feed']];
         }
 
         $feed = $this->parser->parse_start($entry->body, $source->url, true);
@@ -180,7 +196,7 @@ final class FeedFetchService
     }
 
     /** @param array{entry:FeedCacheEntry,feed:array<string,mixed>}|null $stale @return array<string,mixed>|null */
-    private function loadBackoffResult(FeedSource $source, ?array $stale): ?array
+    private function loadBackoffResult(FeedSource $source, ?array $stale, bool $afterUnavailableLock = false): ?array
     {
         if (!$this->retryEnabled || $this->cache === null) {
             return null;
@@ -194,6 +210,13 @@ final class FeedFetchService
             return null;
         }
 
+        if (class_exists('AppCommunicationLog', false) && AppCommunicationLog::active()) {
+            try {
+                AppCommunicationLog::feedRetryWait($afterUnavailableLock);
+            } catch (Throwable) {
+                // Observation cannot change retry or stale-cache policy.
+            }
+        }
         if ($state['last_result'] === 'transient_error' && $this->canUseStale($stale)) {
             return $this->staleResult($stale);
         }

@@ -133,6 +133,30 @@ register_shutdown_function(static fn () => m1f_cache_remove($tmp));
 $source = m1f_cache_source();
 $clock = 1000;
 $clockFn = static function () use (&$clock): int { return $clock; };
+require_once $root . '/app/view/feed_preview.php';
+$previewCache = new FeedCache($tmp . '/preview', 60, 4096, $clockFn);
+$previewParser = new M1fCacheParser();
+$previewPath = $previewCache->cachePath($source);
+$previewRead = static fn (): string => DashboardFeedPreview::readRows($previewCache, $source, $previewParser, 4096, 1);
+m1f_cache_check($previewRead() === '', 'Missing preview is optional');
+$previewCache->writeSuccessfulFetch($source, m1f_cache_200('VALID:<img onerror="x">', $source->url));
+$previewOriginal = file_get_contents($previewPath);
+$clock = 1300;
+$previewHtml = $previewRead();
+m1f_cache_check(str_contains($previewHtml, '&lt;img') && !str_contains($previewHtml, '<img')
+    && str_contains($previewHtml, 'data-feed-preview') && file_get_contents($previewPath) === $previewOriginal,
+    'Preview escapes cached titles and leaves the file unchanged');
+$clock = 1301;
+m1f_cache_check($previewRead() === '', 'Preview expires after five minutes');
+$clock = 999;
+m1f_cache_check($previewRead() === '', 'Future preview rejected');
+$clock = 1000;
+foreach (['{', str_repeat(' ', 98305), str_replace('feed.example.test', 'other.example.test', (string) $previewOriginal)] as $bad) {
+    file_put_contents($previewPath, $bad);
+    m1f_cache_check($previewRead() === '' && file_get_contents($previewPath) === $bad, 'Invalid preview skipped without deletion');
+}
+m1f_cache_check($previewParser->calls === 1, 'Only eligible preview reaches parser');
+
 $cache = new FeedCache($tmp . '/main', 60, 4096, $clockFn);
 $transport = new M1fCacheTransport([
     m1f_cache_200('VALID:one', 'https://cdn.example.test/final.xml', '"v1"', 'Sat, 01 Aug 2026 06:00:00 GMT'),
@@ -149,11 +173,17 @@ m1f_cache_check($entry instanceof FeedCacheEntry && $entry->etag === '"v1"' && $
 m1f_cache_check($entry?->bodyFetchedAt === 1000 && $entry?->validatedAt === 1000, 'initial body and validation timestamps are equal');
 
 $clock = 1059;
+[$current, $expired] = $cache->readByFreshness($source);
+m1f_cache_check($current?->body === 'VALID:one' && $expired === null, 'fresh snapshot never yields a stale candidate');
 $fresh = $service->load($source);
 m1f_cache_check(($fresh['cache_status'] ?? '') === FeedFetchService::CACHE_HIT && $transport->calls === 1, 'fresh cache avoids all HTTP communication');
 
 $clock = 1060;
+[$current, $expired] = $cache->readByFreshness($source);
+m1f_cache_check($current === null && $expired?->body === 'VALID:one', 'exact TTL boundary yields only an expired candidate');
+$before304 = $parser->calls;
 $revalidated = $service->load($source);
+m1f_cache_check($parser->calls === $before304 + 1, 'unchanged stale body is parsed once across lock acquisition');
 m1f_cache_check(($revalidated['ok'] ?? false) === true && ($revalidated['cache_status'] ?? '') === FeedFetchService::CACHE_REVALIDATED, 'stale cache accepts HTTP 304 and reuses its body');
 m1f_cache_check(($revalidated['result_feed']['item'][0]['title'] ?? '') === 'Item one', 'HTTP 304 returns the previously parsed Feed content');
 m1f_cache_check(($transport->validators[1]['resource_url'] ?? '') === 'https://cdn.example.test/final.xml', 'conditional request is scoped to the previous effective URL');
@@ -233,6 +263,35 @@ $badParser = new M1fCacheParser();
 $badResult = (new FeedFetchService($badTransport, $badParser, $badCache, true, 500, true))->load($source);
 m1f_cache_check(($badResult['ok'] ?? false) === true && $badTransport->validators[0] === [], 'unparsable stale body is deleted and refreshed without validators');
 m1f_cache_check($badParser->calls === 2, 'unparsable stale body and replacement body are each parsed once');
+
+// Simulate replacement between the pre-lock parse and the locked re-read.
+foreach (['same', 'changed'] as $case) {
+    $swapClock = 7000;
+    $swapCache = new FeedCache($tmp . '/swap-' . $case, 60, 4096,
+        static function () use (&$swapClock): int { return $swapClock; });
+    $swapCache->writeSuccessfulFetch($source, m1f_cache_200('VALID:same', $source->url, '"old"'));
+    $swapClock += 60;
+    $swapParser = new class extends M1fCacheParser {
+        public Closure $swap;
+        public function parse_start(mixed $contents, ?string $sourceUrl = null, bool $includeIdentity = false): array
+        {
+            $feed = parent::parse_start($contents, $sourceUrl, $includeIdentity);
+            if ($this->calls === 1) {
+                ($this->swap)();
+            }
+            return $feed;
+        }
+    };
+    $swapParser->swap = static function () use ($source, $case, $swapCache, &$swapClock): void {
+        $swapCache->writeSuccessfulFetch($source, m1f_cache_200('VALID:' . $case, $source->url, '"new"'));
+        $swapClock += 60;
+    };
+    $swapTransport = new M1fCacheTransport([m1f_cache_304($source->url)]);
+    $swapped = (new FeedFetchService($swapTransport, $swapParser, $swapCache, true, 500, true))->load($source);
+    m1f_cache_check(($swapTransport->validators[0]['etag'] ?? '') === '"new"', 'locked metadata wins for ' . $case . ' body');
+    m1f_cache_check(($swapped['result_feed']['item'][0]['title'] ?? '') === 'Item ' . $case
+        && $swapParser->calls === ($case === 'same' ? 1 : 2), 'parse again only for changed bytes: ' . $case);
+}
 
 // Invalid validator data in schema 2 invalidates the cache envelope.
 $invalidClock = 6000;

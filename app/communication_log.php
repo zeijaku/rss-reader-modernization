@@ -153,6 +153,7 @@ final class AppCommunicationLog
         self::addMetric('feed_cache_hit', $cache === 'hit' ? 1 : 0);
         self::addMetric('feed_cache_stale', $cache === 'stale' ? 1 : 0);
         self::addMetric('feed_cache_miss', $cache === 'miss' ? 1 : 0);
+        self::addMetric('feed_cache_bypass', $cache === 'bypass' ? 1 : 0);
         self::addMetric('feed_parse_failed', ($result['error_type'] ?? null) === 'parse' ? 1 : 0);
         self::addMetric('feed_ms_total', $elapsedMs);
         self::$request['feed_ms_max'] = max(self::$request['feed_ms_max'] ?? 0, min(86400000, max(0, $elapsedMs)));
@@ -182,6 +183,14 @@ final class AppCommunicationLog
         self::addMetric('cache_lock_unavailable', $acquired ? 0 : 1);
         self::$request['cache_lock_ms_max'] = max(self::$request['cache_lock_ms_max'] ?? 0,
             min(86400000, max(0, $elapsedMs)));
+    }
+
+    /** Count suppressed upstream attempts, including successful stale responses. */
+    public static function feedRetryWait(bool $afterUnavailableLock): void
+    {
+        if (self::$request === null) { return; }
+        self::addMetric('feed_retry_wait', 1);
+        self::addMetric('feed_lock_retry_wait', $afterUnavailableLock ? 1 : 0);
     }
 
     public static function reference(string $reference): void

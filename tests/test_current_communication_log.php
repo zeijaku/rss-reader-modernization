@@ -95,6 +95,8 @@ AppCommunicationLog::transport(7, 200);
 AppCommunicationLog::transport(12, 503);
 AppCommunicationLog::cacheLock(5, true);
 AppCommunicationLog::cacheLock(8, false);
+AppCommunicationLog::feedRetryWait(false);
+AppCommunicationLog::feedRetryWait(true);
 http_response_code(200);
 AppCommunicationLog::response(200,['ok'=>true]);
 AppCommunicationLog::finish();
@@ -128,6 +130,8 @@ CODE;
         && $multi['transport_count'] === 2 && $multi['transport_ms_total'] === 19
         && $multi['transport_ms_max'] === 12 && $multi['transport_5xx'] === 1
         && $multi['cache_lock_count'] === 2 && $multi['cache_lock_ms_total'] === 13
+        && $multi['feed_cache_bypass'] === 0 && $multi['feed_retry_wait'] === 2
+        && $multi['feed_lock_retry_wait'] === 1
         && $multi['cache_lock_ms_max'] === 8 && $multi['cache_lock_unavailable'] === 1,
         'multi-source metrics aggregate without exposing feed identifiers');
     comm_check(AppCommunicationLog::httpRoute('/private/path/calendar_color_api.php') === 'http.calendar_color', 'fixed direct route label');

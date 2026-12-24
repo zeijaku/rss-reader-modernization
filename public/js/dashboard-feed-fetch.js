@@ -76,7 +76,9 @@
         var preserve = settings.preserve === true && (currentState === 'ready' || currentState === 'empty');
         $card.data('feed-request-pending', true);
         setFeedRefreshPending($card, true);
-        if (preserve) {
+        var preview = settings.initial === true && currentState === 'loading'
+            && $card.find('.content-body tr[data-feed-preview]').length > 0;
+        if (preserve || preview) {
             $card.attr('aria-busy', 'true');
         } else {
             renderFeedLoading($card);

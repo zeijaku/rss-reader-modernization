@@ -1,3 +1,10 @@
+## 1.60.1 - 2026-12-24
+
+- Recover queued Mail startup reads after failures and time only active requests.
+- Recheck RSS cache and retry state after lock contention. Reuse parsing for byte-identical stale bodies.
+- Add page-local queue timings and optional, default-off cached RSS headline previews.
+- Include mail runtime updates to ImapEngine 1.25.12, Carbon 3.15.2 and Symfony Mime 7.4.27. No new migration or mandatory configuration.
+
 ## 1.60.0 - 2026-12-07
 
 - Add owner-scoped Disaster Widget with up to ten scoped official region codes and eight selectable disaster categories, using existing dashboard storage. Select from a collapsible 47-prefecture tree with official municipality/ward choices and direct name search; retain advanced scopes and existing stored codes.

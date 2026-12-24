@@ -83,9 +83,11 @@
             return;
         }
         clearBusyTimer($card);
-        if (String($card.attr('aria-busy') || '') !== 'true') {
+        if (String($card.attr('aria-busy') || '') !== 'true' || $card.data('mail-initial-queued')) {
             return;
         }
+        var timeout = $card.data('mail-fetch-timeout');
+        var deadline = Number.isFinite(timeout) && timeout > 0 ? timeout + 1500 : BUSY_TIMEOUT_MS;
         $card.data(BUSY_TIMER_KEY, window.setTimeout(function () {
             $card.removeData(BUSY_TIMER_KEY);
             if (String($card.attr('aria-busy') || '') !== 'true') {
@@ -93,7 +95,7 @@
             }
             recoverCard($card, 'Mailの読み込みがタイムアウトしました。更新ボタンで再試行できます');
             showDanger('Mailの読み込みがタイムアウトしました');
-        }, BUSY_TIMEOUT_MS));
+        }, deadline));
     }
 
     function recoverMessageBody(payload, xhr) {

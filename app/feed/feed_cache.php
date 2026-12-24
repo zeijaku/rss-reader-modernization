@@ -62,16 +62,21 @@ final class FeedCache
         return $age >= 0 ? $age : null;
     }
 
-    public function readFresh(FeedSource $source): ?FeedCacheEntry
+    /** @return array{0:?FeedCacheEntry,1:?FeedCacheEntry} Fresh and expired are mutually exclusive. */
+    public function readByFreshness(FeedSource $source): array
     {
         $entry = $this->read($source);
-        return $entry !== null && $this->isFresh($entry) ? $entry : null;
+        return $entry !== null && $this->isFresh($entry) ? [$entry, null] : [null, $entry];
+    }
+
+    public function readFresh(FeedSource $source): ?FeedCacheEntry
+    {
+        return $this->readByFreshness($source)[0];
     }
 
     public function readStale(FeedSource $source): ?FeedCacheEntry
     {
-        $entry = $this->read($source);
-        return $entry !== null && !$this->isFresh($entry) ? $entry : null;
+        return $this->readByFreshness($source)[1];
     }
 
     public function read(FeedSource $source): ?FeedCacheEntry

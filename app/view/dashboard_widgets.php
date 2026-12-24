@@ -19,6 +19,10 @@ if (is_int($content_location)) {
         echo '<div class="row content-grid feed-grid dashboard-grid" data-dashboard-widget-location="' . (int) $content_location . '" aria-busy="false">';
     }
 
+    require_once __DIR__ . '/feed_preview.php';
+    $feedPreview = null;
+    $previewStarted = false;
+
     /* Widgetをカードに表示 */
     for( $i = 0; $i < $result_content_cnt; $i++ ) {
         $widgetId = (int) ($result_content[$i]['widget_id'] ?? 0);
@@ -40,6 +44,15 @@ if (is_int($content_location)) {
             $feedItemLimit = dashboard_widget_validate_feed_item_limit($feedConfig['item_limit'] ?? null) ?? 'auto';
             $feedItemLimitAttr = is_int($feedItemLimit) ? (string) $feedItemLimit : 'auto';
 
+            if (!$previewStarted) {
+                $feedPreview = DashboardFeedPreview::start((int) $currentUserId);
+                $previewStarted = true;
+            }
+            $previewRows = $feedPreview?->rows($contentId, $contentValue, is_int($feedItemLimit) ? $feedItemLimit : 3) ?? '';
+            if ($previewRows === '') {
+                $previewRows = '<tr class="content-state-row feed-state-loading"><td colspan="3" role="status"><span class="loading-inline"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>フィードを読み込んでいます</span></span></td></tr>';
+            }
+
             echo '
             <!-- Feed Widget -->
                 <section class="' . app_html($widgetWidthClass) . ' dashboard-widget feed-card" data-dashboard-widget-id="' . $widgetId . '" data-dashboard-widget-type="feed" data-dashboard-widget-location="' . (int) $content_location . '" data-dashboard-widget-sort-order="' . $widgetSortOrder . '" data-widget-width="' . $widgetWidth . '" data-widget-height="' . $widgetHeight . '" data-feed-item-limit="' . app_html($feedItemLimitAttr) . '" data-feed-content-id="' . $contentId . '" data-feed-state="loading" role="region" aria-labelledby="feed-title-' . $contentId . '" aria-busy="true">
@@ -53,7 +66,7 @@ if (is_int($content_location)) {
                                 <col class="feed-summary-column">
                             </colgroup>
                             <tbody class="content-body" aria-live="polite" aria-relevant="all">
-                                <tr class="content-state-row feed-state-loading"><td colspan="3" role="status"><span class="loading-inline"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>フィードを読み込んでいます</span></span></td></tr>
+                                ' . $previewRows . '
                             </tbody>
                         </table>
                     </div>
