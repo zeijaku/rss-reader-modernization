@@ -29,8 +29,8 @@ runner = text('tests/run-current-features.sh')
 manifest = json.loads(text('tools/mail-runtime/composer.json'))
 lock = json.loads(text('tools/mail-runtime/composer.lock'))
 packages = {p['name']: p for p in lock['packages']}
-check(manifest['require']['directorytree/imapengine'] == '1.25.6'
-      and packages['directorytree/imapengine']['version'].lstrip('v') == '1.25.6'
+check(manifest['require']['directorytree/imapengine'] == '1.25.12'
+      and packages['directorytree/imapengine']['version'].lstrip('v') == '1.25.12'
       and manifest['config']['platform']['php'] == '8.3.0',
       'Mail provisioning retains reviewed exact ImapEngine version and platform')
 check('cp "$SOURCE_DIR/composer.lock" "$DEST/composer.lock"' in mailer
