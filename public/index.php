@@ -222,8 +222,9 @@ if ($token === 'login' && !$authCsrfInvalid) {
 $currentUserId = app_session_user_id();
 $ui = $currentUserId !== null ? user_ui_config($currentUserId) : app_safe_ui_config(default_ui_config());
 $tabParam = app_tab_from_query($_GET['tab'] ?? null);
+$showVoiceAssistant = $currentUserId !== null && is_int($tabParam) && $tabParam >= 0 && $tabParam <= 3;
 $showOpenaiWidget = $currentUserId !== null && is_int($tabParam) && openai_widget_allowed_user($currentUserId);
-if ($showOpenaiWidget) {
+if ($showVoiceAssistant) {
     header('Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=()');
 }
 
@@ -286,6 +287,9 @@ if ($tabParam === 'stock') {
     <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/reversi.css'), ENT_QUOTES, 'UTF-8'); ?>">
     <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/clock-timer.css'), ENT_QUOTES, 'UTF-8'); ?>">
     <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/memo-widget.css'), ENT_QUOTES, 'UTF-8'); ?>">
+    <?php if ($showVoiceAssistant): ?>
+    <link rel="stylesheet" href="<?php echo app_html(app_asset_url('css/voice-assistant.css')); ?>">
+    <?php endif; ?>
     <?php if ($showOpenaiWidget): ?>
     <link rel="stylesheet" href="<?php echo app_html(app_asset_url('css/openai-widget.css')); ?>">
     <?php endif; ?>
@@ -426,6 +430,10 @@ function search_feed_form_fields(string $prefix): string
     </span>
   </div>
 
+  <?php if (!empty($showVoiceAssistant)): ?>
+  <button type="button" class="app-voice-button d-lg-none" data-voice-open data-bs-toggle="modal" data-bs-target="#voiceAssistantModal" aria-controls="voiceAssistantModal" aria-label="音声操作を開く" aria-keyshortcuts="Alt+Shift+V" title="音声操作を開く (Alt+Shift+V)"><i class="fas fa-microphone" aria-hidden="true"></i></button>
+  <?php endif; ?>
+
   <button type="button" class="app-notification-button d-lg-none ms-auto" data-notification-open aria-label="通知センターを開く"><i class="far fa-bell" aria-hidden="true"></i><span class="app-notification-badge" data-notification-badge hidden>0</span></button>
 
   <button class="navbar-toggler drawer-toggle app-navbar-menu-button" type="button" data-bs-toggle="offcanvas" data-bs-target="#drawerMenu" aria-controls="drawerMenu" aria-expanded="false" aria-label="メニューを開く">
@@ -448,6 +456,9 @@ function search_feed_form_fields(string $prefix): string
         }
     ?>
     </ul>
+    <?php if (!empty($showVoiceAssistant)): ?>
+  <button type="button" class="app-voice-button me-1" data-voice-open data-bs-toggle="modal" data-bs-target="#voiceAssistantModal" aria-controls="voiceAssistantModal" aria-label="音声操作を開く" aria-keyshortcuts="Alt+Shift+V" title="音声操作を開く (Alt+Shift+V)"><i class="fas fa-microphone" aria-hidden="true"></i></button>
+  <?php endif; ?>
     <button type="button" class="app-notification-button me-2" data-notification-open aria-label="通知センターを開く"><i class="far fa-bell" aria-hidden="true"></i><span class="app-notification-badge" data-notification-badge hidden>0</span></button>
     <button class="btn drawer-toggle app-navbar-menu-button app-navbar-menu-button-desktop" type="button" data-bs-toggle="offcanvas" data-bs-target="#drawerMenu" aria-controls="drawerMenu" aria-expanded="false" aria-label="メニューを開く">
       <i class="fas fa-bars" aria-hidden="true"></i>
@@ -456,6 +467,76 @@ function search_feed_form_fields(string $prefix): string
 </nav><!-- /Navbar -->
 </header>
 
+
+<?php if (!empty($showVoiceAssistant)): ?>
+<!-- voice-assistant:begin -->
+<div class="modal fade voice-assistant-modal" id="voiceAssistantModal" data-voice-owner="<?php echo app_html((string) $currentUserId); ?>" tabindex="-1" aria-labelledby="voiceAssistantTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="voiceAssistantTitle"><i class="fas fa-microphone me-2" aria-hidden="true"></i>音声操作</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button>
+      </div>
+      <div class="modal-body">
+        <p class="voice-assistant-state" role="status" aria-live="polite" aria-atomic="true" data-voice-state>待機中</p>
+        <p class="small">音声認識または文字入力で命令を入力できます。天気・交通運行・防災情報の照会、対応Widgetの更新・表示、Dashboardのタブ切替に対応しています。防災情報は補助情報です。</p>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="voiceAssistantConsent" data-voice-consent>
+          <label class="form-check-label" for="voiceAssistantConsent">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があることを確認しました。</label>
+        </div>
+        <div class="voice-assistant-controls mb-3">
+          <button type="button" class="btn btn-primary" data-voice-start disabled><i class="fas fa-microphone me-1" aria-hidden="true"></i>認識開始</button>
+          <button type="button" class="btn btn-outline-secondary" data-voice-stop disabled>停止・確定</button>
+          <button type="button" class="btn btn-outline-secondary" data-voice-cancel disabled>中断・破棄</button>
+        </div>
+        <div class="mb-2">
+          <label class="form-label" for="voiceAssistantResult">命令入力（文字入力・音声認識結果）</label>
+          <textarea id="voiceAssistantResult" class="form-control" data-voice-result rows="3" maxlength="600" placeholder="例：今日の天気を教えて" aria-describedby="voiceAssistantInputHelp"></textarea>
+          <div class="form-text" id="voiceAssistantInputHelp">認識結果は手動で修正できます。文字入力には音声サービスの利用確認は不要です（600文字以内）。</div>
+        </div>
+        <div class="voice-assistant-interim small mb-3" data-voice-interim aria-hidden="true"></div>
+        <div class="voice-assistant-controls">
+          <button type="button" class="btn btn-outline-primary" data-voice-test disabled><i class="fas fa-volume-up me-1" aria-hidden="true"></i>読み上げテスト</button>
+          <button type="button" class="btn btn-primary" data-voice-confirm disabled>入力を確定</button>
+          <button type="button" class="btn btn-outline-secondary" data-voice-clear disabled>結果を消去</button>
+        </div>
+        <div class="mt-3" data-voice-preview hidden>
+          <p class="fw-semibold mb-1">確定した入力（未実行）</p>
+          <div class="text-break" data-voice-confirmed style="white-space: pre-wrap;"></div>
+          <p class="fw-semibold mt-2 mb-1">命令の解析結果（未実行）</p>
+          <div class="text-break" data-voice-analysis role="status" aria-live="polite"></div>
+          <p class="small mt-2 mb-0" data-voice-route role="status" aria-live="polite"></p>
+          <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-primary" data-voice-execute disabled hidden>命令を実行</button></div>
+          <div class="mt-3" data-voice-answer-panel hidden>
+            <p class="fw-semibold mb-1">回答（取得時点の情報）</p>
+            <div class="text-break" data-voice-answer role="status" aria-live="polite" style="white-space: pre-wrap;"></div>
+            <div class="voice-assistant-controls mt-2"><button type="button" class="btn btn-outline-primary" data-voice-speak disabled>回答を読み上げ</button></div>
+          </div>
+        </div>
+        <p class="small mt-3 mb-0" data-voice-note>入力は保存せず、情報照会・更新では既存Widgetの取得処理のみを使用します。音声認識・読み上げは利用確認と各開始操作が必要です。端末内音声のみの設定は読み上げに適用され、音声認識の外部送信を制限する設定ではありません。起動ショートカット：Alt+Shift+V</p>
+        <details class="voice-assistant-settings mt-3" data-voice-settings>
+          <summary>音声設定</summary>
+          <p class="small mt-2">共通音声操作（マイク・読み上げ）の設定です。無効にしても文字入力は利用できます。GPT Widgetの音声入力には影響しません。</p>
+          <fieldset data-voice-settings-fields>
+            <div class="mb-2"><label class="form-label" for="voiceEnabled">共通音声操作</label><select class="form-select" id="voiceEnabled" data-voice-enabled><option value="on">有効</option><option value="off">無効</option></select></div>
+            <div class="mb-2"><label class="form-label" for="voiceLocalOnly">読み上げ音声の範囲</label><select class="form-select" id="voiceLocalOnly" data-voice-local><option value="any">端末内音声を優先</option><option value="local">端末内音声のみ</option></select></div>
+            <p class="form-text">読み上げ音声の設定です。音声認識の通信方式は変更されません。</p>
+            <div class="mb-2"><label class="form-label" for="voiceSelected">日本語の読み上げ音声</label><select class="form-select" id="voiceSelected" data-voice-selected><option value="">自動選択</option></select></div>
+            <div class="mb-2"><label class="form-label" for="voiceVolume">音量（%）</label><input class="form-control" id="voiceVolume" data-voice-volume type="number" min="0" max="100" step="5" value="100"></div>
+            <div class="mb-2"><label class="form-label" for="voiceRate">速度（倍）</label><input class="form-control" id="voiceRate" data-voice-rate type="number" min="0.5" max="2" step="0.1" value="1"></div>
+            <div class="mb-2"><label class="form-label" for="voicePitch">音程</label><input class="form-control" id="voicePitch" data-voice-pitch type="number" min="0.5" max="2" step="0.1" value="1"></div>
+            <div class="mb-2"><label class="form-label" for="voiceRemember">音声サービス利用確認</label><select class="form-select" id="voiceRemember" data-voice-remember><option value="no">毎回確認</option><option value="yes">このブラウザーに記憶</option></select></div>
+            <p class="form-text">利用確認を済ませてから記憶を選択し、保存してください。</p>
+            <div class="voice-assistant-controls"><button type="button" class="btn btn-primary" data-voice-save>設定を保存</button><button type="button" class="btn btn-outline-secondary" data-voice-reset>初期設定に戻す</button></div>
+          </fieldset>
+          <p class="small mt-2 mb-0" data-voice-settings-status role="status" aria-live="polite"></p>
+        </details>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- voice-assistant:end -->
+<?php endif; ?>
 
 <div class="modal fade notification-center-modal" id="notificationCenterModal" tabindex="-1" aria-labelledby="notificationCenterModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-scrollable modal-lg">
@@ -640,6 +721,21 @@ function search_feed_form_fields(string $prefix): string
 <?php if (openai_widget_allowed_user((int) $currentUserId)) { ?>
 <script src="<?php echo app_html(app_asset_url('js/article-openai.js')); ?>"></script>
 <?php } ?>
+<?php if ($showVoiceAssistant): ?>
+<script src="<?php echo app_html(app_asset_url('js/voice-audio.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-engine.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-synthesis.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-settings.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-input.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-parser.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-router.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-weather.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-traffic.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-disaster.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-widgets.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-dashboard.js')); ?>"></script>
+<script src="<?php echo app_html(app_asset_url('js/voice-assistant.js')); ?>"></script>
+<?php endif; ?>
 <?php if ($showOpenaiWidget): ?>
 <script src="<?php echo app_html(app_asset_url('js/openai-widget.js')); ?>"></script>
 <?php endif; ?>

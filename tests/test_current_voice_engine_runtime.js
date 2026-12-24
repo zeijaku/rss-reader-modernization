@@ -1,0 +1,120 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const source = fs.readFileSync(path.join(__dirname, '../public/js/voice-engine.js'), 'utf8');
+const audioSource = fs.readFileSync(path.join(__dirname, '../public/js/voice-audio.js'), 'utf8');
+function runTests(load) {
+    let count=0;
+    function check(cond, message) { if(!cond) throw new Error(message); count++; }
+    function fixture(opts={}) {
+        const instances=[];
+        let now=0, wall=0, timerId=0;
+        const timers=new Map(), winEvents=new Map(), docEvents=new Map();
+        function advance(ms,run=true){now+=ms;wall+=ms;if(run)for(const [id,t] of Array.from(timers))if(t.at<=now&&timers.delete(id))t.fn();}
+        class Mock {
+            constructor(){instances.push(this);}
+            start(){this.started=true;if(opts.startThrows)throw Error('start');}
+            stop(){this.stops=(this.stops||0)+1;if(opts.stopThrows)throw Error('stop');}
+            abort(){this.aborts=(this.aborts||0)+1;if(opts.abortThrows)throw Error('abort');}
+            result(...rows){this.onresult({resultIndex:0,results:rows.map(([transcript,isFinal])=>Object.assign([{transcript}],{isFinal}))});}
+        }
+        const w={isSecureContext:!opts.insecure,performance:{now:()=>now},Date:{now:()=>wall},
+            setTimeout:(fn,ms)=>{const id=++timerId;timers.set(id,{fn,at:now+ms});return id;},
+            clearTimeout:id=>timers.delete(id),addEventListener:(name,fn)=>winEvents.set(name,fn)};
+        if(!opts.unsupported)w[opts.standard?'SpeechRecognition':'webkitSpeechRecognition']=Mock;
+        const d={hidden:false,addEventListener:(name,fn)=>docEvents.set(name,fn)};
+        if(opts.blocked)d.permissionsPolicy={allowsFeature:()=>false};
+        const engine=load(w,d);
+        const states=[], results=[], interim=[];
+        const begin=(extra={})=>engine.start({onState:x=>states.push(x.state),onComplete:x=>results.push(x),onInterim:x=>interim.push(x),...extra});
+        return {engine,w,d,instances,states,results,interim,begin,advance,timers,winEvents,docEvents,advanceWall:ms=>{wall+=ms;}};
+    }
+    for(const [opts,code] of [[{insecure:true},'insecure-context'],[{unsupported:true},'unsupported'],[{blocked:true},'policy-blocked']]){
+        const f=fixture(opts);check(f.engine.capability().code===code,code+' capability');check(f.begin().code===code&&f.instances.length===0,code+' start blocked');
+    }
+    {
+        const f=fixture({standard:true});check(f.engine.capability().available,'standard constructor');check(f.begin({mode:'other'}).code==='invalid-mode','invalid mode');
+        check(f.begin().ok,'start accepted');const r=f.instances[0];check(r.lang==='ja-JP'&&!r.continuous&&r.interimResults&&r.maxAlternatives===1,'Japanese command options');
+        check(f.engine.state().state==='STARTING'&&f.begin().code==='busy','start ownership');check(!f.engine.stop(),'stop while starting rejected');
+        r.onstart();check(f.engine.state().state==='LISTENING','listening');
+        r.result(['3 d プリンター',false]);check(f.interim[0].interim==='3 d プリンター','interim raw');
+        r.result(['3 d プリンターの記事を探して',true]);check(f.results.length===0,'no early completion');
+        check(f.engine.stop()&&r.stops===1&&f.engine.state().state==='STOPPING','stop commits only at end');
+        check(!f.engine.stop()&&f.begin().code==='busy','no duplicate stop or start');r.onend();
+        check(f.results[0].outcome==='success'&&f.results[0].transcript==='3 d プリンターの記事を探して','raw final text');
+        check(f.states.join(',')==='STARTING,LISTENING,STOPPING,IDLE','state transitions');
+        r.onend();check(f.results.length===1,'duplicate end ignored');
+        check(f.begin({mode:'dictation'}).ok,'dictation starts');const n=f.instances[1];check(n.continuous,'dictation continuous');
+        r.onstart();r.result(['old',true]);r.onerror({error:'network'});r.onend();check(f.engine.state().state==='STARTING'&&f.results.length===1,'old callbacks ignored');
+        n.onstart();n.result(['一行目',true],['二行目',false]);n.result(['一行目',true],['二行目',true]);n.onend();check(f.results[1].transcript==='一行目 二行目','multi final segments');
+    }
+    {
+        const f=fixture();f.begin();const r=f.instances[0];check(f.engine.abort()&&r.aborts===1,'cancel starting');r.onstart();r.result(['bad',true]);check(f.engine.state().state==='STOPPING'&&f.begin().code==='busy','cancel remains exclusive');r.onend();check(f.results[0].outcome==='cancelled'&&f.results[0].transcript==='','cancel discards');
+        f.begin();const n=f.instances[1];n.onstart();n.result(['bad',true]);f.engine.stop();f.engine.abort();n.result(['bad2',true]);n.onend();check(f.results[1].outcome==='cancelled'&&f.results[1].transcript==='','cancel after stop discards');
+        f.begin();const e=f.instances[2];e.onstart();e.result(['bad',true]);e.onerror({error:'not-allowed'});check(f.engine.state().state==='STOPPING'&&f.begin().code==='busy','error does not release early');e.onend();check(f.results[2].code==='not-allowed'&&f.results[2].transcript==='','error discards');
+        f.begin();const z=f.instances[3];z.onstart();z.result(['partial',false]);z.onend();check(f.results[3].code==='no-speech','interim never committed');
+    }
+    {
+        const f=fixture({startThrows:true});f.begin();check(f.results[0].code==='start-failed'&&f.engine.state().state==='IDLE','sync start error recovers');
+        const g=fixture({stopThrows:true});g.begin();const r=g.instances[0];r.onstart();g.engine.stop();check(r.aborts===1&&g.engine.state().state==='STOPPING','stop failure aborts');r.onend();check(g.results[0].code==='stop-failed','stop failure discards');
+        const h=fixture({abortThrows:true});h.begin();const a=h.instances[0];h.engine.abort();check(h.begin().code==='busy','abort throw fails closed');a.onend();check(h.results[0].outcome==='cancelled'&&h.engine.state().state==='IDLE','late end releases');
+    }
+    {
+        const f=fixture();f.begin({onState:s=>{if(s.state==='STARTING')f.engine.abort();}});check(!f.instances[0].started&&f.results[0].outcome==='cancelled','cancel before native start');
+        f.begin({onState:()=>{throw Error('consumer');},onInterim:()=>{throw Error('consumer');}});const r=f.instances[1];r.onstart();r.result(['正常',true]);r.onend();check(f.results[1].transcript==='正常'&&f.engine.state().state==='IDLE','consumer error isolation');
+        check(load(f.w,f.d)===f.engine,'duplicate script load preserves singleton');
+    }
+    {
+        const f=fixture();f.begin();const r=f.instances[0];f.advance(9999);
+        check(f.engine.state().state==='STARTING','start budget not early');f.advance(1);
+        check(r.aborts===1&&f.engine.state().state==='STOPPING','start timeout aborts');r.onstart();r.result(['late',true]);r.onend();
+        check(f.results[0].code==='start-timeout'&&!f.results[0].transcript&&f.timers.size===0,'start timeout discards and clears timers');
+        f.begin();const n=f.instances[1];n.onstart();n.result(['late',true]);f.advance(20000);
+        check(n.aborts===1&&f.engine.state().state==='STOPPING','command cap aborts');n.onend();
+        check(f.results[1].code==='recognition-timeout'&&!f.results[1].transcript,'command timeout discards');
+        f.begin({mode:'dictation'});const d=f.instances[2];d.onstart();f.advance(20000);check(f.engine.state().state==='LISTENING','dictation longer budget');f.advance(40000);d.onend();
+        check(f.results[2].code==='recognition-timeout'&&f.timers.size===0,'dictation cap');
+    }
+    {
+        const f=fixture();f.begin();const r=f.instances[0];r.onstart();r.result(['bad',true]);f.engine.stop();f.advance(5000);
+        check(r.aborts===1&&f.engine.state().state==='STOPPING','missing stop end requests abort');
+        f.advance(5000);check(f.engine.state().state==='BLOCKED'&&f.begin().code==='stop-timeout','missing abort end fails closed');
+        check(f.results.length===1&&f.results[0].code==='stop-timeout'&&!f.results[0].transcript,'blocked reports once without transcript');
+        r.result(['late',true]);r.onerror({error:'network'});r.onend();r.onend();
+        check(f.engine.state().state==='IDLE'&&f.results.length===1&&f.timers.size===0,'late end releases without duplicate result');
+        check(f.begin().ok,'restart after confirmed release');const n=f.instances[1];n.onstart();
+        check(!f.engine.abort(1)&&!f.engine.stop(1)&&f.engine.state().state==='LISTENING','stale owner control ignored');f.engine.abort(2);n.onend();
+        check(f.results[1].outcome==='cancelled','matching owner can cancel');
+    }
+    {
+        const f=fixture();f.begin();const r=f.instances[0];r.onstart();r.result(['old',true]);f.d.hidden=true;f.docEvents.get('visibilitychange')();
+        check(r.aborts===1&&f.engine.state().state==='STOPPING','hidden page cancels');r.onend();check(f.results[0].code==='page-hidden'&&!f.results[0].transcript,'hidden page discards');
+        check(f.begin().code==='page-hidden','hidden start blocked');f.d.hidden=false;f.docEvents.get('visibilitychange')();
+        check(f.instances.length===1,'visibility does not auto restart');f.begin();const n=f.instances[1];n.onstart();f.engine.stop();f.winEvents.get('pagehide')();n.onend();
+        check(f.results[1].code==='page-hidden','pagehide discards pending stop');check(f.begin().code==='page-hidden','pagehide blocks even when visible');
+        f.winEvents.get('pageshow')();check(f.instances.length===2&&f.begin().ok,'pageshow permits explicit start only');f.instances[2].onstart();f.instances[2].onend();
+    }
+    {
+        const f=fixture();f.begin();const r=f.instances[0];r.onstart();r.result(['bad',true]);f.advance(20000,false);r.onend();
+        check(f.results[0].code==='recognition-timeout'&&!f.results[0].transcript,'throttled timer cannot commit late end');
+        f.begin();const n=f.instances[1];n.onstart();f.advanceWall(20001);n.result(['bad',true]);n.onend();
+        check(f.results[1].code==='recognition-timeout','wall clock catches sleep');
+        f.begin();const d=f.instances[2];d.onstart();f.d.hidden=true;d.onend();
+        check(f.results[2].code==='page-hidden','hidden end before lifecycle event discards');
+    }
+    {
+        const f=fixture({abortThrows:true});f.begin();const r=f.instances[0];f.engine.abort();f.advance(5000);
+        check(f.engine.state().state==='BLOCKED'&&f.results[0].code==='stop-timeout','throwing abort remains blocked');r.onend();
+        check(f.engine.state().state==='IDLE'&&f.results.length===1,'throwing abort late recovery');
+    }
+    {
+        const f=fixture();f.begin({mode:'dictation',continuous:false});const r=f.instances[0];
+        check(!r.continuous,'single utterance dictation preserves legacy behavior');
+        r.onstart();f.advance(20000);check(f.engine.state().state==='LISTENING','single utterance dictation retains dictation deadline');
+        r.result(['原文',true]);r.onend();check(f.results[0].transcript==='原文','single utterance dictation commits at end');
+    }
+    return count;
+}
+const count = runTests((window, document) => { vm.runInNewContext(audioSource + '\n' + source, {window, document}); return window.IGuguruVoiceEngine; });
+console.log('PASS: Voice recognition engine (' + count + ' assertions)');
