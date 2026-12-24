@@ -92,7 +92,7 @@ def main() -> int:
                 'vendor/directorytree/imapengine/composer.json',
             }
             check(mail_required <= set(relative), 'formal Runtime includes Composer Mail dependencies and autoload')
-            check(archive.read(relative['composer.json']).decode('utf-8').find('"directorytree/imapengine": "1.25.6"') != -1,
+            check(archive.read(relative['composer.json']).decode('utf-8').find('"directorytree/imapengine": "1.25.12"') != -1,
                   'formal Runtime pins reviewed ImapEngine version')
         check(not any(rel in FORBIDDEN_EXACT for rel in relative), 'release package excludes private and legacy exact files')
         check(not any(rel.lower().endswith(FORBIDDEN_SUFFIXES) for rel in relative), 'release package excludes runtime/database/archive extensions')
