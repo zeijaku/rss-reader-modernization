@@ -329,5 +329,92 @@ c_assert($owner2Count > 0, 'another owner can independently materialize their ow
 $crossOwner = (int) $pdo->query("SELECT COUNT(*) FROM notification WHERE notification_owner = 2 AND notification_source_id = '1'")->fetchColumn();
 c_assert($crossOwner === 0, 'recurring notification ownership never crosses event owners');
 
+// Add the new columns after the original checks to cover a populated pre-040 database.
+foreach (['calendar_event', 'calendar_event_exception'] as $table) {
+    $default = $table === 'calendar_event' ? "NOT NULL DEFAULT 'confirmed'" : 'DEFAULT NULL';
+    $pdo->exec("ALTER TABLE $table ADD COLUMN {$table}_status TEXT $default");
+    $pdo->exec("ALTER TABLE $table ADD COLUMN {$table}_status_before_cancel TEXT");
+    $pdo->exec("ALTER TABLE $table ADD COLUMN {$table}_resumed_at TEXT");
+}
+c_assert(calendar_status_validate(['cancelled']) === null && calendar_status_validate('deleted') === null,
+    'invalid statuses are rejected');
+$timing = ['all_day'=>false, 'start_time'=>'16:00:00', 'end_time'=>'17:00:00', 'url'=>null,
+    'location'=>'会場', 'deadline_highlight'=>true];
+$ordinary = calendar_event_time_color_create(1, '予約', $futureOriginal, $futureOriginal, 'メモ', 'green',
+    $timing + ['status'=>'tentative'], '1d');
+$ordinaryKey = calendar_event_reminder_source_key($ordinary);
+$fetchNotice = static function (string $key) use ($pdo) {
+    $query = $pdo->prepare("SELECT * FROM notification WHERE notification_owner=1 AND notification_source_key=?");
+    $query->execute([$key]);
+    return $query->fetch();
+};
+$notice = $fetchNotice($ordinaryKey);
+c_assert($notice && $notice['notification_title'] === '【仮予定】予約'
+    && str_contains($notice['notification_body'], '開催状況')
+    && $notice['notification_due_at'] === c_date($today, 1).' 16:00:00', 'tentative notification wording and time');
+$change = static function (int $owner, ?string $status) use ($ordinary,$futureOriginal,$timing) {
+    $settings = $timing;
+    if ($status !== null) $settings['status'] = $status;
+    return calendar_event_time_color_update($owner, $ordinary, '予約', $futureOriginal, $futureOriginal,
+        'メモ', 'green', $settings, '1d');
+};
+c_assert(!$change(2, 'cancelled') && $fetchNotice($ordinaryKey) !== false, 'other owner cannot cancel an event');
+c_assert($change(1, null) && $fetchNotice($ordinaryKey)['notification_title'] === '【仮予定】予約',
+    'old client without a status preserves the state');
+c_assert($change(1, 'confirmed') && $fetchNotice($ordinaryKey)['notification_id'] === $notice['notification_id']
+    && $fetchNotice($ordinaryKey)['notification_title'] === '予定: 予約', 'confirm updates the same pending notification');
+$change(1, 'tentative');
+$change(1, 'cancelled');
+$cancelledRow = calendar_lock_owned_event($pdo, 1, $ordinary);
+c_assert($fetchNotice($ordinaryKey) === false && $cancelledRow['calendar_event_reminder'] === '1d'
+    && $cancelledRow['calendar_event_status_before_cancel'] === 'tentative'
+    && $cancelledRow['calendar_event_note'] === 'メモ' && $cancelledRow['calendar_event_location'] === '会場'
+    && (int)$cancelledRow['calendar_event_deadline_highlight'] === 1, 'cancellation keeps metadata and stops pending reminder');
+c_assert($change(1, 'confirmed') && $fetchNotice($ordinaryKey) !== false, 'restore reschedules a future reminder');
+$change(1, 'cancelled');
+$testNow = c_date($today, 1).' 16:10:00';
+$change(1, 'tentative');
+calendar_event_reminder_reconcile($pdo, 1, $ordinary);
+c_assert($fetchNotice($ordinaryKey) === false, 'no backfill after the previous-day reminder elapsed during cancellation');
+$testNow = $today->setTime(12, 5, 0)->format('Y-m-d H:i:s');
+
+$seriesState = static function (string $status) use ($seriesRow, $until) {
+    calendar_event_recurrence_time_color_update(1, 1, $seriesRow['calendar_event_title'],
+        $seriesRow['calendar_event_start_date'], $seriesRow['calendar_event_end_date'], $seriesRow['calendar_event_note'],
+        $seriesRow['calendar_event_color'], ['all_day'=>false,'start_time'=>'15:00:00','end_time'=>'15:30:00',
+            'url'=>'https://example.com/standup','status'=>$status],
+        ['repeat_type'=>'daily','repeat_until'=>$until], '30m');
+    calendar_event_reminder_sync_owner(1);
+};
+$readMoved = static function () use ($futureOriginal, $movedDate) {
+    return c_occurrence(calendar_range_event_state(1, $movedDate, $movedDate)['events'], 1, $futureOriginal);
+};
+$seriesState('tentative');
+$current = $readMoved();
+c_assert($current['status'] === 'tentative' && $current['title'] === 'Moved standup'
+    && $fetchNotice($sourceKey)['notification_title'] === '【仮予定】Moved standup', 'old moved exception inherits series status');
+$cancel = calendar_event_occurrence_cancel(1, 1, $futureOriginal, $current['occurrence_revision']);
+c_assert($cancel['is_cancelled'] && $cancel['occurrence_start_date'] === $movedDate
+    && $cancel['status_before_cancel'] === 'tentative' && $fetchNotice($sourceKey) === false,
+    'cancelling a moved occurrence retains its effective date and cancels only its reminder');
+try {
+    calendar_event_occurrence_cancel(1, 1, $futureOriginal, $current['occurrence_revision']);
+    c_assert(false, 'stale revision rejected');
+} catch (CalendarOccurrenceConflictException $e) {
+    c_assert(true, 'stale revision rejected');
+}
+$active = calendar_event_occurrence_update(1, 1, $futureOriginal, 'Moved standup', $movedDate, $movedDate,
+    'moved', 'purple', $timing + ['status'=>'confirmed'], $cancel['occurrence_revision']);
+c_assert($active['status'] === 'confirmed' && $active['source_status'] === 'tentative'
+    && $fetchNotice($sourceKey)['notification_title'] === '予定: Moved standup', 'confirm only this occurrence');
+$seriesState('cancelled');
+c_assert($readMoved()['is_cancelled'] && $fetchNotice($sourceKey) === false && $fetchNotice($regularKey) === false,
+    'cancelled series suppresses individual overrides and normal occurrences');
+$seriesState('tentative');
+c_assert($readMoved()['status'] === 'confirmed' && $fetchNotice($regularKey) !== false
+    && $fetchNotice($sourceKey) !== false, 'resuming a series keeps the individual status');
+$historyAfter = (int)$pdo->query("SELECT COUNT(*) FROM notification WHERE notification_owner=1 AND notification_source_id='1' AND notification_due_at <= '$testNow'")->fetchColumn();
+c_assert($historyAfter === $historyCount, 'history survives cancellation and repeated sync');
+
 echo "RESULT: PASS {$pass} / FAIL {$fail} / SKIP 0\n";
 exit($fail === 0 ? 0 : 1);

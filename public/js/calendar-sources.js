@@ -176,9 +176,6 @@
     function filterRangeData(data, hidden) {
         var range = data && typeof data === 'object' ? data : {};
         var sources = normalizeSources(range.sources || []);
-        if (!sources.length) {
-            return range;
-        }
         var blocked = Array.isArray(hidden) ? hidden.map(String) : [];
         var visible = sources.filter(function (source) {
             return blocked.indexOf(source.source_id) === -1;
@@ -187,11 +184,12 @@
         });
         function visibleEvent(item) {
             var sourceId = String(item && item.calendar_source_id !== undefined ? item.calendar_source_id : '0');
-            return visible.indexOf(sourceId) !== -1;
+            var status = item && item.exception_kind === 'cancelled' ? 'cancelled' : (item && item.status);
+            return (!sources.length || visible.indexOf(sourceId) !== -1) && blocked.indexOf('status:' + status) === -1;
         }
         return $.extend({}, range, {
             events: (Array.isArray(range.events) ? range.events : []).filter(visibleEvent),
-            cancelled_occurrences: (Array.isArray(range.cancelled_occurrences) ? range.cancelled_occurrences : []).filter(visibleEvent),
+            cancelled_occurrences: blocked.indexOf('status:cancelled') !== -1 ? [] : (Array.isArray(range.cancelled_occurrences) ? range.cancelled_occurrences : []).filter(visibleEvent),
             tasks: Array.isArray(range.tasks) ? range.tasks : []
         });
     }
@@ -229,6 +227,15 @@
             $menu.append($row);
         });
 
+        $('<div>').addClass('dropdown-divider').appendTo($menu);
+        [['tentative', '仮予定を表示'], ['cancelled', '中止した予定を表示']].forEach(function (pair) {
+            var key = 'status:' + pair[0];
+            var $row = $('<label>').addClass('dropdown-item calendar-source-filter-item');
+            $('<input>').attr('type', 'checkbox').addClass('form-check-input me-2 calendar-source-filter-check')
+                .attr('data-calendar-source-id', key).prop('checked', hidden.indexOf(key) === -1).appendTo($row);
+            $('<span>').text(pair[1]).appendTo($row);
+            $menu.append($row);
+        });
         $('<div>').addClass('dropdown-divider').appendTo($menu);
         $('<button>')
             .attr({type:'button', 'data-bs-toggle':'modal', 'data-bs-target':'#calendarSourceManager'})
@@ -471,6 +478,7 @@
         },
         filterLabel: filterLabel,
         filterRangeData: filterRangeData,
+        showTentative: function ($card) { return hiddenIds($card).indexOf('status:tentative') === -1; },
         filterCardData: filterCardData
     });
 }(window.jQuery, window, document));

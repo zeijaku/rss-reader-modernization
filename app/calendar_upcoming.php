@@ -15,7 +15,8 @@ function calendar_event_upcoming_list(int $ownerId, string $today): array
     $windowEnd = $windowStart->modify('+' . (CALENDAR_UPCOMING_DAYS - 1) . ' days');
     $windowStartValue = $windowStart->format('Y-m-d');
     $windowEndValue = $windowEnd->format('Y-m-d');
-    $events = calendar_range_event_list($ownerId, $windowStartValue, $windowEndValue);
+    $events = array_values(array_filter(calendar_range_event_list($ownerId, $windowStartValue, $windowEndValue),
+        static fn(array $event): bool => empty($event['is_cancelled'])));
 
     usort($events, static function (array $left, array $right) use ($windowStartValue): int {
         $leftDate = max($windowStartValue, (string) ($left['occurrence_start_date'] ?? ''));

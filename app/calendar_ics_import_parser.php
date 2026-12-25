@@ -148,8 +148,11 @@ function calendar_import_event(array $node): array
     $highlight=calendar_import_value($p,'X-RSSREADER-DEADLINE');
     $settings=calendar_event_time_settings($start['all_day'],$st,$et,calendar_import_value($p,'URL'),$sd,$ed,$highlight,calendar_import_text_value($p,'LOCATION'));
     if ($settings===null) throw new DomainException('予定の日時・URL・場所・締切が登録可能範囲外です。');
+    $rawStatus = calendar_import_value($p, 'STATUS');
+    $status = $rawStatus === null ? null : calendar_status_validate(strtolower($rawStatus));
+    if ($rawStatus !== null && $status === null) throw new DomainException('予定のSTATUSが不正です。');
     $reminder=calendar_import_reminder($node,$start['all_day']);
-    return ['title'=>$title,'note'=>$note,'start_date'=>$sd,'end_date'=>$ed,'color'=>$color,
+    return ['status'=>$status,'title'=>$title,'note'=>$note,'start_date'=>$sd,'end_date'=>$ed,'color'=>$color,
         'color_present'=>$customColor!==null||$standardColor!==null,'time'=>$settings,'reminder'=>$reminder,
         'reminder_present'=>isset($p['X-RSSREADER-REMINDER'])||$node['children']!==[],
         'start_original'=>$start];
@@ -161,6 +164,8 @@ function calendar_import_reminder(array $node,bool $allDay): string
     if ($custom!==null && calendar_event_reminder_validate($custom)===null) throw new DomainException('独自リマインダーが不正です。');
     $alarms=$node['children'];
     if ($alarms===[]) {
+        // An inactive preference may be transferred without arming an alarm.
+        if (strtoupper(calendar_import_value($node['props'],'STATUS') ?? '') === 'CANCELLED') return $custom ?? 'none';
         if ($custom!==null && $custom!=='none') throw new DomainException('リマインダー属性とVALARMが矛盾しています。');
         return 'none';
     }
@@ -275,7 +280,7 @@ function calendar_import_parse(string $raw,bool $extra=true): array
                 elseif ($master!==null) throw new DomainException('同じUIDの親予定が重複しています。');
                 else $master=$node;
             }
-            if ($master===null || calendar_import_value($master['props'],'STATUS')==='CANCELLED') throw new DomainException('親予定がない、または取消済みです。');
+            if ($master===null) throw new DomainException('親予定がありません。');
             $event=calendar_import_event($master); $repeat=calendar_import_repeat($master['props'],$event);
             $exceptions=[];
             foreach ($master['props']['EXDATE']??[] as $prop) {
@@ -289,9 +294,17 @@ function calendar_import_parse(string $raw,bool $extra=true): array
                 $p=$node['props']; $rid=calendar_import_prop($p,'RECURRENCE-ID');
                 $date=calendar_import_original($rid,$event,$repeat);
                 if (isset($exceptions[$date]) || isset($p['RRULE'])||isset($p['RDATE'])||isset($p['EXDATE'])) throw new DomainException('例外が重複または非対応です。');
-                if (calendar_import_value($p,'STATUS')==='CANCELLED') $exceptions[$date]=['kind'=>'cancelled'];
-                else {
+                if (strtoupper(calendar_import_value($p,'STATUS') ?? '')==='CANCELLED' && !isset($p['DTSTART'])) {
+                    $exceptions[$date]=['kind'=>'cancelled'];
+                } else {
                     $override=calendar_import_event($node);
+                    $own = calendar_import_value($p, 'X-RSSREADER-OCCURRENCE-STATUS');
+                    if ($own !== null) {
+                        if ($own !== 'inherit' && calendar_status_validate($own) === null) throw new DomainException('個別予定の状態が不正です。');
+                        $effective = $event['status'] === 'cancelled' ? 'cancelled' : ($own === 'inherit' ? $event['status'] : $own);
+                        if ($effective !== $override['status']) throw new DomainException('個別予定の状態とSTATUSが矛盾しています。');
+                        $override['override_status'] = $own;
+                    }
                     if ($override['reminder_present']&&$override['reminder']!==$event['reminder']) throw new DomainException('例外固有のリマインダーは非対応です。');
                     unset($override['start_original']);
                     $exceptions[$date]=['kind'=>'override','event'=>$override];

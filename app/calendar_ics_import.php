@@ -103,6 +103,8 @@ function calendar_import_plan(array $parsed,array $options,array $state): array
         $existing=count($matches)===1?$matches[0]:null;
         $status='add'; $reason=''; $changes=[];
         $values=calendar_import_values($item['event'],$item['repeat'],$existing,$options['include_extra']);
+        $currentStatus = $existing['calendar_event_status'] ?? 'confirmed';
+        $eventStatus = $item['event']['status'] ?? $currentStatus;
         $localExceptions=$existing===null?[]:($byEvent[(int)$existing['calendar_event_id']]??[]);
         if (count($matches)>1) { $status='conflict'; $reason='登録先に同一UIDが複数あります。'; }
         elseif ($existing!==null&&$options['mode']==='add') { $status='skip'; $reason='同一UIDが登録済みです。'; }
@@ -115,9 +117,23 @@ function calendar_import_plan(array $parsed,array $options,array $state): array
             }
             foreach ($item['exceptions'] as $date=>$exception) {
                 $v=calendar_import_exception_values($exception,$values,$options['include_extra']);
+                $local = $localExceptions[$date] ?? null;
+                if ($v['kind'] === 'override') {
+                    $e = $exception['event'];
+                    $own = $e['override_status'] ?? $e['status'] ?? $local['calendar_event_exception_status'] ?? null;
+                    if ($own === 'inherit' || (!isset($e['override_status']) && $own === $eventStatus && $eventStatus !== 'cancelled'
+                        && !isset($local['calendar_event_exception_status']))) $own = null;
+                    $v['status'] = $own;
+                } elseif (($local['calendar_event_exception_kind'] ?? '') === 'override') {
+                    // An EXDATE for a moved occurrence must not erase its effective details.
+                    $v = ['kind'=>'override','status'=>'cancelled'];
+                    foreach (['title','note','start_date','end_date','color','all_day','start_time','end_time','url','location','deadline_highlight'] as $key) {
+                        $v[$key] = $local['calendar_event_exception_'.$key];
+                    }
+                }
                 if (!isset($localExceptions[$date])||!calendar_import_same($localExceptions[$date],$v,'calendar_event_exception_')) $changes[$date]=$v;
             }
-            if ($status!=='conflict'&&$existing!==null) $status=calendar_import_same($existing,$values,'calendar_event_')&&$changes===[]?'skip':'update';
+            if ($status!=='conflict'&&$existing!==null) $status=$eventStatus===$currentStatus&&calendar_import_same($existing,$values,'calendar_event_')&&$changes===[]?'skip':'update';
             if (in_array($status,['add','update'],true)) {
                 $nextEvents=$events+($existing===null?1:0);
                 $nextSeries=$series+($values['repeat_type']!=='none'?1:0)-($existing!==null&&$existing['calendar_event_repeat_type']!=='none'?1:0);
@@ -126,13 +142,13 @@ function calendar_import_plan(array $parsed,array $options,array $state): array
                     $status='conflict'; $reason='Calendar・予定・繰り返し・例外の登録上限を超えます。';
                 } else {
                     $events=$nextEvents; $series=$nextSeries; $exceptions=$nextExceptions;
-                    $actions[]=['id'=>$existing===null?null:(int)$existing['calendar_event_id'],'uid'=>$item['uid'],'values'=>$values,'exceptions'=>$changes];
+                    $actions[]=['id'=>$existing===null?null:(int)$existing['calendar_event_id'],'uid'=>$item['uid'],'event_status'=>$eventStatus,'values'=>$values,'exceptions'=>$changes];
                 }
             }
             if ($status==='skip') $reason='同じ内容が登録済みです。';
         }
         $counts[$status]++;
-        $details[]=['uid'=>$item['uid'],'title'=>$item['event']['title'],'status'=>$status,'reason'=>$reason];
+        $details[]=['uid'=>$item['uid'],'title'=>$item['event']['title'],'status'=>$status,'event_status'=>$eventStatus,'reason'=>$reason];
     }
     $markActions=[]; $localMarks=[];
     foreach ($state['marks'] as $m) $localMarks[$m['mark_date']]=['label'=>$m['mark_label'],'note'=>$m['mark_note']];
@@ -185,11 +201,16 @@ function calendar_import_apply(PDO $pdo,int $owner,array $options,array $plan): 
         $q=$pdo->prepare("UPDATE $table SET ".implode(',',$assign).',calendar_event_source_id=:source,calendar_event_ics_uid=:uid,calendar_event_updated_at=:updated'
             .' WHERE calendar_event_owner=:owner AND calendar_event_id=:id AND calendar_event_flag=0');
         $q->execute($params);
+        calendar_status_save($pdo, $owner, $id, $action['event_status']);
         foreach ($action['exceptions'] as $date=>$exception) {
             $old=calendar_event_exception_lock_row($pdo,$owner,$id,$date);
             $settings=$exception['kind']==='cancelled'?null:[
                 'all_day'=>(bool)$exception['all_day'],'start_time'=>$exception['start_time'],'end_time'=>$exception['end_time'],
-                'url'=>$exception['url'],'location'=>$exception['location'],'deadline_highlight'=>(bool)$exception['deadline_highlight']];
+                'url'=>$exception['url'],'location'=>$exception['location'],'deadline_highlight'=>$exception['deadline_highlight']===null?null:(bool)$exception['deadline_highlight']];
+            if ($settings !== null && (isset($exception['status']) || isset($old['calendar_event_exception_status']))) {
+                $settings['status'] = $exception['status'] ?? null;
+                $settings['parent_status'] = $action['event_status'];
+            }
             calendar_event_exception_save($pdo,$owner,$id,$date,$exception['kind'],$exception['title']??null,
                 $exception['start_date']??null,$exception['end_date']??null,$exception['note']??null,$exception['color']??null,$settings,$old);
         }

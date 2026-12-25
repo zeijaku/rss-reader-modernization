@@ -73,7 +73,7 @@
         var urgentKeys = new Set();
         document.querySelectorAll('[data-calendar-event-deadline-highlight]').forEach(function (button) {
             function attr(name) { return button.getAttribute('data-calendar-' + name); }
-            var status = level({highlight:attr('event-deadline-highlight') === '1', cancelled:attr('exception-kind') === 'cancelled',
+            var status = level({highlight:attr('event-deadline-highlight') === '1', cancelled:attr('exception-kind') === 'cancelled' || attr('event-status') === 'cancelled',
                 endDate:attr('occurrence-end-date') || button.getAttribute('data-event-end-date'), allDay:attr('event-all-day') !== '0',
                 endTime:attr('event-end-time'), startTime:attr('event-start-time')}, now);
             if (button.getAttribute('data-calendar-deadline-level') !== status) button.setAttribute('data-calendar-deadline-level', status);

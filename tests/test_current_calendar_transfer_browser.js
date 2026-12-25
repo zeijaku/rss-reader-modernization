@@ -85,4 +85,5 @@ const response={counts:{add:1,update:0,skip:0,conflict:0,unsupported:1,marks_add
             console.log('PASS: Calendar transfer browser '+width+'px: preview gate, invalidation, XSS text, stale recovery, ICS and ZIP downloads, layout');
         }
     }finally{await browser.close();}
+    execFileSync(process.execPath, [path.join(__dirname,"test_current_calendar_status_browser.js")], {stdio:"inherit"});
 })().catch(e=>{console.error(e);process.exitCode=1;});

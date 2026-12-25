@@ -2,7 +2,7 @@
 -- Sanitized schema only. Contains NO production rows or credentials.
 -- Target: MySQL / MariaDB, InnoDB, utf8mb4.
 -- Fresh installs use this file only; historical migrations remain upgrade-only for existing databases.
--- The schema includes all current tables and columns introduced through migrations 001-039.
+-- The schema includes all current tables and columns introduced through migrations 001-040.
 -- See docs/installation.md and docs/update-history.md.
 --
 -- IMPORTANT: Set @table_prefix to the SAME value as DB_TABLE_PREFIX in
@@ -234,6 +234,9 @@ SET @sql = CONCAT(
   '`calendar_event_ics_uid` VARBINARY(255) NULL DEFAULT NULL,',
   '`calendar_event_repeat_type` VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT ''none'',',
   '`calendar_event_repeat_until` DATE NULL DEFAULT NULL,',
+  '`calendar_event_status` VARCHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT ''confirmed'',',
+  '`calendar_event_status_before_cancel` VARCHAR(10) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL,',
+  '`calendar_event_resumed_at` DATETIME NULL DEFAULT NULL,',
   '`calendar_event_deadline_highlight` TINYINT UNSIGNED NOT NULL DEFAULT 0,',
   '`calendar_event_reminder` VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT ''none'',',
   'PRIMARY KEY (`calendar_event_id`),',
@@ -262,6 +265,9 @@ SET @sql = CONCAT(
   '`calendar_event_exception_all_day` TINYINT UNSIGNED NULL DEFAULT NULL,',
   '`calendar_event_exception_start_time` TIME NULL DEFAULT NULL,',
   '`calendar_event_exception_end_time` TIME NULL DEFAULT NULL,',
+  '`calendar_event_exception_status` VARCHAR(10) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL,',
+  '`calendar_event_exception_status_before_cancel` VARCHAR(10) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL,',
+  '`calendar_event_exception_resumed_at` DATETIME NULL DEFAULT NULL,',
   '`calendar_event_exception_deadline_highlight` TINYINT UNSIGNED NULL DEFAULT NULL,',
   '`calendar_event_exception_url` VARCHAR(2048) NULL DEFAULT NULL,',
   '`calendar_event_exception_location` VARCHAR(255) NULL DEFAULT NULL,',

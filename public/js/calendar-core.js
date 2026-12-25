@@ -475,16 +475,24 @@
             if (icsTime !== '') {
                 $icsButton.append($('<span>').addClass('calendar-event-time-label').text(icsTime));
             }
+            if (item.status === 'tentative') {
+                $icsButton.addClass('calendar-event-tentative')
+                    .attr('aria-label', '外部ICS（読み取り専用）仮予定 ' + String(item.title || ''))
+                    .append($('<span>').addClass('calendar-event-tentative-label').text('仮'));
+            }
             $icsButton.append($('<span>').addClass('calendar-entry-title').text(item.title || ''));
             return $icsButton;
         }
 
+        var cancelled = exceptionKind === 'cancelled' || item.status === 'cancelled';
+        var tentative = !cancelled && item.status === 'tentative';
+        var stateLabel = cancelled ? '中止' : (tentative ? '仮予定' : '');
         var $button = $('<button>')
             .attr('type', 'button')
             .addClass('calendar-entry calendar-event-entry calendar-event-edit-trigger calendar-event-color-' + color
                 + (repeat !== 'none' ? ' calendar-event-recurring' : '')
                 + (exceptionKind === 'override' ? ' calendar-event-exception' : '')
-                + (exceptionKind === 'cancelled' ? ' calendar-event-cancelled' : '')
+                + (cancelled ? ' calendar-event-cancelled' : (tentative ? ' calendar-event-tentative' : ''))
                 + spanClasses)
             .attr('data-event-id', String(item.event_id))
             .attr('data-event-title', item.title)
@@ -496,6 +504,8 @@
             .attr('data-calendar-occurrence-revision', occurrenceRevision)
             .attr('data-calendar-exception-id', item.exception_id ? String(item.exception_id) : '')
             .attr('data-calendar-exception-kind', exceptionKind)
+            .attr('data-calendar-event-status', cancelled ? 'cancelled' : (tentative ? 'tentative' : 'confirmed'))
+            .attr('data-calendar-source-status', item.source_status || 'confirmed')
             .attr('data-calendar-occurrence-start-date', occurrenceStart)
             .attr('data-calendar-occurrence-end-date', occurrenceEnd)
             .attr('data-calendar-lane', Number.isInteger(item._calendar_lane) ? String(item._calendar_lane) : null)
@@ -527,9 +537,10 @@
             .attr('data-calendar-event-repeat-until', String(item.repeat_until || ''))
             .attr('data-bs-toggle', 'modal')
             .attr('data-bs-target', '#changeCalendarEvent')
-            .attr('aria-label', multiDay ? String(item.title || '') + '、' + date + '、複数日予定' : null)
+            .attr('aria-label', stateLabel || multiDay
+                ? [stateLabel, String(item.title || ''), date, eventTimeLabel(item, date), multiDay ? '複数日予定' : ''].filter(Boolean).join('、') : null)
             .attr('title', (item.note ? item.title + ': ' + item.note : item.title)
-                + (exceptionKind === 'cancelled' ? '（取消済み）' : (repeat !== 'none' ? '（繰り返し予定）' : '')))
+                + (stateLabel ? '（' + stateLabel + '）' : (repeat !== 'none' ? '（繰り返し予定）' : '')))
             .append($('<i>').addClass('fas fa-layer-group calendar-source-icon').attr('aria-hidden', 'true'));
         var timeLabel = eventTimeLabel(item, date);
         if (timeLabel !== '') {
@@ -538,8 +549,10 @@
         if (repeat !== 'none') {
             $button.append($('<span>').addClass('calendar-event-repeat-label').attr('aria-hidden', 'true').text('↻'));
         }
-        if (exceptionKind === 'cancelled') {
-            $button.append($('<span>').addClass('calendar-event-cancelled-label').text('取消済み'));
+        if (cancelled) {
+            $button.append($('<span>').addClass('calendar-event-cancelled-label').text('中止'));
+        } else if (tentative) {
+            $button.append($('<span>').addClass('calendar-event-tentative-label').text('仮'));
         }
         return $button.append($('<span>').addClass('calendar-entry-title').text(item.title));
     }
@@ -829,7 +842,7 @@
             if (marks) {
                 $title.append(dayMarkIcon(item.label).addClass('me-1'));
             }
-            $title.append($('<span>').text(marks ? item.label : item.title));
+            $title.append($('<span>').text(marks ? item.label : (item.status === 'tentative' ? '【仮予定】' : item.status === 'cancelled' ? '【中止】' : '') + item.title));
             var description = marks ? item.note : [
                 eventTimeLabel(item, date) || (item.all_day ? '終日' : ''),
                 item.location, item.calendar_source_name

@@ -200,6 +200,7 @@
                     ? '繰り返し予定では各Occurrenceの開始日時を基準に通知します。'
                     : '終日予定は09:00を予定時刻として通知時刻を計算します。');
         }
+        if (window.iGuguruCalendarStatus) window.iGuguruCalendarStatus.sync(form);
     }
 
     function setFormRecurrenceReady(form, ready) {
@@ -237,6 +238,7 @@
         var isAllDay = !allDay || allDay.checked === true;
         return {
             calendar_event_title: formValue(form, '.' + prefix + 'CalendarEventTitleValue'),
+            calendar_event_status: window.iGuguruCalendarStatus ? window.iGuguruCalendarStatus.get(form) : 'confirmed',
             calendar_event_start_date: formValue(form, '.' + prefix + 'CalendarEventStartDate'),
             calendar_event_end_date: formValue(form, '.' + prefix + 'CalendarEventEndDate'),
             calendar_event_note: formValue(form, '.' + prefix + 'CalendarEventNote'),
@@ -427,6 +429,8 @@
                 ? String(item.occurrence_revision) : '')
             .attr('data-calendar-exception-id', item.exception_id ? String(item.exception_id) : '')
             .attr('data-calendar-exception-kind', String(item.exception_kind || ''))
+            .attr('data-calendar-event-status', item.status || 'confirmed')
+            .attr('data-calendar-source-status', item.source_status || item.status || 'confirmed')
             .attr('data-calendar-source-title', String(item.source_title !== undefined ? item.source_title : title))
             .attr('data-calendar-source-note', String(item.source_note !== undefined ? item.source_note : note))
             .attr('data-calendar-source-color', validColor(item.source_color !== undefined ? item.source_color : color))

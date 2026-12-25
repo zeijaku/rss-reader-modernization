@@ -79,7 +79,7 @@
         var repeat = attr(entry, 'data-calendar-event-repeat-type', 'none');
         var recurring = repeat !== 'none';
         var exceptionKind = attr(entry, 'data-calendar-exception-kind', '');
-        if (exceptionKind === 'cancelled') return null;
+        if (exceptionKind === 'cancelled' || attr(entry, 'data-calendar-event-status', '') === 'cancelled') return null;
         var start = recurring ? attr(entry, 'data-calendar-occurrence-start-date', attr(entry, 'data-event-start-date', '')) : attr(entry, 'data-event-start-date', '');
         var end = recurring ? attr(entry, 'data-calendar-occurrence-end-date', attr(entry, 'data-event-end-date', start)) : attr(entry, 'data-event-end-date', start);
         start = validIsoDate(start); end = validIsoDate(end); anchorDate = validIsoDate(anchorDate);
@@ -159,7 +159,8 @@
         $(root || document).find('.calendar-event-edit-trigger').each(function () {
             var $entry = $(this);
             var recurring = String($entry.attr('data-calendar-event-repeat-type') || 'none') !== 'none';
-            var cancelled = String($entry.attr('data-calendar-exception-kind') || '') === 'cancelled';
+            var cancelled = String($entry.attr('data-calendar-exception-kind') || '') === 'cancelled'
+                || $entry.attr('data-calendar-event-status') === 'cancelled';
             var anchor = calendarDateForElement(this);
             var eligible = !cancelled && anchor !== '' && (!recurring || validIsoDate($entry.attr('data-calendar-original-occurrence-start-date')) !== '');
             $entry.attr('draggable', eligible ? 'true' : 'false');

@@ -294,6 +294,8 @@
                 ? String(item.occurrence_revision) : '')
             .attr('data-calendar-exception-id', item.exception_id ? String(item.exception_id) : '')
             .attr('data-calendar-exception-kind', String(item.exception_kind || ''))
+            .attr('data-calendar-event-status', item.status || 'confirmed')
+            .attr('data-calendar-source-status', item.source_status || item.status || 'confirmed')
             .attr('data-calendar-source-title', String(item.source_title !== undefined ? item.source_title : title))
             .attr('data-calendar-source-note', String(item.source_note !== undefined ? item.source_note : note))
             .attr('data-calendar-source-color', validColor(item.source_color !== undefined ? item.source_color : color))
@@ -308,6 +310,13 @@
             .attr('data-calendar-event-start-time', publicTime(item.start_time))
             .attr('data-calendar-event-end-time', publicTime(item.end_time))
             .attr('data-calendar-event-url', String(item.url || ''))
+            .attr('data-calendar-source-id', String(item.calendar_source_id || '0'))
+            .attr('data-calendar-event-location', String(item.location || ''))
+            .attr('data-calendar-source-location', String(item.source_location || ''))
+            .attr('data-calendar-event-reminder', item.reminder || 'none')
+            .attr('data-calendar-source-reminder', item.source_reminder || item.reminder || 'none')
+            .attr('data-calendar-event-deadline-highlight', item.deadline_highlight ? '1' : '0')
+            .attr('data-calendar-source-deadline-highlight', item.source_deadline_highlight ? '1' : '0')
             .attr('data-calendar-event-repeat-type', repeat)
             .attr('data-calendar-event-repeat-until', String(item.repeat_until || ''))
             .attr('data-bs-toggle', 'modal')
@@ -326,6 +335,10 @@
         if (repeat !== 'none') {
             $('<span>').addClass('calendar-upcoming-repeat').attr('aria-hidden', 'true').text('↻').appendTo($title);
         }
+        if (item.status === 'tentative') {
+            $button.addClass('calendar-event-tentative');
+            $('<span>').addClass('calendar-event-tentative-label').text('仮予定').appendTo($title);
+        }
         $('<span>').text(title).appendTo($title);
         $title.appendTo($button);
         return $button;
@@ -337,6 +350,10 @@
         var today = String(data && data.today || localDateString(new Date()));
         var days = Number(data && data.days || 14);
         var events = data && Array.isArray(data.events) ? data.events : [];
+        var sources = window.iGuguruCalendarSources;
+        if (sources && sources.showTentative && !sources.showTentative($card)) {
+            events = events.filter(function (event) { return event.status !== 'tentative'; });
+        }
         $section.find('.calendar-upcoming-range').text(days + '日以内');
         if (events.length === 0) {
             $('<div>').addClass('calendar-upcoming-empty text-muted').text(days + '日以内の予定はありません').appendTo($body);
@@ -400,6 +417,8 @@
                     syncTodayState($card);
                 }, 0);
             })
+            .off('calendar:sourceFilterChanged' + namespace)
+            .on('calendar:sourceFilterChanged' + namespace, loadUpcoming)
             .off('calendar:occurrenceChanged' + namespace)
             .on('calendar:occurrenceChanged' + namespace, function () {
                 upcomingPromise = null;

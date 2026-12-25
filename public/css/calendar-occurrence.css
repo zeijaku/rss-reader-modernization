@@ -17,10 +17,47 @@
     overflow-wrap: anywhere;
 }
 
-.calendar-event-cancelled {
-    border-style: dashed;
-    opacity: .72;
-    filter: saturate(.55);
+#main-content .calendar-entry.calendar-event-entry.calendar-event-cancelled {
+    --calendar-entry-accent: var(--bs-secondary, #6c757d);
+    color: var(--bs-secondary-color, #656a70);
+    background-color: var(--bs-tertiary-bg, #f0f1f2);
+    border-color: var(--calendar-entry-accent);
+    filter: grayscale(1);
+}
+
+.calendar-event-cancelled .calendar-entry-title {
+    text-decoration: line-through;
+}
+
+#main-content .calendar-entry.calendar-event-entry.calendar-event-tentative {
+    background-color: color-mix(in srgb, var(--calendar-entry-accent, #0d6efd) 7%, var(--bs-body-bg, white));
+    outline: 1px dashed var(--calendar-entry-accent, currentColor);
+    outline-offset: -1px;
+}
+
+.calendar-event-tentative-label {
+    flex: 0 0 auto;
+    padding: 0 .24rem;
+    border-radius: .25rem;
+    background-color: #ffe5a4;
+    color: #704700;
+    font-size: .7rem;
+    font-weight: 700;
+}
+
+.calendar-day-view .calendar-event-tentative-label::after,
+.calendar-week-view .calendar-event-tentative-label::after {
+    content: '予定';
+}
+
+.calendar-status-field .btn {
+    flex: 1 1 0;
+    min-height: 38px;
+}
+
+.calendar-status-field legend {
+    float: none;
+    font-size: .875rem;
 }
 
 .calendar-event-cancelled-label {

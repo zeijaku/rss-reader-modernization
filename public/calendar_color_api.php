@@ -133,6 +133,12 @@ try {
     if ($timeSettings === null) {
         calendar_color_error('validation_error', 'Calendar event time, URL or location is invalid.', 422);
     }
+    if (array_key_exists('calendar_event_status', $_POST)) {
+        $timeSettings['status'] = calendar_status_validate($_POST['calendar_event_status']);
+        if ($timeSettings['status'] === null) {
+            calendar_color_error('validation_error', '予定の状態が不正です。', 422);
+        }
+    }
     $reminder = calendar_event_reminder_validate($_POST['calendar_event_reminder'] ?? 'none');
     if ($reminder === null) {
         calendar_color_error('validation_error', 'Calendar reminder setting is invalid.', 422);
@@ -152,6 +158,7 @@ try {
         );
         calendar_color_success([
             'event_id' => $eventId,
+            'status' => $timeSettings['status'] ?? 'confirmed',
             'color' => $color,
             'all_day' => $timeSettings['all_day'],
             'start_time' => $timeSettings['start_time'] === null ? null : substr($timeSettings['start_time'], 0, 5),
