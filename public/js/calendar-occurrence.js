@@ -327,7 +327,7 @@
             return;
         }
         var payload = formPayload(form);
-        if (window.iGuguruCalendarStatus && state.series.status !== 'cancelled') {
+        if (window.iGuguruCalendarStatus && state.series.status !== 'cancelled' && form.querySelector('.calendar-status-choice:checked')) {
             payload.calendar_event_status = window.iGuguruCalendarStatus.get(form);
         }
         if (!state.cancelled && payload.calendar_event_status === 'cancelled'

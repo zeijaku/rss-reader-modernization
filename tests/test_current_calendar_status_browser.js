@@ -28,7 +28,7 @@ async function run(browser, width) {
     page.on('pageerror',e=>errors.push(e.message));
     const date = await page.evaluate(()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10));
     const events = ['confirmed','tentative','cancelled','tentative'].map((status,i)=>({
-        kind:'event',event_id:i+1,status,source_status:i===3?'confirmed':status,calendar_source_id:1,
+        kind:'event',event_id:i+1,status,source_status:i===3?'confirmed':status,calendar_source_id:i===1?2:1,
         title:'予定'+(i+1),note:'メモ',location:'集合場所',color:'green',all_day:true,deadline_highlight:true,
         reminder:'1d',repeat_type:i===3?'daily':'none',occurrence_key:'event:'+(i+1)+':'+date,
         original_occurrence_start_date:date,occurrence_start_date:date,occurrence_end_date:date,
@@ -40,7 +40,8 @@ async function run(browser, width) {
         if (url.pathname.endsWith('.php')) {
             const p = Object.fromEntries(new URLSearchParams(route.request().postData()||''));
             if (/\.(create|update)$/.test(p.action)) writes.push(p);
-            return route.fulfill({json:{ok:true,data:{events,tasks:[],holidays:{},sources:[{source_id:1,name:'個人',color:'green',is_default:true}],
+            return route.fulfill({json:{ok:true,data:{events,tasks:[],holidays:{},sources:[{source_id:1,name:'個人',color:'green',is_default:true},
+                {source_id:2,name:'仕事',color:'blue',is_default:false}],
                 cancelled_occurrences:[],range_start:p.calendar_range_start,range_end:p.calendar_range_end}}});
         }
         const asset='public'+url.pathname;
@@ -82,6 +83,7 @@ async function run(browser, width) {
         assert.equal(writes[0].calendar_event_reminder,'1d');
         assert.equal(writes[0].calendar_event_deadline_highlight,'1');
         assert.equal(writes[0].calendar_event_location,'集合場所');
+        assert.equal(writes[0].calendar_source_id,'2');
         await entry(4).click();
         await form.locator('.calendar-occurrence-scope').waitFor();
         assert.equal(await selected(),'tentative');

@@ -33,5 +33,8 @@ function calendar_event_upcoming_list(int $ownerId, string $today): array
             <=> [$rightDate, $rightTime, (int) ($right['event_id'] ?? 0)];
     });
 
-    return array_slice($events, 0, CALENDAR_UPCOMING_LIMIT);
+    $events = array_slice($events, 0, CALENDAR_UPCOMING_LIMIT);
+    // Edits from the upcoming list must keep the event's original calendar.
+    return $events !== [] && function_exists('calendar_source_attach_to_events')
+        ? calendar_source_attach_to_events($ownerId, $events)['events'] : $events;
 }
