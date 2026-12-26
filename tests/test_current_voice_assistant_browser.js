@@ -725,12 +725,20 @@ function html(theme,tab='0',standby=false){
         await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
         await live();
         assert.equal(await owner.evaluate(()=>weatherReads),3);
+        // Allow time to scroll from the settings to the stop button on CI,
+        // just as in the manual countdown checks below.
+        await owner.bringToFront();
+        await control('auto-delay').selectOption('10000');await control('save').click();
         await listenAgain();
         await finishQuestion('今日の天気');
+        await control('countdown').waitFor({state:'visible'});
         await control('countdown-stop').click();
         await live();
+        assert(await control('countdown').isHidden());
+        assert.equal(await owner.evaluate(()=>weatherReads),3,'paused forecast was not executed');
         assert(await control('wake-test').isDisabled(),'protect a manually paused command');
         await control('cancel').click();await live();
+        await control('auto-delay').selectOption('1000');await control('save').click();
         await listenAgain();
         await finishQuestion('天気を更新して');
         await live();
