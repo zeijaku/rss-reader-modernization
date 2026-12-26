@@ -470,6 +470,11 @@ function search_feed_form_fields(string $prefix): string
 
 <?php if (!empty($showVoiceAssistant)): ?>
 <!-- voice-assistant:begin -->
+<?php
+// A conservative snapshot. Standby must never refresh the server session.
+$standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER['REQUEST_TIME'] ?? 0)) - time() - 1);
+?>
+<button type="button" data-voice-standby-quick class="btn btn-sm btn-danger position-fixed bottom-0 start-0 m-2 z-3" hidden>マイク待機を停止</button>
 <div class="modal fade voice-assistant-modal" id="voiceAssistantModal" data-voice-owner="<?php echo app_html((string) $currentUserId); ?>" tabindex="-1" aria-labelledby="voiceAssistantTitle" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
@@ -563,6 +568,19 @@ function search_feed_form_fields(string $prefix): string
             <p class="form-text">利用確認を済ませてから記憶を選択し、保存してください。</p>
             <div class="voice-assistant-controls"><button type="button" class="btn btn-primary" data-voice-save>設定を保存</button><button type="button" class="btn btn-outline-secondary" data-voice-reset>初期設定に戻す</button></div>
           </fieldset>
+          <div class="mt-3 border-top pt-2">
+            <button type="button" class="btn btn-outline-primary" data-voice-wake-test aria-describedby="wakeTrialNote" disabled>スカイネットの応答を試す</button>
+            <p id="wakeTrialNote" class="form-text mb-1">呼びかけをボタンで代用します。「はい、何でしょうか？」の後、マイクで質問を1回受け付けます。このボタンでは常時待機を開始しません。音声サービスの利用確認と自動実行・自動読み上げの設定を有効にしてください。</p>
+            <p class="small mb-0" data-voice-wake-status role="status"></p>
+          </div>
+          <div class="mt-3 border-top pt-2" data-standby-seconds="<?php echo (int) $standbySeconds; ?>">
+            <label class="form-label" for="voiceStandbyProfile">スカイネットの本人用JSON（任意）</label>
+            <input class="form-control" type="file" id="voiceStandbyProfile" data-voice-standby-profile accept=".json,application/json" autocomplete="off" aria-describedby="voiceStandbyNote">
+            <p id="voiceStandbyNote" class="form-text mt-1">未選択ならマイク待機のみ。P4.1〜4.3で12件登録した本人用JSONを選ぶと、この端末で「スカイネット」を判定します。音声操作パネルを表示中のみ応答します。別タブでは検出のみです。本人認証ではなく、誤検出でも応答後の質問音声が外部の音声サービスに送信される場合があります。待機音声とJSONは保存・送信しません。停止・再読み込みで選択を解除します。</p>
+            <button type="button" class="btn btn-outline-primary" data-voice-standby-start aria-describedby="voiceStandbyNote" disabled>同意してマイク待機を開始</button>
+            <button type="button" class="btn btn-danger" data-voice-standby-stop hidden>マイク待機を停止</button>
+            <p class="small mb-0" data-voice-standby-status role="status">マイク待機は利用できません。</p>
+          </div>
           <p class="small mt-2 mb-0" data-voice-settings-status role="status" aria-live="polite"></p>
         </details>
       </div>
@@ -755,6 +773,9 @@ function search_feed_form_fields(string $prefix): string
 <?php if (openai_widget_allowed_user((int) $currentUserId)) { ?>
 <script src="<?php echo app_html(app_asset_url('js/article-openai.js')); ?>"></script>
 <?php } ?>
+<?php if ($currentUserId !== null): ?>
+<script src="<?php echo app_html(app_asset_url('js/voice-standby.js')); ?>"></script>
+<?php endif; ?>
 <?php if ($showVoiceAssistant): ?>
 <script src="<?php echo app_html(app_asset_url('js/voice-audio.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-engine.js')); ?>"></script>

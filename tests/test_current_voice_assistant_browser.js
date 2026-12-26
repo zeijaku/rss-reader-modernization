@@ -12,7 +12,7 @@ for(const [uid,tab,expected] of [[null,0,[false,false]],[2,0,[true,false]],[7,3,
     assert.deepEqual(v,expected);
 }
 function navbar(enabled){
-    const php="function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');} $showVoiceAssistant=$argv[1]==='1'; $currentUserId=2; $navbarBackground='dark';$navbarScheme='dark';$currentViewName='長いダッシュボードの名前';$ui=[];for($i=1;$i<=4;$i++){$ui['conf_style_navlink'.$i]='';} eval('?>'.stream_get_contents(STDIN));";
+    const php="function auth_session_registry_expiry_timestamp($at){return $at+3600;} function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');} $showVoiceAssistant=$argv[1]==='1'; $currentUserId=2; $navbarBackground='dark';$navbarScheme='dark';$currentViewName='長いダッシュボードの名前';$ui=[];for($i=1;$i<=4;$i++){$ui['conf_style_navlink'.$i]='';} eval('?>'.stream_get_contents(STDIN));";
     return execFileSync('php',['-r',php,enabled?'1':'0'],{input:source,encoding:'utf8'});
 }
 const markup=navbar(true);
@@ -29,10 +29,58 @@ function themeFontImports(css){
 function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
-function html(theme,tab='0'){
-    return ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-dashboard','voice-assistant','jquery-3.7.1.min','dashboard-tab-swipe'].map(x=>'<script src="/js/'+x+'.js"></script>') .join('')+'</body></html>').replaceAll('data-dashboard-current-tab="0"','data-dashboard-current-tab="'+tab+'"').replaceAll('data-dashboard-widget-location="0"','data-dashboard-widget-location="'+tab+'"');
+function html(theme,tab='0',standby=false){
+    return ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-dashboard',...(standby?['jquery-3.7.1.min','voice-standby','voice-assistant']:['voice-assistant','jquery-3.7.1.min']),'dashboard-tab-swipe'].map(x=>'<script src="/js/'+x+'.js"></script>') .join('')+'</body></html>').replaceAll('data-dashboard-current-tab="0"','data-dashboard-current-tab="'+tab+'"').replaceAll('data-dashboard-widget-location="0"','data-dashboard-widget-location="'+tab+'"');
+}
+// P5.2 uses synthetic chirps only. Exercise the real worker's file checks,
+// scoring, port replacement and buffer recycling without recording a user.
+async function verifyWakeWorker(){
+    const vm=require('node:vm'),events=[];
+    const ctx=vm.createContext({performance,postMessage:m=>events.push(m)});
+    ctx.self=ctx;
+    vm.runInContext(fs.readFileSync(path.join(root,'public/js/voice-wake-worker.js'),'utf8'),ctx);
+    const send=data=>ctx.onmessage({data});
+    const init=text=>send({kind:'init',rate:48000,file:{text:async()=>text}});
+    await init('{"schema":"mic-standby/results/4.3"}');
+    assert.equal(events.pop().kind,'invalid');
+    const sample=(index,offset)=>{
+        const f=(index<6?340:2020)+index%6*5;
+        return Float32Array.from({length:4800},(_,i)=>{
+            const t=(offset*4800+i)/48000;
+            return t>.35&&t<1.05 ? (Math.sin(2*Math.PI*(f*t+350*t*t))+.5*Math.sin(2*Math.PI*f*3.544*t))*.2594 : 0;
+        });
+    };
+    ctx.sample=sample;
+    const profile=vm.runInContext(`JSON.stringify({
+        schema:SCHEMA42,keyword:KEY,algorithm:ALGO,method:METHOD,modelSha256:MODEL,extra:[],
+        clips:prompts.map((text,i)=>{
+            const pre=new StreamingPreprocessor(),mono=new Mono16k(48000),frames=[];
+            for(let n=0;n<20;n++){
+                pre.ingest(mono.convert(sample(i,n)));
+                frames.push(...frames20(pre,true));
+            }
+            return {text,pair:null,vectors:cut(frames).vectors};
+        })
+    })`,ctx);
+    await init(profile);
+    assert.equal(events.pop().kind,'ready');
+    const port=()=>({close(){},postMessage(pcm){assert(pcm.every(v=>v===0));}});
+    const feed=(link,index)=>{
+        for(let n=0;n<20;n++)link.onmessage({data:{seq:n+1,endFrame:(n+1)*4800,pcm:sample(index,n)}});
+    };
+    const old=port(),link=port();
+    await send({kind:'attach',id:1,link:old});
+    feed(old,8);
+    await send({kind:'detach'});
+    await send({kind:'attach',id:2,link});
+    feed(old,0);
+    assert.equal(events.length,0);
+    feed(link,0);
+    assert.deepEqual(events.map(m=>[m.kind,m.id]),[['hit',2]]);
+    assert.deepEqual(Object.keys(events[0]).sort(),['at','id','kind']);
 }
 (async()=>{
+ await verifyWakeWorker();
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
  const failures=[];
  try{
@@ -44,7 +92,7 @@ function html(theme,tab='0'){
    try{
     const page=await context.newPage(),errors=[],requests=[];
     page.on('pageerror',e=>errors.push(e.message));
-    await page.addInitScript(()=>{
+    await context.addInitScript(()=>{
      // Visibility can precede Bootstrap's shown event, which restores the
      // Assistant settings and consent. Observe the actual lifecycle, even
      // after reload, rather than sleeping or changing the application state.
@@ -129,7 +177,7 @@ function html(theme,tab='0'){
      if(route.request().method()!=='GET'||u.pathname==='/api_v1.php'){
       requests.push(route.request().method()+' '+u.pathname);return route.abort();
      }
-     if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html(theme,u.searchParams.get('tab')||'0'),headers:{'Permissions-Policy':'camera=(), microphone=(self), geolocation=(), payment=()'}});
+     if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html(theme,u.searchParams.get('tab')||'0',u.searchParams.has('standby')),headers:{'Permissions-Policy':'camera=(), microphone=(self), geolocation=(), payment=()'}});
      const f=path.join(root,'public',u.pathname);
      if(!fs.existsSync(f)||!fs.statSync(f).isFile()){requests.push(u.pathname);return route.fulfill({status:404});}
      return route.fulfill({path:f,contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':undefined});
@@ -542,9 +590,234 @@ function html(theme,tab='0'){
     assert(await page.evaluate(()=>window.localCalls.every(c=>c[1].processLocally===true&&c[1].langs.join(',')==='ja-JP')));
     await get('recognition-mode').selectOption('off');await get('save').click();assert(await get('start').isDisabled());
     await get('recognition-mode').selectOption('standard');await get('save').click();
+    assert(await get('wake-test').isDisabled(),'trial never enables automation');
     // Opt-in automation, read-only, with explicit microphone gesture.
     await modal.locator('label[for="voiceAutoSubmit"]').click();await modal.locator('label[for="voiceAutoSpeak"]').click();await get('silence').selectOption('500');await get('auto-delay').selectOption('1000');await get('save').click();
     assert.equal((await savedVoiceSettings()).silenceMs,500);assert.equal((await savedVoiceSettings()).autoDelayMs,1000);
+    // P5.0 uses a trusted gesture in place of a detector. Cover both layouts
+    // once, with the existing browser doubles and no real microphone/network.
+    if(theme===themes[0]){
+        const trial=get('wake-test');
+        const idle=()=>page.waitForFunction(()=>!document.querySelector('[data-voice-wake-test]').disabled);
+        const greet=async()=>{
+            await trial.click();
+            await page.waitForFunction(()=>speechSynthesis.speaking&&window.utterance.text==='はい、何でしょうか？');
+            assert(await trial.isDisabled());
+            assert.equal(await page.evaluate(()=>IGuguruVoiceEngine.state().state),'IDLE');
+        };
+        const finishSpeech=()=>page.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+        const say=async transcript=>{
+            await page.waitForFunction(()=>IGuguruVoiceEngine.state().state==='LISTENING');
+            await page.evaluate(t=>{
+                window.rec.onresult({results:[Object.assign([{transcript:t}],{isFinal:true})]});
+                window.rec.onend();
+            },transcript);
+        };
+        const reads=await page.evaluate(()=>weatherReads);
+        await get('result').fill('未送信の内容');
+        assert(await trial.isDisabled());
+        await get('clear').click();
+        await idle();
+        // An existing turn must not queue another speech request for later.
+        await page.evaluate(()=>new Promise(ready=>navigator.locks.request('iguguru.skynet.turn',()=>new Promise(done=>{
+            window.freeTrialLock=done;ready();
+        }))));
+        await trial.click();
+        await page.waitForFunction(()=>document.querySelector('[data-voice-state]').textContent.includes('別のタブ'));
+        await page.evaluate(()=>window.freeTrialLock());
+        await idle();
+        await greet();
+        await get('cancel').click();
+        await idle();
+        assert.equal(await page.evaluate(()=>IGuguruVoiceEngine.state().state),'IDLE');
+        await greet();
+        await finishSpeech();
+        await page.evaluate(()=>{
+            Object.defineProperty(document,'hidden',{configurable:true,value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await idle();
+        await page.waitForTimeout(400);
+        assert.equal(await page.evaluate(()=>IGuguruVoiceEngine.state().state),'IDLE','no late recognition after hiding');
+        await greet();await finishSpeech();await say('キャンセル');await idle();
+        await greet();await finishSpeech();
+        await page.waitForFunction(()=>IGuguruVoiceEngine.state().state==='LISTENING');
+        await page.evaluate(()=>window.jQuery(document).trigger('ajaxError',[{status:401},{url:'./api_v1.php'}]));
+        await idle();
+        assert(await page.evaluate(()=>window.lastAborted===window.rec&&IGuguruVoiceAudio.state().state==='IDLE'));
+        await greet();await finishSpeech();await say('今日の天気を教えて');
+        await get('countdown').waitFor({state:'visible'});
+        await page.evaluate(()=>window.jQuery(document).trigger('ajaxError',[{status:403},{url:'./api_v1.php'}]));
+        await idle();assert(await get('countdown').isHidden());
+        assert.equal(await page.evaluate(()=>weatherReads),reads);
+        await greet();await finishSpeech();await say('今日の天気を教えて');
+        await get('countdown').waitFor({state:'visible'});
+        assert.equal(await page.evaluate(()=>weatherReads),reads);
+        await page.waitForFunction(()=>speechSynthesis.speaking);
+        assert.match(await page.evaluate(()=>window.utterance.text),/最高気温 18度/);
+        assert.equal(await page.evaluate(()=>weatherReads),reads+1);
+        await finishSpeech();await idle();
+        assert.equal(await page.evaluate(()=>IGuguruVoiceAudio.state().state),'IDLE');
+        await get('clear').click();
+        // P5.1 uses real cross-tab Web Locks and a deterministic microphone.
+        const makeTab=async()=>{
+            const tab=await context.newPage();
+            tab.on('pageerror',e=>errors.push(e.message));
+            await tab.addInitScript(()=>{
+                window.tracks=[];
+                Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async options=>{
+                    if(options.audio!==true||options.video!==false)throw Error('unexpected constraints');
+                    const track=Object.assign(new EventTarget(),{readyState:'live',stop(){this.readyState='ended';}});
+                    tracks.push(track);
+                    if(window.deferGrant)await new Promise(done=>{window.grant=done;});
+                    return {getTracks:()=>[track],getAudioTracks:()=>[track]};
+                }});
+            });
+            await tab.goto('https://voice.test/?standby=1');
+            await tab.locator('[data-voice-open]:visible').click();
+            await tab.waitForFunction(()=>window.voicePanelPhase==='shown');
+            await tab.locator('[data-voice-settings] summary').click();
+            assert.equal(await tab.evaluate(()=>tracks.length),0);
+            return tab;
+        };
+        const owner=await makeTab(),other=await makeTab();
+        const control=name=>owner.locator('[data-voice-'+name+']');
+        const listening=tab=>tab.waitForFunction(()=>IGuguruVoiceEngine.state().state==='LISTENING');
+        const live=()=>owner.waitForFunction(()=>tracks.at(-1)?.readyState==='live');
+        const released=()=>owner.evaluate(()=>tracks.every(t=>t.readyState==='ended'));
+        await control('standby-start').click();
+        await live();
+        await other.locator('[data-voice-standby-start]').click();
+        await other.waitForFunction(()=>document.querySelector('[data-voice-standby-status]').textContent.includes('別のタブ'));
+        assert.equal(await other.evaluate(()=>tracks.length),0);
+        await owner.evaluate(()=>{
+            Object.defineProperty(document,'hidden',{configurable:true,value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        assert(!await released(),'background standby stays active');
+        // The same dictation path is used by the GPT Widget.
+        await other.evaluate(()=>IGuguruVoiceEngine.start({mode:'dictation'}));
+        await listening(other);
+        assert(await released(),'release before dictation in another tab');
+        await other.evaluate(()=>IGuguruVoiceEngine.abort());
+        await live();
+        await owner.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
+        if(!await control('consent').isChecked())await owner.locator('label[for="voiceAssistantConsent"]').click();
+        await control('start').click();await listening(owner);
+        assert(await released(),'release before ordinary recognition');
+        await control('cancel').click();await live();
+        await control('wake-test').click();
+        await owner.waitForFunction(()=>speechSynthesis.speaking);
+        assert(await released(),'release before greeting');
+        await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+        await listening(owner);
+        assert(await released(),'standby stays paused through handoff');
+        // A hidden tab drops stale answers, but the answered question isn't a draft.
+        await owner.evaluate(()=>window.rec.stop());
+        await owner.waitForFunction(()=>speechSynthesis.speaking);
+        assert.match(await owner.evaluate(()=>window.utterance.text),/最高気温 18度/);
+        assert(await control('wake-test').isDisabled());
+        await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+        await live();
+        assert(await control('wake-test').isEnabled());
+        const switchAwayAndBack=()=>owner.evaluate(()=>{
+            Object.defineProperty(document,'hidden',{configurable:true,value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await switchAwayAndBack();
+        assert.equal(await control('result').inputValue(),'今日の天気を教えて');
+        assert(await control('answer-panel').isHidden());
+        assert(await control('speak').isDisabled());
+        assert(await control('wake-test').isEnabled(),'repeat after tab switch without clearing');
+        const listenAgain=async()=>{
+            await control('wake-test').click();
+            await owner.waitForFunction(()=>speechSynthesis.speaking);
+            await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+            await listening(owner);
+        };
+        await listenAgain();
+        await owner.evaluate(()=>window.rec.onend());
+        await live();
+        assert(await control('wake-test').isEnabled(),'silence must not turn the old question into a draft');
+        await listenAgain();
+        assert.equal(await owner.evaluate(()=>weatherReads),1,'no replay of the previous query');
+        const finishQuestion=transcript=>owner.evaluate(text=>{
+            window.rec.onresult({results:[Object.assign([{transcript:text}],{isFinal:true})]});
+            window.rec.onend();
+        },transcript);
+        // A failed lookup and unparseable speech must both allow a fresh turn.
+        await owner.evaluate(()=>{window.invalidateWeather=true;});
+        await finishQuestion('今日の天気は');
+        await control('answer-panel').waitFor({state:'visible'});
+        assert.match(await control('answer').textContent(),/天気情報を取得できません/);
+        assert(await control('speak').isDisabled());
+        await live();
+        assert(await control('wake-test').isEnabled(),'failed forecast must not require clearing');
+        await switchAwayAndBack();
+        assert.equal(await control('result').inputValue(),'今日の天気は');
+        assert(await control('confirm').isVisible()&&await control('answer-panel').isHidden());
+        assert(await control('wake-test').isEnabled(),'retry even when only the recognized text remains');
+        await owner.evaluate(()=>{window.invalidateWeather=false;});
+        await listenAgain();
+        await finishQuestion('これは音声入力のテストです');
+        await live();
+        assert.equal(await control('state').getAttribute('data-voice-tone'),'parse-error');
+        assert(await control('wake-test').isEnabled(),'unparsed speech must not require clearing');
+        await listenAgain();
+        assert.equal(await owner.evaluate(()=>weatherReads),2,'retry only listens for a new question');
+        await finishQuestion('今日の天気は？');
+        await owner.waitForFunction(()=>speechSynthesis.speaking);
+        assert.match(await owner.evaluate(()=>window.utterance.text),/最高気温 18度/);
+        await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+        await live();
+        assert.equal(await owner.evaluate(()=>weatherReads),3);
+        // Allow time to scroll from the settings to the stop button on CI,
+        // just as in the manual countdown checks below.
+        await owner.bringToFront();
+        await control('auto-delay').selectOption('10000');await control('save').click();
+        await listenAgain();
+        await finishQuestion('今日の天気');
+        await control('countdown').waitFor({state:'visible'});
+        await control('countdown-stop').click();
+        await live();
+        assert(await control('countdown').isHidden());
+        assert.equal(await owner.evaluate(()=>weatherReads),3,'paused forecast was not executed');
+        assert(await control('wake-test').isDisabled(),'protect a manually paused command');
+        await control('cancel').click();await live();
+        await control('auto-delay').selectOption('1000');await control('save').click();
+        await listenAgain();
+        await finishQuestion('天気を更新して');
+        await live();
+        assert(await control('wake-test').isDisabled(),'a manual action still requires review');
+        await control('clear').click();
+        await control('result').fill('未送信の入力');
+        await control('result').fill('今日の天気を教えて');
+        assert(await control('wake-test').isDisabled(),'protect edits even when identical to the last question');
+        await control('clear').click();
+        assert(await control('wake-test').isEnabled());
+        await owner.locator('#voiceAssistantModal').getByRole('button',{name:'閉じる'}).click();
+        await control('standby-quick').click();
+        assert(await released(),'visible stop outside the modal');
+        await owner.locator('[data-voice-open]:visible').click();
+        await owner.waitForFunction(()=>window.voicePanelPhase==='shown');
+        if(!await control('standby-start').isVisible())await control('settings').locator('summary').click();
+        await owner.evaluate(()=>{window.deferGrant=true;});
+        await control('standby-start').click();
+        await owner.waitForFunction(()=>!!window.grant);
+        await control('standby-stop').click();
+        await owner.evaluate(()=>{window.grant();window.deferGrant=false;});
+        assert(await released(),'late microphone grant is discarded');
+        await control('standby-start').click();await live();
+        await owner.evaluate(()=>tracks.at(-1).dispatchEvent(new Event('ended')));
+        assert(await released(),'loss of microphone stops standby');
+        await control('standby-start').click();await live();
+        await other.evaluate(()=>jQuery(document).trigger('ajaxError',[{status:401},{url:'./api_v1.php'}]));
+        await control('standby-stop').waitFor({state:'hidden'});
+        assert(await released(),'cross-tab auth failure');
+        await owner.close();await other.close();
+    }
     const beforeAuto=await page.evaluate(()=>window.weatherReads||0);
     await get('start').click();
     await page.evaluate(()=>{window.rec.onspeechstart();window.rec.onresult({results:[Object.assign([{transcript:'今日の天気を教えて'}],{isFinal:true})]});window.rec.onspeechend();});
@@ -627,6 +900,7 @@ function html(theme,tab='0'){
     await page.evaluate(()=>{window.localPack='available';window.previousUtterance=window.utterance;});
     if(await consent.isChecked())await consentLabel.click();
     assert(!await consent.isChecked());
+    assert(await get('wake-test').isDisabled(),'no greeting without consent');
     await get('start').click();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').textContent==='端末内音声入力を開始');
     const beforeLocal=await page.evaluate(()=>weatherReads);
     await get('start').click();
