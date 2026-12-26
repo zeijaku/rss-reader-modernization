@@ -90,6 +90,9 @@ function persistent_login_issue_for_user(int $userId, bool $secondFactorVerified
             return false;
         }
         if (!persistent_login_set_cookie($cookieValue, $expiresAt)) {
+            if (function_exists('auth_audit_session_note')) {
+                auth_audit_session_note($userId, 'cookie_issue_failed');
+            }
             remember_token_revoke_cookie($cookieValue);
             persistent_login_clear_cookie();
             return false;
@@ -101,6 +104,9 @@ function persistent_login_issue_for_user(int $userId, bool $secondFactorVerified
         return true;
     } catch (Throwable $exception) {
         persistent_login_clear_cookie();
+        if (function_exists('auth_audit_session_note')) {
+            auth_audit_session_note($userId, 'issue_failed');
+        }
         error_log('Persistent login issue failed: ' . $exception::class);
         return false;
     }
@@ -164,6 +170,9 @@ function persistent_login_restore_session(): bool
         $previousCsrfToken = app_csrf_current_token();
         if ($twoFactorEnabled && !$secondFactorTrusted) {
             app_session_begin_pending_auth($userId, 'remember', false, $rememberSelector);
+            if (function_exists('auth_audit_session_note')) {
+                auth_audit_session_note($userId, 'factor_required');
+            }
         } else {
             app_session_login($userId);
             if ($previousCsrfToken !== null) {
@@ -171,7 +180,11 @@ function persistent_login_restore_session(): bool
             }
         }
 
-        if (!persistent_login_set_cookie($rotatedCookie, $expiresAt)) {
+        $cookieSet = persistent_login_set_cookie($rotatedCookie, $expiresAt);
+        if (!$cookieSet) {
+            if (function_exists('auth_audit_session_note')) {
+                auth_audit_session_note($userId, 'cookie_update_failed');
+            }
             // The current browser session/pending challenge may continue, but
             // the rotated persistent token must not remain active without a cookie.
             remember_token_revoke_cookie($rotatedCookie);
@@ -179,12 +192,18 @@ function persistent_login_restore_session(): bool
         } elseif ((!$twoFactorEnabled || $secondFactorTrusted) && function_exists('auth_session_registry_bind_remember_selector')) {
             auth_session_registry_bind_remember_selector($userId, $rememberSelector);
         }
+        if ($cookieSet && function_exists('auth_audit_session_note')) {
+            auth_audit_session_note($userId, 'token_updated');
+        }
         if ((!$twoFactorEnabled || $secondFactorTrusted) && function_exists('auth_audit_log_record')) {
             auth_audit_log_record('login', 'success', $userId, null, 'remember');
         }
         return true;
     } catch (Throwable $exception) {
         persistent_login_clear_cookie();
+        if (isset($userId) && is_int($userId) && function_exists('auth_audit_session_note')) {
+            auth_audit_session_note($userId, 'restore_failed');
+        }
         error_log('Persistent login restore failed: ' . $exception::class);
         return false;
     }

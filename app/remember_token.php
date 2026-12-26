@@ -5,6 +5,8 @@ declare(strict_types=1);
 const REMEMBER_TOKEN_SELECTOR_BYTES = 12;
 const REMEMBER_TOKEN_VALIDATOR_BYTES = 32;
 const REMEMBER_TOKEN_TTL_SECONDS = 2592000; // Fixed 30 days.
+// Observation only. Never used to accept an old token or change its expiry.
+const REMEMBER_DIAGNOSTIC_RECENT_SECONDS = 5;
 
 /**
  * Create a persistent-login token for an active user.
@@ -90,7 +92,7 @@ function remember_token_validate_and_rotate(string $cookieValue, ?int $now = nul
     try {
         $sql = 'SELECT rt.remember_token_id, rt.remember_token_user_id, '
             . 'rt.remember_token_validator_hash, rt.remember_token_expires_at, '
-            . 'rt.remember_token_second_factor_verified_at, ui.user_flag '
+            . 'rt.remember_token_second_factor_verified_at, rt.remember_token_last_used_at, ui.user_flag '
             . 'FROM ' . db_table_identifier('remember_token') . ' rt '
             . 'LEFT JOIN ' . db_table_identifier('user_info') . ' ui '
             . 'ON ui.user_id = rt.remember_token_user_id '
@@ -125,16 +127,33 @@ function remember_token_validate_and_rotate(string $cookieValue, ?int $now = nul
         }
 
         if ($expiresAt === null || $expiresAt <= $timestamp) {
-            remember_token_delete_by_id($pdo, $tokenId);
+            $deleted = remember_token_delete_by_id($pdo, $tokenId);
             remember_token_commit_if_started($pdo, $started);
+            if ($started && $deleted && function_exists('auth_audit_session_note')) {
+                auth_audit_session_note($userId, $expiresAt === null ? 'token_record_invalid' : 'token_expired');
+            }
             return ['ok' => false, 'reason' => 'expired'];
         }
 
         $candidateHash = remember_token_hash_validator($parsed['validator']);
         if (preg_match('/\A[a-f0-9]{64}\z/D', $storedHash) !== 1 || !hash_equals($storedHash, $candidateHash)) {
             // A selector with the wrong validator can indicate theft or replay.
-            remember_token_delete_by_id($pdo, $tokenId);
+            $deleted = remember_token_delete_by_id($pdo, $tokenId);
             remember_token_commit_if_started($pdo, $started);
+            // The affected token owner comes from the deleted DB row. The sender is NOT authenticated.
+            if ($started && $deleted && function_exists('auth_audit_session_note')) {
+                $recent = false;
+                try {
+                    $lastUsed = remember_token_datetime_to_timestamp((string) ($row['remember_token_last_used_at'] ?? ''));
+                    $observed = $now ?? time();
+                    $recent = $lastUsed !== null && $lastUsed <= $observed && $observed - $lastUsed <= REMEMBER_DIAGNOSTIC_RECENT_SECONDS;
+                } catch (Throwable) {
+                    // A malformed optional timestamp cannot change the original rejection.
+                }
+                $diagnosis = $recent ? 'token_recent_mismatch' : 'token_mismatch';
+                auth_audit_session_note($userId, preg_match('/\A[a-f0-9]{64}\z/D', $storedHash) === 1
+                    ? $diagnosis : 'token_record_invalid');
+            }
             return ['ok' => false, 'reason' => 'invalid_token'];
         }
 
@@ -155,6 +174,9 @@ function remember_token_validate_and_rotate(string $cookieValue, ?int $now = nul
         ]);
         if ($stmt->rowCount() !== 1) {
             remember_token_rollback_if_started($pdo, $started);
+            if ($started && function_exists('auth_audit_session_note')) {
+                auth_audit_session_note($userId, 'rotation_failed');
+            }
             return ['ok' => false, 'reason' => 'rotation_failed'];
         }
 
@@ -168,6 +190,9 @@ function remember_token_validate_and_rotate(string $cookieValue, ?int $now = nul
         ];
     } catch (Throwable $exception) {
         remember_token_rollback_if_started($pdo, $started);
+        if ($started && isset($newValidator, $userId) && function_exists('auth_audit_session_note')) {
+            auth_audit_session_note($userId, 'rotation_failed');
+        }
         throw $exception;
     }
 }
@@ -364,10 +389,10 @@ function remember_token_rollback_if_started(PDO $pdo, bool $started): void
     }
 }
 
-function remember_token_delete_by_id(PDO $pdo, int $tokenId): void
+function remember_token_delete_by_id(PDO $pdo, int $tokenId): bool
 {
     if ($tokenId <= 0) {
-        return;
+        return false;
     }
 
     $stmt = $pdo->prepare(
@@ -375,4 +400,10 @@ function remember_token_delete_by_id(PDO $pdo, int $tokenId): void
         . 'WHERE remember_token_id = :token_id'
     );
     $stmt->execute([':token_id' => $tokenId]);
+    try {
+        return $stmt->rowCount() === 1;
+    } catch (Throwable) {
+        // An unavailable diagnostic count must not roll back a required revocation.
+        return false;
+    }
 }
