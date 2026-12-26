@@ -15,7 +15,8 @@ function calendar_event_upcoming_list(int $ownerId, string $today): array
     $windowEnd = $windowStart->modify('+' . (CALENDAR_UPCOMING_DAYS - 1) . ' days');
     $windowStartValue = $windowStart->format('Y-m-d');
     $windowEndValue = $windowEnd->format('Y-m-d');
-    $events = calendar_range_event_list($ownerId, $windowStartValue, $windowEndValue);
+    $events = array_values(array_filter(calendar_range_event_list($ownerId, $windowStartValue, $windowEndValue),
+        static fn(array $event): bool => empty($event['is_cancelled'])));
 
     usort($events, static function (array $left, array $right) use ($windowStartValue): int {
         $leftDate = max($windowStartValue, (string) ($left['occurrence_start_date'] ?? ''));
@@ -32,5 +33,8 @@ function calendar_event_upcoming_list(int $ownerId, string $today): array
             <=> [$rightDate, $rightTime, (int) ($right['event_id'] ?? 0)];
     });
 
-    return array_slice($events, 0, CALENDAR_UPCOMING_LIMIT);
+    $events = array_slice($events, 0, CALENDAR_UPCOMING_LIMIT);
+    // Edits from the upcoming list must keep the event's original calendar.
+    return $events !== [] && function_exists('calendar_source_attach_to_events')
+        ? calendar_source_attach_to_events($ownerId, $events)['events'] : $events;
 }

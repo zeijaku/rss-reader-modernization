@@ -47,10 +47,10 @@ def schema(db):
     # SHOW CREATE includes the column definitions, indexes, charset, engine
     # and table comments. Ignore auto-increment counters, not actual schema.
     return {t:re.sub(rb" AUTO_INCREMENT=\d+",b"",run("SHOW CREATE TABLE "+ident(t),db)) for t in tables(db)}
-def fingerprints(db):
+def fingerprints(db, projection=None):
     result={}
     for t in tables(db):
-        names=[c[0] for c in columns(db,t)]
+        names=projection[t] if projection is not None else [c[0] for c in columns(db,t)]
         expr=["IF("+ident(n)+" IS NULL,'N',CONCAT('V',HEX(CAST("+ident(n)+" AS BINARY))))" for n in names]
         data=run("SELECT "+",".join(expr)+" FROM "+ident(t),db).splitlines()
         result[t]=(len(data),hashlib.sha256(b"\n".join(sorted(data))).hexdigest())
@@ -93,6 +93,7 @@ for t in tables(old):
     names=",".join(ident(row[0]) for row in c)
     vals=["("+",".join(value(*row,n) for row in c)+")" for n in (1,2)]
     run("INSERT INTO "+ident(t)+" ("+names+") VALUES "+",".join(vals),old)
+original_columns={t:[c[0] for c in columns(old,t)] for t in tables(old)}
 original_rows=fingerprints(old)
 assert len(original_rows)==30 and all(count==2 for count,_ in original_rows.values())
 snapshot=subprocess.check_output(DUMP+[old],stderr=subprocess.PIPE,timeout=60)
@@ -103,15 +104,26 @@ migration=migration.replace("SET @table_prefix = 'ig_';","SET @table_prefix = 'r
 for _ in range(2):
     run(migration,old)
     assert fingerprints(old)==original_rows, "Migration changed pre-existing fixture data"
-    upgraded=schema(old); expected=schema(fresh)
+status_migration=(ROOT/"database/migrations/040_calendar_status.sql").read_text()
+assert status_migration.count("SET @table_prefix = 'ig_';")==1
+status_migration=status_migration.replace("SET @table_prefix = 'ig_';","SET @table_prefix = 'rss_';")
+expected=schema(fresh)
+for _ in range(2):
+    run(status_migration,old)
+    assert fingerprints(old,original_columns)==original_rows, "Migration 040 changed pre-existing fixture data"
+    assert run("SELECT COUNT(*) FROM rss_calendar_event WHERE calendar_event_status='confirmed' AND calendar_event_status_before_cancel IS NULL AND calendar_event_resumed_at IS NULL",old).strip()==b"2"
+    assert run("SELECT COUNT(*) FROM rss_calendar_event_exception WHERE calendar_event_exception_status IS NULL AND calendar_event_exception_status_before_cancel IS NULL AND calendar_event_exception_resumed_at IS NULL",old).strip()==b"2"
+    upgraded=schema(old)
     assert upgraded.keys()==expected.keys()
-    assert all(upgraded[t]==expected[t] for t in upgraded), "Upgraded schema differs from fresh schema"
-print("PASS: D7 actual V1.55.1 schema, 30 tables / 60 rows preserved after repeated Migration 039; matches fresh install")
+    mismatch=[t for t in upgraded if upgraded[t]!=expected[t]]
+    assert not mismatch, "Upgraded schema differs from fresh schema in " + ", ".join(mismatch)
+upgraded_rows=fingerprints(old)
+print("PASS: D7 actual V1.55.1 schema, 30 tables / 60 rows preserved after repeated Migrations 039 and 040; matches fresh install")
 # New writes can exceed the old URL capacity. This deliberately demonstrates
 # why a coordinated restore, rather than blindly narrowing a column, is needed.
 run("UPDATE rss_calendar_ics_subscription SET ics_url=REPEAT('x',4096) WHERE ics_id=1",old)
 assert run("SELECT OCTET_LENGTH(ics_url) FROM rss_calendar_ics_subscription WHERE ics_id=1",old).strip()==b"4096"
-assert fingerprints(old)!=original_rows
+assert fingerprints(old)!=upgraded_rows
 run(snapshot,rollback)
 assert schema(rollback)==original_schema, "Rollback schema differs from baseline"
 assert fingerprints(rollback)==original_rows, "Rollback row values differ from baseline"

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/calendar_status.php';
+
 const CALENDAR_EVENT_REMINDER_VALUES = ['none', 'at_time', '10m', '30m', '1h', '1d'];
 const CALENDAR_EVENT_REMINDER_ALL_DAY_TIME = '09:00:00';
 const CALENDAR_EVENT_REMINDER_SYNC_PAST_DAYS = 1;
@@ -136,6 +138,11 @@ function calendar_event_reminder_target_url(
     return $url;
 }
 
+function calendar_reminder_title(string $title, string $status): string
+{
+    return mb_substr(($status === 'tentative' ? '【仮予定】' : '予定: ') . $title, 0, NOTIFICATION_TITLE_MAX_LENGTH);
+}
+
 function calendar_event_reminder_body(array $event): string
 {
     $timing = calendar_event_reminder_timing($event);
@@ -145,7 +152,9 @@ function calendar_event_reminder_body(array $event): string
     $time = $timing['all_day']
         ? '終日（通知基準 09:00）'
         : substr((string) $timing['start_time'], 0, 5);
-    return $timing['start_date'] . ' ' . $time . ' / ' . calendar_event_reminder_label($timing['reminder']);
+    $message = $timing['start_date'] . ' ' . $time . ' / ' . calendar_event_reminder_label($timing['reminder']);
+    return ($event['calendar_event_status'] ?? $event['status'] ?? '') === 'tentative'
+        ? $message . '　仮予定です。開催状況を確認してください。' : $message;
 }
 
 function calendar_event_reminder_existing(PDO $pdo, int $ownerId, string $sourceKey): ?array
@@ -276,7 +285,7 @@ function calendar_event_reminder_reconcile_occurrence(
     }
 
     $dueAt = calendar_event_reminder_due_at($occurrence);
-    if ($dueAt === null) {
+    if ($dueAt === null || $dueAt <= ($occurrence['reminder_after'] ?? '')) {
         calendar_event_reminder_cancel_pending_occurrence($pdo, $ownerId, $eventId, $originalStart);
         return;
     }
@@ -291,7 +300,7 @@ function calendar_event_reminder_reconcile_occurrence(
         throw new UnexpectedValueException('Calendar occurrence reminder date is invalid.');
     }
     $sourceId = (string) $eventId;
-    $title = '予定: ' . (string) ($occurrence['title'] ?? '');
+    $title = calendar_reminder_title((string) ($occurrence['title'] ?? ''), $occurrence['status'] ?? 'confirmed');
     $body = calendar_event_reminder_body($occurrence);
     $targetUrl = calendar_event_reminder_target_url($pdo, $ownerId, $eventId, $effectiveStart, $originalStart);
     if (calendar_event_reminder_matches_existing($existing, $sourceId, $title, $body, $dueAt, $targetUrl)) {
@@ -317,10 +326,7 @@ function calendar_event_reminder_reconcile(PDO $pdo, int $ownerId, int $eventId)
     }
 
     $stmt = $pdo->prepare(
-        'SELECT calendar_event_id, calendar_event_owner, calendar_event_flag, calendar_event_title, '
-        . 'calendar_event_start_date, calendar_event_all_day, calendar_event_start_time, '
-        . 'calendar_event_repeat_type, calendar_event_reminder '
-        . 'FROM ' . db_table_identifier('calendar_event') . ' '
+        'SELECT * FROM ' . db_table_identifier('calendar_event') . ' '
         . 'WHERE calendar_event_id = :event_id AND calendar_event_owner = :owner LIMIT 1'
     );
     $stmt->execute([':event_id' => $eventId, ':owner' => $ownerId]);
@@ -334,7 +340,8 @@ function calendar_event_reminder_reconcile(PDO $pdo, int $ownerId, int $eventId)
     $repeatType = is_string($event['calendar_event_repeat_type'] ?? null)
         ? (string) $event['calendar_event_repeat_type']
         : 'none';
-    if ((int) ($event['calendar_event_flag'] ?? 1) !== 0 || $reminder === 'none') {
+    if ((int) ($event['calendar_event_flag'] ?? 1) !== 0 || $reminder === 'none'
+        || ($event['calendar_event_status'] ?? '') === 'cancelled') {
         calendar_event_reminder_cancel_pending($pdo, $ownerId, $eventId);
         return;
     }
@@ -345,7 +352,7 @@ function calendar_event_reminder_reconcile(PDO $pdo, int $ownerId, int $eventId)
 
     calendar_event_reminder_cancel_pending_occurrences($pdo, $ownerId, $eventId);
     $dueAt = calendar_event_reminder_due_at($event);
-    if ($dueAt === null) {
+    if ($dueAt === null || $dueAt <= ($event['calendar_event_resumed_at'] ?? '')) {
         calendar_event_reminder_cancel_pending($pdo, $ownerId, $eventId);
         return;
     }
@@ -357,7 +364,7 @@ function calendar_event_reminder_reconcile(PDO $pdo, int $ownerId, int $eventId)
     }
 
     $sourceId = (string) $eventId;
-    $title = '予定: ' . (string) $event['calendar_event_title'];
+    $title = calendar_reminder_title((string) $event['calendar_event_title'], $event['calendar_event_status'] ?? 'confirmed');
     $body = calendar_event_reminder_body($event);
     $targetUrl = calendar_event_reminder_target_url(
         $pdo,
@@ -454,7 +461,7 @@ function calendar_event_reminder_sync_owner(int $ownerId): void
         $reminder = calendar_event_reminder_validate(
             $occurrence['reminder'] ?? $occurrence['source_reminder'] ?? null
         ) ?? 'none';
-        if ($reminder !== 'none') {
+        if ($reminder !== 'none' && empty($occurrence['is_cancelled'])) {
             $desired[$key] = true;
         }
         calendar_event_reminder_reconcile_occurrence($pdo, $ownerId, $occurrence);

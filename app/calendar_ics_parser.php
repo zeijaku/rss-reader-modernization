@@ -444,6 +444,8 @@ function calendar_ics_expand(string $raw, int $subscriptionId, string $name, str
     $events=[];
     foreach ($groups as $hash=>$group) {
         $master=$group['master'];
+        $masterStatus = $master ? strtoupper((string)(calendar_ics_property($master['props'],'STATUS')['value'] ?? '')) : '';
+        if ($masterStatus === 'CANCELLED') continue;
         $exceptions=$group['exceptions'];
         $skip=[];
         foreach ($exceptions as $rid=>$override) {
@@ -452,11 +454,12 @@ function calendar_ics_expand(string $raw, int $subscriptionId, string $name, str
             if ($status==='CANCELLED') continue;
             $item=calendar_ics_public_event($subscriptionId,$name,$color,(string)$hash,
                 $override,$override['start']->getTimestamp(),$rangeStart,$rangeEnd,(string)$rid);
-            if ($item) $events[]=$item;
+            if ($item) {
+                $item['status'] = ($status ?: $masterStatus) === 'TENTATIVE' ? 'tentative' : 'confirmed';
+                $events[]=$item;
+            }
         }
         if (!$master) continue;
-        $status=strtoupper((string)(calendar_ics_property($master['props'],'STATUS')['value']??''));
-        if ($status==='CANCELLED') continue;
         $rule=calendar_ics_rrule($master['props']);
         $starts=$rule?calendar_ics_rule_instances($master,$rule,$rangeStart,$rangeEnd):[$master['start']->getTimestamp()];
         foreach (calendar_ics_date_list($master['props'],'RDATE',$master['tz']) as $timestamp) $starts[]=$timestamp;
@@ -465,7 +468,10 @@ function calendar_ics_expand(string $raw, int $subscriptionId, string $name, str
             if (isset($skip[$timestamp])) continue;
             $item=calendar_ics_public_event($subscriptionId,$name,$color,(string)$hash,
                 $master,(int)$timestamp,$rangeStart,$rangeEnd,(string)$timestamp);
-            if ($item) $events[]=$item;
+            if ($item) {
+                $item['status'] = $masterStatus === 'TENTATIVE' ? 'tentative' : 'confirmed';
+                $events[]=$item;
+            }
             if (count($events)>=CALENDAR_ICS_PARSE_MAX_OCCURRENCES) break 2;
         }
     }

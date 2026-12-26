@@ -200,6 +200,7 @@
                     ? '繰り返し予定では各Occurrenceの開始日時を基準に通知します。'
                     : '終日予定は09:00を予定時刻として通知時刻を計算します。');
         }
+        if (window.iGuguruCalendarStatus) window.iGuguruCalendarStatus.sync(form);
     }
 
     function setFormRecurrenceReady(form, ready) {
@@ -235,7 +236,7 @@
         var prefix = isChange ? 'change' : 'register';
         var allDay = form.querySelector('.' + prefix + 'CalendarEventAllDay');
         var isAllDay = !allDay || allDay.checked === true;
-        return {
+        var payload = {
             calendar_event_title: formValue(form, '.' + prefix + 'CalendarEventTitleValue'),
             calendar_event_start_date: formValue(form, '.' + prefix + 'CalendarEventStartDate'),
             calendar_event_end_date: formValue(form, '.' + prefix + 'CalendarEventEndDate'),
@@ -252,6 +253,10 @@
             calendar_event_repeat_type: validRepeat(formValue(form, '.' + prefix + 'CalendarEventRepeatType')),
             calendar_event_repeat_until: formValue(form, '.' + prefix + 'CalendarEventRepeatUntil')
         };
+        if (window.iGuguruCalendarStatus && form.querySelector('.calendar-status-choice:checked')) {
+            payload.calendar_event_status = window.iGuguruCalendarStatus.get(form);
+        }
+        return payload;
     }
 
     function dateDiffDays(startValue, endValue) {
@@ -427,6 +432,9 @@
                 ? String(item.occurrence_revision) : '')
             .attr('data-calendar-exception-id', item.exception_id ? String(item.exception_id) : '')
             .attr('data-calendar-exception-kind', String(item.exception_kind || ''))
+            .attr('data-calendar-source-id', String(item.calendar_source_id || '0'))
+            .attr('data-calendar-event-status', item.status || 'confirmed')
+            .attr('data-calendar-source-status', item.source_status || item.status || 'confirmed')
             .attr('data-calendar-source-title', String(item.source_title !== undefined ? item.source_title : title))
             .attr('data-calendar-source-note', String(item.source_note !== undefined ? item.source_note : note))
             .attr('data-calendar-source-color', validColor(item.source_color !== undefined ? item.source_color : color))
@@ -434,7 +442,7 @@
             .attr('data-calendar-source-start-time', publicTime(item.source_start_time !== undefined ? item.source_start_time : item.start_time))
             .attr('data-calendar-source-end-time', publicTime(item.source_end_time !== undefined ? item.source_end_time : item.end_time))
             .attr('data-calendar-source-url', String(item.source_url !== undefined && item.source_url !== null ? item.source_url : item.url || ''))
-            .attr('data-calendar-source-location', String(item.source_location !== undefined && item.source_location !== null ? item.source_location : item.location || ''))
+            .attr('data-calendar-source-location', String(item.source_location !== undefined ? item.source_location || '' : item.location || ''))
             .attr('data-calendar-source-reminder', String(item.source_reminder !== undefined ? item.source_reminder : item.reminder || 'none'))
             .attr('data-calendar-event-color', color)
             .attr('data-calendar-event-color-ready', '1')

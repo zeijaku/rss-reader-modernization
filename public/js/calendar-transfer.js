@@ -121,7 +121,9 @@
         details.sort(function (a,b) { var rank = {conflict:0,unsupported:1,update:2,add:3,skip:4}; return (rank[a.status] ?? 5)-(rank[b.status] ?? 5); });
         details.forEach(function (item) {
             var li = document.createElement('li'); li.className = 'list-group-item small';
-            li.textContent = (labels[item.status] || '確認') + '：' + String(item.title || item.uid || '') + (item.reason ? ' — ' + String(item.reason) : '');
+            li.textContent = (labels[item.status] || '確認') + '：'
+                + (item.event_status === 'cancelled' ? '【中止】' : item.event_status === 'tentative' ? '【仮予定】' : '')
+                + String(item.title || item.uid || '') + (item.reason ? ' — ' + String(item.reason) : '');
             ids('Details').appendChild(li);
         });
         ids('DetailsWrap').hidden = details.length === 0;

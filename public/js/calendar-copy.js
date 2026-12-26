@@ -52,6 +52,7 @@
             url: fieldValue(form, '.changeCalendarEventUrl'),
             location: fieldValue(form, '.changeCalendarEventLocation'),
             deadlineHighlight: !!(form.querySelector('.changeCalendarEventDeadlineHighlight') && form.querySelector('.changeCalendarEventDeadlineHighlight').checked),
+            status: window.iGuguruCalendarStatus ? window.iGuguruCalendarStatus.get(form) : 'confirmed',
             reminder: fieldValue(form, '.changeCalendarEventReminder') || 'none',
             repeat: occurrenceOnly ? 'none' : (fieldValue(form, '.changeCalendarEventRepeatType') || 'none'),
             repeatUntil: occurrenceOnly ? '' : fieldValue(form, '.changeCalendarEventRepeatUntil'),
@@ -74,6 +75,7 @@
         setValue(registerForm, '.registerCalendarEventUrl', snapshot.url);
         setValue(registerForm, '.registerCalendarEventLocation', snapshot.location);
         setValue(registerForm, '.registerCalendarEventReminder', snapshot.reminder);
+        if (window.iGuguruCalendarStatus) window.iGuguruCalendarStatus.set(registerForm, snapshot.status);
         var deadline = registerForm.querySelector('.registerCalendarEventDeadlineHighlight');
         if (deadline) deadline.checked = snapshot.deadlineHighlight;
         setValue(registerForm, '.registerCalendarEventRepeatType', snapshot.repeat);

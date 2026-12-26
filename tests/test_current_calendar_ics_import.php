@@ -124,3 +124,49 @@ $p=import_preview($rollback); $before=calendar_active_event_count($pdo,7);
 $pdo->exec("CREATE TRIGGER force_import_failure BEFORE INSERT ON $events WHEN NEW.calendar_event_title='second' BEGIN SELECT RAISE(ABORT,'forced'); END");
 try {import_execute($rollback,$p); throw new RuntimeException('expected DB failure');} catch (PDOException $e) {}
 import_check(calendar_active_event_count($pdo,7)===$before&&!$pdo->inTransaction(),'DB failure rolls back whole import');
+
+// Status migration and private / standard-only round trips on the same loaded database.
+foreach ([$events=>'calendar_event',$exceptions=>'calendar_event_exception'] as $table=>$prefix) {
+    $default = $prefix === 'calendar_event' ? "NOT NULL DEFAULT 'confirmed'" : 'DEFAULT NULL';
+    $pdo->exec("ALTER TABLE $table ADD COLUMN {$prefix}_status TEXT $default");
+    $pdo->exec("ALTER TABLE $table ADD COLUMN {$prefix}_status_before_cancel TEXT");
+    $pdo->exec("ALTER TABLE $table ADD COLUMN {$prefix}_resumed_at TEXT");
+}
+$statusInput = ['target'=>'new', 'name'=>'状態', 'ics'=>import_ics(
+    import_event('pending','候補',"STATUS:TENTATIVE\r\n").
+    import_event('cancel','中止済み',"STATUS:CANCELLED\r\nX-RSSREADER-REMINDER:1d\r\n").
+    import_event('unknown','不明',"STATUS:NOT-A-STATUS\r\n"))];
+$preview = import_preview($statusInput);
+import_check($preview['counts']['add']===2 && $preview['counts']['unsupported']===1
+    && $preview['details'][1]['event_status']==='cancelled','preview marks cancellations and rejects unknown statuses');
+import_check(import_execute($statusInput,$preview)['status']===200,'import status entries');
+$sourceId=(int)$pdo->query("SELECT calendar_source_id FROM $sources WHERE calendar_source_name='状態'")->fetchColumn();
+$export=calendar_transfer_export($pdo,7,$sourceId,null,true)['calendar-'.$sourceId.'.ics'];
+import_check(str_contains($export,'STATUS:TENTATIVE') && str_contains($export,'STATUS:CANCELLED')
+    && str_contains($export,'X-RSSREADER-REMINDER:1d') && !str_contains($export,'BEGIN:VALARM'),
+    'ICS preserves disabled reminder preference without sending an active alarm');
+$update=['source_id'=>(string)$sourceId,'mode'=>'update'];
+$preview=import_preview($update+['ics'=>$export]);
+import_check($preview['counts']['skip']===2 && !$preview['can_apply'],'identical status round trip skips');
+$withoutStatus=$update+['ics'=>import_ics(import_event('pending','候補'))];
+import_check(import_preview($withoutStatus)['counts']['skip']===1,'missing status preserves tentative state on update');
+$confirmed=$update+['ics'=>import_ics(import_event('pending','候補',"STATUS:CONFIRMED\r\n"))];
+$preview=import_preview($confirmed);
+import_check($preview['counts']['update']===1 && import_execute($confirmed,$preview)['status']===200,'explicit status-only update');
+$standard=calendar_transfer_export($pdo,7,$sourceId,null,false)['calendar-'.$sourceId.'.ics'];
+import_check(str_contains($standard,'STATUS:CONFIRMED') && str_contains($standard,'STATUS:CANCELLED')
+    && !str_contains($standard,'X-RSSREADER-REMINDER'), 'standard status is independent of optional private metadata');
+
+$master="BEGIN:VEVENT\r\nUID:multi\r\nDTSTART;VALUE=DATE:20261201\r\nSUMMARY:親\r\nSTATUS:TENTATIVE\r\nRRULE:FREQ=DAILY;COUNT=4\r\nEXDATE;VALUE=DATE:20261204\r\nEND:VEVENT\r\n";
+$exception="BEGIN:VEVENT\r\nUID:multi\r\nRECURRENCE-ID;VALUE=DATE:20261202\r\nDTSTART;VALUE=DATE:20261205\r\nSUMMARY:移動\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n";
+$multi=$update+['ics'=>import_ics($master.$exception)];
+$preview=import_preview($multi);
+import_check($preview['counts']['add']===1 && import_execute($multi,$preview)['status']===200,'import moved cancelled override alongside EXDATE');
+$full=calendar_transfer_export($pdo,7,$sourceId,null,true)['calendar-'.$sourceId.'.ics'];
+import_check(str_contains($full,'RECURRENCE-ID;VALUE=DATE:20261202') && str_contains($full,'EXDATE;VALUE=DATE:20261204')
+    && str_contains($full,'DTSTART;VALUE=DATE:20261205') && substr_count($full,'STATUS:CANCELLED')===2,
+    'full series retains original identity and changed date');
+$preview=import_preview($update+['ics'=>$full]);
+import_check($preview['counts']['skip']===3 && !$preview['can_apply'],'repeated import of cancelled exception is idempotent');
+$period=calendar_transfer_export($pdo,7,$sourceId,['2026-12-05','2026-12-05'],false)['calendar-'.$sourceId.'.ics'];
+import_check(str_contains($period,'STATUS:CANCELLED') && !str_contains($period,'RRULE:'),'period export uses effective occurrence state');
