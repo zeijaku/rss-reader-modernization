@@ -50,6 +50,17 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
     disaster_runtime = sorted(p.relative_to(root).as_posix() for p in (root/'app').glob('disaster*.php'))
     disaster_runtime += ['app/jma_xml.php','app/jma_xml_cache.php','app/api/disaster.php','app/data/disaster_jma_regions.json','app/data/disaster_jma_seismic_regions.json','app/data/disaster_jma_prefectures.json','public/js/disaster-status.js','public/js/disaster-widget.js']
     disaster_tests = ['tests/test_current_disaster_http.py','tests/fixtures/disaster_http_seed.php','tests/test_current_disaster_voice.php']
+    # Voice assets and integration entry points must survive both package modes.
+    voice_runtime = ['public/css/voice-assistant.css', 'public/index.php', 'public/.htaccess',
+                     'app/view/widget_openai_card.php', 'public/js/dashboard-tab-swipe.js',
+                     'public/js/disaster-status.js', 'public/js/openai-widget.js', 'public/js/utility-widgets.js']
+    voice_runtime += ['public/js/voice-' + name + '.js' for name in
+                      ('assistant', 'audio', 'dashboard', 'disaster', 'engine', 'input',
+                       'parser', 'router', 'settings', 'synthesis', 'traffic', 'weather', 'widgets')]
+    voice_tests = ['tests/test_current_voice_' + name + '_runtime.js' for name in
+                   ('audio', 'dashboard', 'disaster', 'engine', 'input', 'parser',
+                    'router', 'settings', 'synthesis', 'traffic', 'weather', 'widgets')]
+    voice_tests += ['tests/test_current_voice_assistant_browser.js']
     for kind in ('runtime', 'complete'):
         complete = kind == 'complete'
         builder = root / 'tools' / ('build_complete_package.py' if complete else 'build_release_package.py')
@@ -78,6 +89,11 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
         assert not any(p.startswith(name+'/var/cache/jma/') for p in payload)
         assert all((name+'/'+p in payload)==complete for p in disaster_tests)
         print(f'PASS: {kind} Disaster modules and catalogs intact; private history and JMA cache excluded')
+        assert all(payload[name+'/'+p] == (root/p).read_bytes() for p in voice_runtime)
+        assert all((name+'/'+p in payload) == complete for p in voice_tests)
+        if complete:
+            assert all(payload[name+'/'+p] == (root/p).read_bytes() for p in voice_tests)
+        print(f'PASS: {kind} Voice assets and entry points intact; voice test scope correct')
         if not complete:
             inv = json.loads(payload[name + '/RUNTIME_SBOM.json'])
             assert inv['composer_included'] is False
@@ -96,6 +112,53 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
             log = run(verifier, '--release', version, archive_path, sidecar, ok=False)
             assert 'excludes generated runtime' in log, log[-1000:]
             print(f'PASS: {kind} verifier rejects {injected} even with valid recomputed hashes')
+    # Exercise both non-publishable preview builders in this disposable source.
+    # Derive a test-only next minor so this contract stays current-following.
+    # Never modify the real checkout or publish the resulting packages.
+    major, minor, _ = map(int, version.split('.'))
+    release = f'{major}.{minor + 1}.0'
+    preview = release + '-dev.1'
+    version_file = root / 'app/version.php'
+    notes_file = root / 'RELEASE_NOTES.md'
+    original_version = version_file.read_text(encoding='utf-8')
+    original_notes = notes_file.read_text(encoding='utf-8')
+    try:
+        staged = original_version
+        for constant, old, new in (
+            ('APP_VERSION', version, preview),
+            ('APP_VERSION_LABEL', 'RSS Reader Modernization ' + version,
+             'RSS Reader Modernization ' + preview),
+            ('APP_ASSET_REVISION', version, preview),
+        ):
+            before = f"const {constant} = '{old}';"
+            assert staged.count(before) == 1, constant
+            staged = staged.replace(before, f"const {constant} = '{new}';")
+        version_file.write_text(staged, encoding='utf-8')
+        notes_file.write_text(f'# RSS Reader Modernization {preview}\n\n正式Releaseではありません。\n'
+                              'Verification limits: isolated package fixture only.\n', encoding='utf-8')
+        for kind, target, stem in (
+            ('runtime', release, f'rss-reader-modernization-{release}-preview'),
+            ('complete', preview, f'rss-reader-modernization-{preview}-complete'),
+        ):
+            complete = kind == 'complete'
+            builder = root/'tools'/('build_complete_package.py' if complete else 'build_release_package.py')
+            verifier = root/'tools'/('verify_complete_package.py' if complete else 'verify_release_package.py')
+            run(builder, '--release', target, '--mode', 'preview', '--output-dir', out)
+            archive_path = out/(stem + '.zip')
+            verify_args = [verifier, '--release', target]
+            if complete:
+                verify_args += ['--mode', 'preview']
+            run(*verify_args, archive_path, out/(stem + '.zip.sha256'))
+            with zipfile.ZipFile(archive_path) as z:
+                payload = {p: z.read(p) for p in z.namelist()}
+            assert all(payload[stem+'/'+p] == (root/p).read_bytes() for p in voice_runtime)
+            assert all((stem+'/'+p in payload) == complete for p in voice_tests)
+            assert all(stem+'/'+p not in payload for p in fake)
+            assert payload[stem+'/app/version.php'] == staged.encode('utf-8')
+            print(f'PASS: {kind} non-publishable preview version, Voice assets and private-state exclusion')
+    finally:
+        version_file.write_text(original_version, encoding='utf-8')
+        notes_file.write_text(original_notes, encoding='utf-8')
     # A known placeholder containing real data must never be shipped.
     (root / 'var/uploads/.gitkeep').write_text('SYNTHETIC_PRIVATE_MARKER')
     log = run(root/'tools/build_release_package.py', '--release', version, '--mode', 'final', '--output-dir', out, ok=False)
