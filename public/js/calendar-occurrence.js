@@ -80,7 +80,8 @@
         var occurrenceEnd = attribute(trigger, 'data-calendar-occurrence-end-date', trigger.getAttribute('data-event-end-date'));
         return {
             recurring: repeat !== 'none',
-            cancelled: attribute(trigger, 'data-calendar-exception-kind', '') === 'cancelled',
+            cancelled: attribute(trigger, 'data-calendar-exception-kind', '') === 'cancelled'
+                || attribute(trigger, 'data-calendar-event-status', '') === 'cancelled',
             exceptionKind: attribute(trigger, 'data-calendar-exception-kind', ''),
             eventId: attribute(trigger, 'data-event-id', ''),
             originalStart: attribute(trigger, 'data-calendar-original-occurrence-start-date', occurrenceStart),
@@ -97,6 +98,8 @@
                 url: attribute(trigger, 'data-calendar-event-url', ''),
                 location: attribute(trigger, 'data-calendar-event-location', ''),
                 deadlineHighlight: attribute(trigger, 'data-calendar-event-deadline-highlight', '0'),
+                status: attribute(trigger, 'data-calendar-event-status',
+                    attribute(trigger, 'data-calendar-exception-kind', '') === 'cancelled' ? 'cancelled' : 'confirmed'),
                 reminder: attribute(trigger, 'data-calendar-event-reminder', 'none')
             },
             series: {
@@ -111,6 +114,7 @@
                 url: attribute(trigger, 'data-calendar-source-url', trigger.getAttribute('data-calendar-event-url')),
                 location: attribute(trigger, 'data-calendar-source-location', trigger.getAttribute('data-calendar-event-location')),
                 deadlineHighlight: attribute(trigger, 'data-calendar-source-deadline-highlight', '0'),
+                status: attribute(trigger, 'data-calendar-source-status', 'confirmed'),
                 reminder: attribute(trigger, 'data-calendar-source-reminder', trigger.getAttribute('data-calendar-event-reminder')),
                 repeat: repeat,
                 repeatUntil: attribute(trigger, 'data-calendar-event-repeat-until', '')
@@ -174,6 +178,7 @@
                 recurrence.hidden = false;
             }
             form.removeAttribute('data-calendar-occurrence-active');
+            if (window.iGuguruCalendarStatus) window.iGuguruCalendarStatus.sync(form);
             return;
         }
 
@@ -203,12 +208,16 @@
                 ? 'この回ではシリーズのリマインダー設定を使用します。変更する場合は「シリーズ全体」を選択してください。'
                 : '繰り返し予定では各Occurrenceの開始日時を基準に通知します。';
         }
+        if (window.iGuguruCalendarStatus) {
+            window.iGuguruCalendarStatus.set(form, occurrenceOnly ? state.occurrence.status : state.series.status,
+                occurrenceOnly && state.series.status === 'cancelled');
+        }
         if (submit) {
-            submit.textContent = occurrenceOnly ? (state.cancelled ? 'この予定を変更して復活' : 'この予定を変更') : 'シリーズを変更';
+            submit.textContent = occurrenceOnly ? 'この予定を変更' : 'シリーズを変更';
         }
         if (remove) {
             remove.hidden = occurrenceOnly && state.cancelled;
-            remove.textContent = occurrenceOnly ? 'この予定を取り消す' : 'シリーズを削除';
+            remove.textContent = occurrenceOnly ? 'この予定を中止' : 'シリーズを削除';
         }
         if (restore) {
             restore.hidden = !(occurrenceOnly && (state.exceptionKind === 'override' || state.cancelled));
@@ -317,7 +326,13 @@
         if (typeof form.reportValidity === 'function' && !form.reportValidity()) {
             return;
         }
-        perform(form, 'calendar.occurrence.update', formPayload(form), state.cancelled ? 'この予定を変更して復活しました' : 'この予定のみ変更しました');
+        var payload = formPayload(form);
+        if (window.iGuguruCalendarStatus && state.series.status !== 'cancelled' && form.querySelector('.calendar-status-choice:checked')) {
+            payload.calendar_event_status = window.iGuguruCalendarStatus.get(form);
+        }
+        if (!state.cancelled && payload.calendar_event_status === 'cancelled'
+            && !window.confirm('この予定のみ中止しますか？')) return;
+        perform(form, 'calendar.occurrence.update', payload, 'この予定のみ変更しました');
     }
 
     function captureClick(event) {
@@ -337,7 +352,7 @@
         if (target.closest('.restore_calendar_occurrence')) {
             event.preventDefault();
             event.stopImmediatePropagation();
-            if (window.confirm('この回の個別変更または取消を元に戻しますか？')) {
+            if (window.confirm('この回の個別変更または中止を元に戻しますか？')) {
                 perform(form, 'calendar.occurrence.restore', {
                     event_id: state.eventId,
                     original_occurrence_start_date: state.originalStart,
@@ -349,12 +364,12 @@
         if (target.closest('.delete_calendar_event') && selectedScope(form) === 'occurrence') {
             event.preventDefault();
             event.stopImmediatePropagation();
-            if (!state.cancelled && window.confirm('この予定のみ取り消しますか？')) {
+            if (!state.cancelled && window.confirm('この予定のみ中止しますか？')) {
                 perform(form, 'calendar.occurrence.cancel', {
                     event_id: state.eventId,
                     original_occurrence_start_date: state.originalStart,
                     occurrence_revision: state.revision
-                }, 'この予定のみ取り消しました');
+                }, 'この予定のみ中止しました');
             }
         }
     }

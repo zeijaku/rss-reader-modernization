@@ -146,7 +146,12 @@ if (!defined('SESSION_COOKIE_NAME')) {
     define('SESSION_COOKIE_NAME', app_env('SESSION_COOKIE_NAME', 'iguguru_session'));
 }
 if (!defined('SESSION_IDLE_TIMEOUT')) {
-    define('SESSION_IDLE_TIMEOUT', max(300, (int) app_env('SESSION_IDLE_TIMEOUT', '7200')));
+    // A shorter installation-specific absolute cap takes precedence over the new default.
+    $idleDefault = min(14400, defined('SESSION_ABSOLUTE_TIMEOUT')
+        ? (int) SESSION_ABSOLUTE_TIMEOUT
+        : (int) app_env('SESSION_ABSOLUTE_TIMEOUT', '43200'));
+    define('SESSION_IDLE_TIMEOUT', max(300, (int) app_env('SESSION_IDLE_TIMEOUT', (string) $idleDefault)));
+    unset($idleDefault);
 }
 if (!defined('SESSION_ABSOLUTE_TIMEOUT')) {
     define('SESSION_ABSOLUTE_TIMEOUT', max(SESSION_IDLE_TIMEOUT, (int) app_env('SESSION_ABSOLUTE_TIMEOUT', '43200')));

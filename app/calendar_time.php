@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/calendar_status.php';
+
 /** V1.25-B: strict all-day flag used by Calendar event metadata. */
 function calendar_event_time_validate_all_day(mixed $value): ?bool
 {
@@ -132,8 +134,7 @@ function calendar_event_time_month_list(int $ownerId, int $year, int $month): ar
     }
     $range = calendar_month_range($year, $month);
     $stmt = conn_db()->prepare(
-        'SELECT calendar_event_id, calendar_event_all_day, calendar_event_start_time, '
-        . 'calendar_event_end_time, calendar_event_url, calendar_event_location, calendar_event_reminder, calendar_event_deadline_highlight FROM ' . db_table_identifier('calendar_event') . ' '
+        'SELECT * FROM ' . db_table_identifier('calendar_event') . ' '
         . 'WHERE calendar_event_owner = :owner AND calendar_event_flag = 0 '
         . 'AND calendar_event_start_date <= :month_end AND calendar_event_end_date >= :month_start '
         . 'ORDER BY calendar_event_id ASC LIMIT 500'
@@ -155,7 +156,7 @@ function calendar_event_time_month_list(int $ownerId, int $year, int $month): ar
         }
         $allDay = calendar_event_time_validate_all_day($row['calendar_event_all_day'] ?? '1');
         $url = calendar_event_time_validate_url($row['calendar_event_url'] ?? '');
-        $events[] = [
+        $events[] = calendar_status_fields($row) + [
             'event_id' => $eventId,
             'deadline_highlight' => (bool) ($row['calendar_event_deadline_highlight'] ?? false),
             'all_day' => $allDay ?? true,
@@ -192,6 +193,9 @@ function calendar_event_time_apply(PDO $pdo, int $ownerId, int $eventId, array $
         ':event_id' => $eventId,
         ':owner' => $ownerId,
     ]);
+    if (isset($settings['status'])) {
+        calendar_status_save($pdo, $ownerId, $eventId, $settings['status']);
+    }
     if (($settings['deadline_highlight'] ?? null) !== null) {
         $stmt = $pdo->prepare('UPDATE ' . db_table_identifier('calendar_event')
             . ' SET calendar_event_deadline_highlight = :highlight '

@@ -93,6 +93,12 @@ function calendar_transfer_event_lines(array $row, bool $advanced = false, bool 
             $lines[] = 'X-RSSREADER-END-TIME:' . ($time['end_time'] ?? 'NONE');
         }
     }
+    $status = calendar_status_validate($row['calendar_event_status'] ?? 'confirmed');
+    if ($status === null) throw new UnexpectedValueException('Calendar status is invalid.');
+    $lines[] = 'STATUS:' . strtoupper($status);
+    if ($extra && isset($row['transfer_override_status'])) {
+        $lines[] = 'X-RSSREADER-OCCURRENCE-STATUS:' . $row['transfer_override_status'];
+    }
     $lines[] = 'SUMMARY:' . calendar_transfer_text($normalized['calendar_event_title']);
     $lines[] = 'DESCRIPTION:' . calendar_transfer_text($normalized['calendar_event_note']);
     if ($time['location'] !== null) {
@@ -114,7 +120,9 @@ function calendar_transfer_event_lines(array $row, bool $advanced = false, bool 
             $lines[] = 'X-RSSREADER-DEADLINE:' . ($highlight ? '1' : '0');
             $lines[] = 'X-RSSREADER-REMINDER:' . $reminder;
         }
-        array_push($lines, ...calendar_transfer_alarm($reminder, $time['all_day'], $normalized['calendar_event_title']));
+        if ($status !== 'cancelled') {
+            array_push($lines, ...calendar_transfer_alarm($reminder, $time['all_day'], $normalized['calendar_event_title']));
+        }
     }
     $lines[] = 'END:VEVENT';
     return $lines;
@@ -243,6 +251,8 @@ function calendar_transfer_override_row(array $parent, array $exception, array $
 {
     $item = calendar_event_exception_override_item($sourceOccurrence, $exception);
     $row = $parent;
+    $row['calendar_event_status'] = $item['status'];
+    $row['transfer_override_status'] = $exception['calendar_event_exception_status'] ?? 'inherit';
     foreach (['title','note','color','all_day','start_time','end_time','url','location'] as $key) {
         $row['calendar_event_' . $key] = $exception['calendar_event_exception_' . $key] ?? null;
     }
@@ -404,6 +414,7 @@ function calendar_transfer_build(array $source, array $rows, array $exceptions, 
                 throw new DomainException('Duplicate export UID.');
             }
             $seen[$occUid] = true;
+            unset($row['transfer_override_status']);
             $row['calendar_event_ics_uid'] = $occUid;
             $row['calendar_event_repeat_type'] = 'none';
             $row['calendar_event_repeat_until'] = null;

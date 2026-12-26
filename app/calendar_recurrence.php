@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/calendar_status.php';
+
 const CALENDAR_RECURRENCE_MAX_ACTIVE_SERIES = 50;
 const CALENDAR_RECURRENCE_MAX_MONTH_OCCURRENCES = 2000;
 
@@ -417,7 +419,7 @@ function calendar_event_recurrence_expand_row(array $row, string $monthStart, st
         if ($occurrenceEnd < $monthStart || $occurrenceStart > $monthEnd) {
             continue;
         }
-        $occurrences[] = [
+        $occurrences[] = calendar_status_fields($row) + [
             'kind' => 'event',
             'event_id' => (int) $event['calendar_event_id'],
             'occurrence_key' => calendar_event_occurrence_key(
@@ -465,11 +467,7 @@ function calendar_event_recurrence_month_list(int $ownerId, int $year, int $mont
     }
     $range = calendar_month_range($year, $month);
     $stmt = conn_db()->prepare(
-        'SELECT calendar_event_id, calendar_event_date, calendar_event_updated_at, calendar_event_flag, '
-        . 'calendar_event_owner, calendar_event_title, calendar_event_start_date, calendar_event_end_date, '
-        . 'calendar_event_note, calendar_event_color, calendar_event_all_day, calendar_event_start_time, '
-        . 'calendar_event_end_time, calendar_event_url, calendar_event_location, calendar_event_repeat_type, calendar_event_repeat_until, calendar_event_reminder, calendar_event_deadline_highlight '
-        . 'FROM ' . db_table_identifier('calendar_event') . ' '
+        'SELECT * FROM ' . db_table_identifier('calendar_event') . ' '
         . 'WHERE calendar_event_owner = :owner AND calendar_event_flag = 0 '
         . "AND calendar_event_repeat_type <> 'none' AND calendar_event_start_date <= :month_end "
         . 'ORDER BY calendar_event_id ASC LIMIT ' . CALENDAR_RECURRENCE_MAX_ACTIVE_SERIES

@@ -94,6 +94,7 @@ function calendar_event_occurrence_revision(array $sourceOccurrence, ?array $exc
         'end_time' => $sourceOccurrence['end_time'] ?? null,
         'url' => $sourceOccurrence['url'] ?? null,
         'location' => $sourceOccurrence['location'] ?? null,
+        'status' => $sourceOccurrence['status'] ?? 'confirmed',
         'deadline_highlight' => (bool) ($sourceOccurrence['deadline_highlight'] ?? false),
         'reminder' => (string) ($sourceOccurrence['reminder'] ?? $sourceOccurrence['source_reminder'] ?? 'none'),
         'repeat_type' => (string) ($sourceOccurrence['repeat_type'] ?? ''),
@@ -110,7 +111,9 @@ function calendar_event_exception_base_item(array $sourceOccurrence, ?array $exc
     $sourceOccurrence['exception_id'] = null;
     $sourceOccurrence['exception_kind'] = null;
     $sourceOccurrence['is_exception'] = false;
-    $sourceOccurrence['is_cancelled'] = false;
+    $sourceOccurrence['is_cancelled'] = ($sourceOccurrence['status'] ?? '') === 'cancelled';
+    $sourceOccurrence['reminder_after'] = max($sourceOccurrence['reminder_after'] ?? null,
+        $exceptionRow['calendar_event_exception_resumed_at'] ?? null);
     $sourceOccurrence['occurrence_revision'] = calendar_event_occurrence_revision($sourceOccurrence, $exceptionRow);
     return $sourceOccurrence;
 }
@@ -124,6 +127,8 @@ function calendar_event_exception_cancelled_item(array $sourceOccurrence, array 
     $item['exception_kind'] = 'cancelled';
     $item['is_exception'] = true;
     $item['is_cancelled'] = true;
+    $item['status_before_cancel'] = $exceptionRow['calendar_event_exception_status_before_cancel'] ?? $item['status'] ?? 'confirmed';
+    $item['status'] = 'cancelled';
     $item['exception_updated_at'] = (string) ($exceptionRow['calendar_event_exception_updated_at'] ?? '');
     return $item;
 }
@@ -155,7 +160,7 @@ function calendar_event_exception_override_item(array $sourceOccurrence, array $
     if ($time === null) {
         throw new UnexpectedValueException('Calendar occurrence override time data is invalid.');
     }
-    return [
+    return calendar_status_override_fields($sourceOccurrence, $exceptionRow) + [
         'kind' => 'event',
         'event_id' => (int) $sourceOccurrence['event_id'],
         'occurrence_key' => (string) $sourceOccurrence['occurrence_key'],
@@ -190,7 +195,6 @@ function calendar_event_exception_override_item(array $sourceOccurrence, array $
         'exception_id' => $exceptionRow['calendar_event_exception_id'],
         'exception_kind' => 'override',
         'is_exception' => true,
-        'is_cancelled' => false,
         'exception_updated_at' => (string) ($exceptionRow['calendar_event_exception_updated_at'] ?? ''),
         'occurrence_revision' => calendar_event_occurrence_revision($sourceOccurrence, $exceptionRow),
     ];
@@ -481,6 +485,13 @@ function calendar_event_exception_save(
         );
         $stmt->execute($params);
     }
+    if (isset($settings['status']) || isset($existing['calendar_event_exception_status'])
+        || ($existing !== null && array_key_exists('calendar_event_exception_status', $existing)
+            && $existing['calendar_event_exception_kind'] === 'cancelled' && $kind === 'override')) {
+        $status = $kind === 'cancelled' ? 'cancelled' : ($settings['status'] ?? null);
+        calendar_status_save_override($pdo, $ownerId, $eventId, $originalStart, $status,
+            $existing, $settings['parent_status'] ?? 'confirmed');
+    }
     $saved = calendar_event_exception_lock_row($pdo, $ownerId, $eventId, $originalStart);
     if ($saved === null) {
         throw new RuntimeException('Calendar occurrence exception could not be saved.');
@@ -531,6 +542,20 @@ function calendar_event_occurrence_update(
             $originalStart,
             $expectedRevision
         );
+        $parentStatus = $state['source']['status'] ?? 'confirmed';
+        $old = $state['exception'];
+        $active = $old !== null && (int) $old['calendar_event_exception_flag'] === 0;
+        $oldStatus = $active ? ($old['calendar_event_exception_status'] ?? null) : null;
+        $status = $timeSettings['status'] ?? $oldStatus;
+        if ($parentStatus === 'cancelled' && isset($timeSettings['status'])) {
+            throw new CalendarOccurrenceConflictException('先にシリーズ全体の中止を解除してください。');
+        }
+        if ($status !== null || ($active && $old['calendar_event_exception_kind'] === 'cancelled'
+            && array_key_exists('calendar_event_exception_status', $old))) {
+            // A plain date or title edit keeps inheriting subsequent changes to the series.
+            $time['status'] = $oldStatus === null && $status === $parentStatus ? null : $status;
+            $time['parent_status'] = $parentStatus;
+        }
         if (($time['deadline_highlight'] ?? null) === null) {
             $current = $state['exception'];
             $time['deadline_highlight'] = isset($current['calendar_event_exception_deadline_highlight'])
@@ -590,6 +615,18 @@ function calendar_event_occurrence_cancel(
             && (int) $state['exception']['calendar_event_exception_flag'] === 0
             && $state['exception']['calendar_event_exception_kind'] === 'cancelled') {
             $result = calendar_event_exception_cancelled_item($state['source'], $state['exception']);
+        } elseif ($state['exception'] !== null && (int) $state['exception']['calendar_event_exception_flag'] === 0
+            && array_key_exists('calendar_event_exception_status', $state['exception'])) {
+            // Preserve the effective date and all edited fields of a moved occurrence.
+            calendar_status_save_override($pdo, $ownerId, $eventId, $originalStart, 'cancelled',
+                $state['exception'], $state['source']['status']);
+            $stmt = $pdo->prepare('UPDATE ' . db_table_identifier('calendar_event_exception')
+                . ' SET calendar_event_exception_revision = calendar_event_exception_revision + 1,'
+                . ' calendar_event_exception_updated_at = ? WHERE calendar_event_exception_owner = ?'
+                . ' AND calendar_event_exception_event_id = ? AND calendar_event_exception_original_start_date = ?');
+            $stmt->execute([app_now(), $ownerId, $eventId, $originalStart]);
+            $result = calendar_event_exception_override_item($state['source'],
+                calendar_event_exception_lock_row($pdo, $ownerId, $eventId, $originalStart));
         } else {
             $saved = calendar_event_exception_save(
                 $pdo,
@@ -663,6 +700,10 @@ function calendar_event_occurrence_restore(
         ]);
         if ($stmt->rowCount() !== 1) {
             throw new CalendarOccurrenceConflictException('Calendar occurrence changed. Reload and try again.');
+        }
+        if (array_key_exists('calendar_event_exception_status', $state['exception'])) {
+            calendar_status_save_override($pdo, $ownerId, $eventId, $originalStart, null,
+                $state['exception'], $state['source']['status']);
         }
         $restored = calendar_event_exception_lock_row($pdo, $ownerId, $eventId, $originalStart);
         if ($restored === null) {

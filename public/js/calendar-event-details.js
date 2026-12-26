@@ -106,12 +106,58 @@
         link.hidden = false;
     }
 
+    function eventStatus(form) {
+        var checked = form.querySelector('.calendar-status-choice:checked');
+        return checked ? checked.value : 'confirmed';
+    }
+
+    function setStatus(form, value, locked) {
+        var group = form.querySelector('.calendar-status-field');
+        if (!group) return;
+        group.disabled = !!locked;
+        group.querySelectorAll('.calendar-status-choice').forEach(function (input) {
+            input.checked = input.value === (value || 'confirmed');
+        });
+        syncReminderAvailability(form);
+    }
+
+    function addStatusField(form, body, prefix) {
+        var group = document.createElement('fieldset');
+        group.className = 'calendar-status-field mb-3';
+        var legend = document.createElement('legend');
+        legend.className = 'form-label small';
+        legend.textContent = '予定の状態';
+        group.appendChild(legend);
+        var choices = document.createElement('div');
+        choices.className = 'btn-group w-100';
+        [['confirmed', '確定'], ['tentative', '仮予定'], ['cancelled', '中止']].forEach(function (pair) {
+            var input = document.createElement('input');
+            input.type = 'radio';
+            input.className = 'btn-check calendar-status-choice';
+            input.name = prefix + 'CalendarEventStatus';
+            input.id = input.name + '-' + pair[0];
+            input.value = pair[0];
+            input.defaultChecked = pair[0] === 'confirmed';
+            input.addEventListener('change', function () { syncReminderAvailability(form); });
+            var label = document.createElement('label');
+            label.className = 'btn btn-outline-primary';
+            label.htmlFor = input.id;
+            label.textContent = pair[1];
+            choices.appendChild(input);
+            choices.appendChild(label);
+        });
+        group.appendChild(choices);
+        var source = body.querySelector('.calendar-event-source-field');
+        body.insertBefore(group, source && source.parentNode === body ? source : body.firstChild);
+    }
+
     function createEventDetailFields(formId, prefix) {
         var form = document.getElementById(formId);
         if (!form || form.querySelector('.calendar-event-detail-fields')) {
             return;
         }
         var body = form.querySelector('.modal-body') || form;
+        addStatusField(form, body, prefix);
         var note = body.querySelector('textarea');
         var noteGroup = note ? note.closest('.mb-3') : null;
         var wrapper = document.createElement('div');
@@ -272,8 +318,22 @@
         }
         var occurrenceOnly = form && form.getAttribute('data-calendar-occurrence-active') === '1';
         var recurring = repeat && String(repeat.value || 'none') !== 'none';
-        reminder.disabled = occurrenceOnly;
+        var status = eventStatus(form);
+        var group = form.querySelector('.calendar-status-field');
+        var deadline = form.querySelector('[class*="CalendarEventDeadlineHighlight"]');
+        if (deadline) deadline.disabled = status === 'cancelled';
+        reminder.disabled = occurrenceOnly || status === 'cancelled';
         if (help) {
+            if (status === 'cancelled') {
+                help.textContent = group && group.disabled
+                    ? 'シリーズ全体が中止中です。再開するには「シリーズ全体」を選択してください。'
+                    : '中止中は通知と期限の強調を停止します。設定は保持されます。';
+                return;
+            }
+            if (status === 'tentative' && !occurrenceOnly) {
+                help.textContent = '仮予定の確認には前日の通知がおすすめです。終日予定は9時を基準にします。';
+                return;
+            }
             help.textContent = occurrenceOnly
                 ? 'この回ではシリーズのリマインダー設定を使用します。変更する場合は「シリーズ全体」を選択してください。'
                 : (recurring
@@ -341,6 +401,7 @@
         $('.registerCalendarEventLocation').val('');
         syncLocationMapLink(form, 'register');
         $('.registerCalendarEventReminder').val('none');
+        setStatus(form, 'confirmed');
         $('.registerCalendarEventDeadlineHighlight').prop('checked', false);
         syncTimeState(form);
         syncReminderAvailability(form);
@@ -354,6 +415,7 @@
         var isAllDay = !allDay || allDay.checked === true;
         return {
             calendar_event_title: formValue(form, '.' + prefix + 'CalendarEventTitleValue'),
+            calendar_event_status: eventStatus(form),
             calendar_event_start_date: formValue(form, '.' + prefix + 'CalendarEventStartDate'),
             calendar_event_end_date: formValue(form, '.' + prefix + 'CalendarEventEndDate'),
             calendar_event_note: formValue(form, '.' + prefix + 'CalendarEventNote'),
@@ -442,6 +504,7 @@
         var location = item && typeof item.location === 'string' ? item.location : '';
         return {
             event_id: id,
+            status: item.status || 'confirmed',
             all_day: !(item && item.all_day === false),
             start_time: publicTime(item && item.start_time),
             end_time: publicTime(item && item.end_time),
@@ -474,6 +537,7 @@
     function decorateEntry($entry, meta) {
         $entry
             .attr('data-calendar-event-meta-ready', '1')
+            .attr('data-calendar-event-status', meta.status)
             .attr('data-calendar-event-all-day', meta.all_day ? '1' : '0')
             .attr('data-calendar-event-start-time', meta.start_time)
             .attr('data-calendar-event-end-time', meta.end_time)
@@ -551,6 +615,7 @@
         syncLocationMapLink(form, 'change');
         $('.changeCalendarEventDeadlineHighlight').prop('checked', trigger.getAttribute('data-calendar-event-deadline-highlight') === '1');
         $('.changeCalendarEventReminder').val(String(trigger.getAttribute('data-calendar-event-reminder') || 'none'));
+        setStatus(form, trigger.getAttribute('data-calendar-event-status'));
         syncTimeState(form);
         syncReminderAvailability(form);
         setMetaLoading(form, false);
@@ -683,6 +748,8 @@
             .off('shown.bs.modal' + namespace, '#registerCalendarEvent')
             .on('shown.bs.modal' + namespace, '#registerCalendarEvent', focusAddTitle);
     }
+
+    window.iGuguruCalendarStatus = {get: eventStatus, set: setStatus, sync: syncReminderAvailability};
 
     window.iGuguruCalendarLocation = {
         mapsSearchUrl: mapsSearchUrl

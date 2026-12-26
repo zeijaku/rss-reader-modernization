@@ -91,6 +91,7 @@ __pycache__/
 !/database/migrations/026_v1_34_mail_smtp.sql
 !/database/migrations/027_v1_34_mail_sent_save_mode.sql
 !/database/migrations/036_v1_53_calendar_day_mark.sql
+!/database/migrations/040_calendar_status.sql
 !/database/audit/v1_1_c_preflight.sql
 !/database/audit/v1_1_c_postflight.sql
 !/database/audit/v1_1_h_preflight.sql

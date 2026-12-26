@@ -61,3 +61,21 @@ run_client() {
         'PREPARE transfer_assert FROM @assert_sql; EXECUTE transfer_assert; DEALLOCATE PREPARE transfer_assert;'
 } | run_client
 echo 'PASS: MariaDB fresh schema and Migration 037 applied twice; stable distinct UID, preserved owner/content/timestamp, index and marker'
+
+# Exercise migration 040 on real pre-existing rows without touching the runner's system database.
+{
+    echo 'USE rss_transfer;'
+    echo "SET @fresh_status_ok=((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('qa_calendar_event','qa_calendar_event_exception') AND COLUMN_NAME REGEXP '_(status|status_before_cancel|resumed_at)$')=6);"
+    echo 'ALTER TABLE qa_calendar_event DROP COLUMN calendar_event_status, DROP COLUMN calendar_event_status_before_cancel, DROP COLUMN calendar_event_resumed_at;'
+    echo 'ALTER TABLE qa_calendar_event_exception DROP COLUMN calendar_event_exception_status, DROP COLUMN calendar_event_exception_status_before_cancel, DROP COLUMN calendar_event_exception_resumed_at;'
+    echo "INSERT INTO qa_calendar_event_exception (calendar_event_exception_owner,calendar_event_exception_event_id,calendar_event_exception_original_start_date,calendar_event_exception_kind,calendar_event_exception_created_at,calendar_event_exception_updated_at) VALUES (42,1,'2026-01-01','cancelled','2026-01-01','2026-01-01');"
+    echo 'SET @uid_before=(SELECT calendar_event_ics_uid FROM qa_calendar_event WHERE calendar_event_id=1);'
+    sed "s/SET @table_prefix = 'ig_';/SET @table_prefix = 'qa_';/" "$ROOT/database/migrations/040_calendar_status.sql"
+    echo "SET @defaults_ok=((SELECT COUNT(*) FROM qa_calendar_event WHERE calendar_event_status='confirmed')=3);"
+    echo "UPDATE qa_calendar_event SET calendar_event_status='tentative' WHERE calendar_event_id=1;"
+    sed "s/SET @table_prefix = 'ig_';/SET @table_prefix = 'qa_';/" "$ROOT/database/migrations/040_calendar_status.sql"
+    echo "SET @status_ok=((SELECT COUNT(*) FROM qa_calendar_event WHERE calendar_event_id=1 AND calendar_event_ics_uid=@uid_before AND calendar_event_status='tentative')=1 AND (SELECT COUNT(*) FROM qa_calendar_event_exception WHERE calendar_event_exception_kind='cancelled' AND calendar_event_exception_status IS NULL)=1);"
+    echo "SET @assert_sql=IF(@fresh_status_ok AND @defaults_ok AND @status_ok,'SELECT 1','SELECT * FROM calendar_status_migration_assertion_failed');"
+    echo 'PREPARE status_assert FROM @assert_sql; EXECUTE status_assert; DEALLOCATE PREPARE status_assert;'
+} | run_client
+echo 'PASS: migration 040, fresh schema, old cancellation, stable UID and repeated application'
