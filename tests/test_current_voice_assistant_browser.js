@@ -673,11 +673,12 @@ function html(theme,tab='0',standby=false){
         await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
         await live();
         assert(await control('wake-test').isEnabled());
-        await owner.evaluate(()=>{
+        const switchAwayAndBack=()=>owner.evaluate(()=>{
             Object.defineProperty(document,'hidden',{configurable:true,value:true});
             document.dispatchEvent(new Event('visibilitychange'));
             delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));
         });
+        await switchAwayAndBack();
         assert.equal(await control('result').inputValue(),'今日の天気を教えて');
         assert(await control('answer-panel').isHidden());
         assert(await control('speak').isDisabled());
@@ -694,7 +695,47 @@ function html(theme,tab='0',standby=false){
         assert(await control('wake-test').isEnabled(),'silence must not turn the old question into a draft');
         await listenAgain();
         assert.equal(await owner.evaluate(()=>weatherReads),1,'no replay of the previous query');
+        const finishQuestion=transcript=>owner.evaluate(text=>{
+            window.rec.onresult({results:[Object.assign([{transcript:text}],{isFinal:true})]});
+            window.rec.onend();
+        },transcript);
+        // A failed lookup and unparseable speech must both allow a fresh turn.
+        await owner.evaluate(()=>{window.invalidateWeather=true;});
+        await finishQuestion('今日の天気は');
+        await control('answer-panel').waitFor({state:'visible'});
+        assert.match(await control('answer').textContent(),/天気情報を取得できません/);
+        assert(await control('speak').isDisabled());
+        await live();
+        assert(await control('wake-test').isEnabled(),'failed forecast must not require clearing');
+        await switchAwayAndBack();
+        assert.equal(await control('result').inputValue(),'今日の天気は');
+        assert(await control('confirm').isVisible()&&await control('answer-panel').isHidden());
+        assert(await control('wake-test').isEnabled(),'retry even when only the recognized text remains');
+        await owner.evaluate(()=>{window.invalidateWeather=false;});
+        await listenAgain();
+        await finishQuestion('これは音声入力のテストです');
+        await live();
+        assert.equal(await control('state').getAttribute('data-voice-tone'),'parse-error');
+        assert(await control('wake-test').isEnabled(),'unparsed speech must not require clearing');
+        await listenAgain();
+        assert.equal(await owner.evaluate(()=>weatherReads),2,'retry only listens for a new question');
+        await finishQuestion('今日の天気は？');
+        await owner.waitForFunction(()=>speechSynthesis.speaking);
+        assert.match(await owner.evaluate(()=>window.utterance.text),/最高気温 18度/);
+        await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+        await live();
+        assert.equal(await owner.evaluate(()=>weatherReads),3);
+        await listenAgain();
+        await finishQuestion('今日の天気');
+        await control('countdown-stop').click();
+        await live();
+        assert(await control('wake-test').isDisabled(),'protect a manually paused command');
         await control('cancel').click();await live();
+        await listenAgain();
+        await finishQuestion('天気を更新して');
+        await live();
+        assert(await control('wake-test').isDisabled(),'a manual action still requires review');
+        await control('clear').click();
         await control('result').fill('未送信の入力');
         await control('result').fill('今日の天気を教えて');
         assert(await control('wake-test').isDisabled(),'protect edits even when identical to the last question');

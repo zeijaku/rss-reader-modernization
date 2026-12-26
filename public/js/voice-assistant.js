@@ -47,11 +47,11 @@
     const wakeTest=get('wake-test'),wakeStatus=get('wake-status');
     const standby=window.IGuguruVoiceStandby;
     standby?.bind(prefs);
-    // Clearing stale answers on tab hide must not turn an answered question
-    // into a draft. Only unchanged text from a completed wake query is reusable.
-    let wake=null,answeredWakeText=null;
+    // An unchanged wake transcript is replaceable even when parsing or lookup
+    // fails. Keep edits, pending commands and non-query actions protected.
+    let wake=null,retryableWakeText=null;
     function replaceInput(text){
-        answeredWakeText=null;
+        retryableWakeText=null;
         result.value=text;
     }
     function wakeUnavailable(){
@@ -61,7 +61,7 @@
         if(!p.enabled||p.recognitionMode==='off'||!supported(rec)||!supported(synth)||!p.volume)return '音声入力・読み上げと音量を確認してください。';
         if(!consent.checked||!p.autoSubmit||!p.autoSpeak)return '利用確認と自動設定の保存が必要です。';
         if(p.recognitionMode!=='standard'&&packCurrent()!=='available')return '端末内認識の利用可否を確認してください。外部認識には切り替えません。';
-        const draft=completion!=='success'&&result.value!==answeredWakeText&&result.value.trim();
+        const draft=completion!=='success'&&result.value!==retryableWakeText&&result.value.trim();
         if(composing||pendingVoice||countdown||draft)return '入力中の内容を確認するか、消去してください。';
         if(own||execution||packPending||audio.state().state!=='IDLE'||audio.nativeSpeechBusy()||router?.state().state!=='IDLE')return '音声処理の終了を待っています。';
         return '';
@@ -294,7 +294,6 @@
             catch(ignore){reply={ok:false,text:'タブ移動を開始できませんでした。'};}
         }
         completion=reply.ok?(reply.code==='partial'?'partial':'success'):'failed';
-        if(wake&&voice&&reply.ok&&readOnly(command))answeredWakeText=result.value;
         answer.textContent=reply.text;answerPanel.hidden=false;
         if(reply.ok&&reply.speechText)spoken={text:reply.speechText,wall:Date.now(),mono:window.performance.now(),ttl:reply.speechValidForMs??60000,check:reply.speechCheck};
         notice=reply.ok?(reply.code==='partial'?'一部の情報を取得しました。':command?.intent==='widget.refresh'?'更新処理が完了しました。':command?.intent==='dashboard.switchTab'?'タブ操作を受け付けました。':'回答を取得しました。'):'命令処理を完了できませんでした。';refresh();
@@ -314,6 +313,7 @@
         command=parsed?.ok?parsed:null;
         analysis.textContent=parsed?parser.describe(parsed)+(resolution?.expanded?'（会話条件を補完：'+resolution.expanded+'）':''):'命令解析を利用できません。';
         confirmedTarget=parsed?.ok?router?.inspect(parsed):null;
+        if(command&&!readOnly(command))retryableWakeText=null;
         route.textContent=parsed?.ok?(confirmedTarget?.text||'処理先を確認できません。'):'';
         preview.hidden=false;
         notice=parsed?.ok?(confirmedTarget?.ok?'実行待ち':'対象を確認してください'):'';refresh();
@@ -436,6 +436,7 @@
                     }
                     if(kind==='recognition'){
                         replaceInput(done.transcript);
+                        if(wake)retryableWakeText=result.value;
                         if(operation.submit===true&&!document.hidden){confirmInput(true);return;}
                         if(operation.auto&&done.autoEligible===true&&prefs().autoSubmit===true&&!document.hidden){confirmInput('auto',recognition);return;}
                         confirmInput();
@@ -564,7 +565,7 @@
     execute.addEventListener('click',()=>{if(!execute.hidden&&!execute.disabled)void executeCommand();});
     speak.addEventListener('click',()=>begin('answer'));
     function reviewEdit(){
-        answeredWakeText=null;
+        retryableWakeText=null;
         pendingVoice=false;stopExecution();clearConfirmed();notice='';
         if(!composing&&input?.prepare(result.value).ok&&(!audio||audio.state().state==='IDLE'))confirmInput();else refresh();
     }
