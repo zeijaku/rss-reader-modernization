@@ -32,7 +32,55 @@ function expectedFontRequest(request,imports){
 function html(theme,tab='0',standby=false){
     return ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-dashboard',...(standby?['jquery-3.7.1.min','voice-standby','voice-assistant']:['voice-assistant','jquery-3.7.1.min']),'dashboard-tab-swipe'].map(x=>'<script src="/js/'+x+'.js"></script>') .join('')+'</body></html>').replaceAll('data-dashboard-current-tab="0"','data-dashboard-current-tab="'+tab+'"').replaceAll('data-dashboard-widget-location="0"','data-dashboard-widget-location="'+tab+'"');
 }
+// P5.2 uses synthetic chirps only. Exercise the real worker's file checks,
+// scoring, port replacement and buffer recycling without recording a user.
+async function verifyWakeWorker(){
+    const vm=require('node:vm'),events=[];
+    const ctx=vm.createContext({performance,postMessage:m=>events.push(m)});
+    ctx.self=ctx;
+    vm.runInContext(fs.readFileSync(path.join(root,'public/js/voice-wake-worker.js'),'utf8'),ctx);
+    const send=data=>ctx.onmessage({data});
+    const init=text=>send({kind:'init',rate:48000,file:{text:async()=>text}});
+    await init('{"schema":"mic-standby/results/4.3"}');
+    assert.equal(events.pop().kind,'invalid');
+    const sample=(index,offset)=>{
+        const f=(index<6?340:2020)+index%6*5;
+        return Float32Array.from({length:4800},(_,i)=>{
+            const t=(offset*4800+i)/48000;
+            return t>.35&&t<1.05 ? (Math.sin(2*Math.PI*(f*t+350*t*t))+.5*Math.sin(2*Math.PI*f*3.544*t))*.2594 : 0;
+        });
+    };
+    ctx.sample=sample;
+    const profile=vm.runInContext(`JSON.stringify({
+        schema:SCHEMA42,keyword:KEY,algorithm:ALGO,method:METHOD,modelSha256:MODEL,extra:[],
+        clips:prompts.map((text,i)=>{
+            const pre=new StreamingPreprocessor(),mono=new Mono16k(48000),frames=[];
+            for(let n=0;n<20;n++){
+                pre.ingest(mono.convert(sample(i,n)));
+                frames.push(...frames20(pre,true));
+            }
+            return {text,pair:null,vectors:cut(frames).vectors};
+        })
+    })`,ctx);
+    await init(profile);
+    assert.equal(events.pop().kind,'ready');
+    const port=()=>({close(){},postMessage(pcm){assert(pcm.every(v=>v===0));}});
+    const feed=(link,index)=>{
+        for(let n=0;n<20;n++)link.onmessage({data:{seq:n+1,endFrame:(n+1)*4800,pcm:sample(index,n)}});
+    };
+    const old=port(),link=port();
+    await send({kind:'attach',id:1,link:old});
+    feed(old,8);
+    await send({kind:'detach'});
+    await send({kind:'attach',id:2,link});
+    feed(old,0);
+    assert.equal(events.length,0);
+    feed(link,0);
+    assert.deepEqual(events.map(m=>[m.kind,m.id]),[['hit',2]]);
+    assert.deepEqual(Object.keys(events[0]).sort(),['at','id','kind']);
+}
 (async()=>{
+ await verifyWakeWorker();
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
  const failures=[];
  try{

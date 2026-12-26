@@ -46,7 +46,11 @@
     // One explicitly requested foreground turn. The detector remains independent.
     const wakeTest=get('wake-test'),wakeStatus=get('wake-status');
     const standby=window.IGuguruVoiceStandby;
-    standby?.bind(prefs);
+    standby?.bind(prefs,{
+        unavailable:()=>wakeUnavailable(true),
+        detected:valid=>void tryWake(valid),
+        cancel:()=>{if(wake?.valid)interruptWake();}
+    });
     // An unchanged wake transcript is replaceable even when parsing or lookup
     // fails. Keep edits, pending commands and non-query actions protected.
     let wake=null,retryableWakeText=null;
@@ -54,8 +58,8 @@
         retryableWakeText=null;
         result.value=text;
     }
-    function wakeUnavailable(){
-        if(!visible||document.hidden||!modal.isConnected||!wakeTest||!get('settings').open)return '画面を表示してください。';
+    function wakeUnavailable(detected=false){
+        if(!visible||document.hidden||!modal.isConnected||!wakeTest||(!detected&&!get('settings').open))return '画面を表示してください。';
         if(!window.navigator?.locks?.request)return 'この環境ではタブ間の重複起動を防げないため、試せません。';
         const p=prefs();
         if(!p.enabled||p.recognitionMode==='off'||!supported(rec)||!supported(synth)||!p.volume)return '音声入力・読み上げと音量を確認してください。';
@@ -104,9 +108,9 @@
             });
         }
     }
-    async function tryWake(){
-        if(wake||wakeUnavailable())return;
-        const turn={delay:null,mode:recognitionPreference(),owner:modal.dataset.voiceOwner,at:window.performance.now()};
+    async function tryWake(valid=null){
+        if(wake||wakeUnavailable(!!valid)||(valid&&!valid()))return;
+        const turn={valid,delay:null,mode:recognitionPreference(),owner:modal.dataset.voiceOwner,at:window.performance.now()};
         wake=turn;refreshWake();
         document.addEventListener('submit',logoutWake,true);
         window.jQuery?.(document).on('ajaxError.skynet',authWake);
@@ -116,7 +120,7 @@
                 if(!lock){notice='別のタブでスカイネットを使用中です。';return;}
                 // Keep standby paused across the greeting, silence and countdown.
                 const run=()=>{
-                    if(wake!==turn||window.performance.now()-turn.at>1500||wakeUnavailable()||
+                    if(wake!==turn||window.performance.now()-turn.at>1500||wakeUnavailable(!!valid)||(valid&&!valid())||
                        turn.mode!==recognitionPreference()||turn.owner!==modal.dataset.voiceOwner)return;
                     const finished=new Promise(resolve=>{turn.release=resolve;});
                     begin('greeting');
@@ -138,7 +142,7 @@
             if(wake!==turn)return;
             turn.delay=null;
             if(window.performance.now()-ended>1500||turn.mode!==recognitionPreference()||
-               turn.owner!==modal.dataset.voiceOwner||wakeUnavailable()){
+               turn.owner!==modal.dataset.voiceOwner||wakeUnavailable(!!turn.valid)||(turn.valid&&!turn.valid())){
                 notice='状態が変わったため質問の受付を中止しました。';endWake(turn);
             }else begin('recognition',turn.mode==='standard'?'standard':'local');
             refresh();

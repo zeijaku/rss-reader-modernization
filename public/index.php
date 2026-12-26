@@ -574,7 +574,9 @@ $standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER[
             <p class="small mb-0" data-voice-wake-status role="status"></p>
           </div>
           <div class="mt-3 border-top pt-2" data-standby-seconds="<?php echo (int) $standbySeconds; ?>">
-            <p id="voiceStandbyNote" class="form-text mt-0">このページでマイクを使用し、別タブでの作業中も待機します。待機音声の録音・送信・呼びかけ判定は行いません。音声入力や読み上げの間は一時停止し、終了後に再開します。再読み込みで停止します。</p>
+            <label class="form-label" for="voiceStandbyProfile">スカイネットの本人用JSON（任意）</label>
+            <input class="form-control" type="file" id="voiceStandbyProfile" data-voice-standby-profile accept=".json,application/json" autocomplete="off" aria-describedby="voiceStandbyNote">
+            <p id="voiceStandbyNote" class="form-text mt-1">未選択ならマイク待機のみ。P4.1〜4.3で12件登録した本人用JSONを選ぶと、この端末で「スカイネット」を判定します。音声操作パネルを表示中のみ応答します。別タブでは検出のみです。本人認証ではなく、誤検出でも応答後の質問音声が外部の音声サービスに送信される場合があります。待機音声とJSONは保存・送信しません。停止・再読み込みで選択を解除します。</p>
             <button type="button" class="btn btn-outline-primary" data-voice-standby-start aria-describedby="voiceStandbyNote" disabled>同意してマイク待機を開始</button>
             <button type="button" class="btn btn-danger" data-voice-standby-stop hidden>マイク待機を停止</button>
             <p class="small mb-0" data-voice-standby-status role="status">マイク待機は利用できません。</p>
