@@ -3,6 +3,77 @@
 declare(strict_types=1);
 
 const AUTH_AUDIT_LOG_LIST_LIMIT = 20;
+const AUTH_AUDIT_DIAGNOSTIC_LIMIT = 10;
+const AUTH_AUDIT_DIAGNOSTIC_EVENTS = ['session_diag', 'session_diag_401', 'session_diag_403'];
+
+// Closed reason vocabulary. No request data, identifiers or free text in the reason.
+// The result describes the operation, never a separate password/2FA assertion.
+const AUTH_AUDIT_DIAGNOSTIC_REASONS = [
+    'idle_timeout' => 'success',
+    'absolute_timeout' => 'success',
+    'idle_and_absolute' => 'success',
+    'session_incomplete' => 'failure',
+    'registry_expired' => 'success',
+    'registry_revoked' => 'failure',
+    'registry_missing' => 'failure',
+    'registry_rejected' => 'failure',
+    'pending_expired' => 'failure',
+    'cookie_absent' => 'failure',
+    'cookie_unusable' => 'failure',
+    'session_absent' => 'success',
+    'factor_required' => 'success',
+    'token_updated' => 'success',
+    'restore_deferred' => 'success',
+    'token_record_invalid' => 'failure',
+    'token_expired' => 'failure',
+    'token_mismatch' => 'failure',
+    'token_recent_mismatch' => 'failure',
+    'rotation_failed' => 'failure',
+    'cookie_issue_failed' => 'failure',
+    'cookie_update_failed' => 'failure',
+    'issue_failed' => 'failure',
+    'restore_failed' => 'failure',
+];
+
+/**
+ * Account-bound observations only. Defer I/O until the response status is known.
+ * Never inspect the session at shutdown, join an open transaction, or throw into auth.
+ */
+function auth_audit_session_note(int $subjectId, string $reason): void
+{
+    if ($subjectId <= 0 || !isset(AUTH_AUDIT_DIAGNOSTIC_REASONS[$reason])) {
+        return;
+    }
+    // A known expired session can report a failed restore. Do not duplicate
+    // a more specific finding or infer who owns an unrecognized cookie.
+    static $explained = [];
+    if ($reason === 'cookie_unusable' && isset($explained[$subjectId])) {
+        return;
+    }
+    if (in_array($reason, ['token_expired', 'token_record_invalid', 'token_mismatch',
+        'token_recent_mismatch', 'rotation_failed', 'restore_failed'], true)) {
+        $explained[$subjectId] = true;
+    }
+    try {
+        register_shutdown_function(static function () use ($subjectId, $reason): void {
+            try {
+                if (conn_db()->inTransaction()) {
+                    return;
+                }
+                $event = match (http_response_code()) {
+                    401 => 'session_diag_401',
+                    403 => 'session_diag_403',
+                    default => 'session_diag',
+                };
+                auth_audit_log_record($event, AUTH_AUDIT_DIAGNOSTIC_REASONS[$reason], $subjectId, null, $reason);
+            } catch (Throwable) {
+                auth_audit_log_report_write_failure();
+            }
+        });
+    } catch (Throwable) {
+        auth_audit_log_report_write_failure();
+    }
+}
 
 /** @return list<string> */
 function auth_audit_log_allowed_events(): array
@@ -22,6 +93,7 @@ function auth_audit_log_allowed_events(): array
         'session_revoke',
         'session_revoke_others',
         'step_up',
+        ...AUTH_AUDIT_DIAGNOSTIC_EVENTS,
     ];
 }
 
@@ -114,7 +186,13 @@ function auth_audit_log_record(
     if ($identityHash !== null && preg_match('/\A[a-f0-9]{64}\z/D', $identityHash) !== 1) {
         $identityHash = null;
     }
-    if ($method !== null && !in_array($method, auth_audit_log_allowed_methods(), true)) {
+    $diagnostic = in_array($event, AUTH_AUDIT_DIAGNOSTIC_EVENTS, true);
+    if ($diagnostic) {
+        if ($userId === null || $identityHash !== null || $method === null
+            || (AUTH_AUDIT_DIAGNOSTIC_REASONS[$method] ?? null) !== $result) {
+            return false;
+        }
+    } elseif ($method !== null && !in_array($method, auth_audit_log_allowed_methods(), true)) {
         $method = null;
     }
 
@@ -140,7 +218,7 @@ function auth_audit_log_record(
             ':result' => $result,
             ':method' => $method,
             ':client_label' => auth_audit_log_client_label(),
-            ':ip_hash' => auth_audit_log_ip_hash(),
+            ':ip_hash' => $diagnostic ? null : auth_audit_log_ip_hash(),
             ':created_at' => date('Y-m-d H:i:s'),
         ]);
         if ($stmt->rowCount() === 1) {
@@ -176,17 +254,18 @@ function auth_audit_log_target_user_id(string $identityHash): ?int
  *
  * @return list<array{event:string,result:string,method:?string,client_label:string,created_at:string}>
  */
-function auth_audit_log_list(int $userId, int $limit = AUTH_AUDIT_LOG_LIST_LIMIT): array
+function auth_audit_log_list(int $userId, int $limit = AUTH_AUDIT_LOG_LIST_LIMIT, bool $diagnostics = false): array
 {
     if ($userId <= 0) {
         return [];
     }
-    $limit = max(1, min(AUTH_AUDIT_LOG_LIST_LIMIT, $limit));
+    $limit = max(1, min($diagnostics ? AUTH_AUDIT_DIAGNOSTIC_LIMIT : AUTH_AUDIT_LOG_LIST_LIMIT, $limit));
     $sql = 'SELECT auth_audit_log_event, auth_audit_log_result, auth_audit_log_method, '
         . 'auth_audit_log_client_label, auth_audit_log_created_at '
         . 'FROM ' . db_table_identifier('auth_audit_log') . ' '
-        . 'WHERE auth_audit_log_user_id = :user_id';
-    $params = [':user_id' => $userId];
+        . 'WHERE auth_audit_log_user_id = :user_id '
+        . 'AND auth_audit_log_event ' . ($diagnostics ? 'IN' : 'NOT IN') . ' (:diag, :diag401, :diag403)';
+    $params = [':user_id' => $userId] + array_combine([':diag', ':diag401', ':diag403'], AUTH_AUDIT_DIAGNOSTIC_EVENTS);
     $sql .= ' ORDER BY auth_audit_log_id DESC LIMIT ' . $limit;
 
     $stmt = conn_db()->prepare($sql);
@@ -204,10 +283,16 @@ function auth_audit_log_list(int $userId, int $limit = AUTH_AUDIT_LOG_LIST_LIMIT
             || !in_array($result, ['success', 'failure'], true)) {
             continue;
         }
+        if (in_array($event, AUTH_AUDIT_DIAGNOSTIC_EVENTS, true) !== $diagnostics) {
+            continue;
+        }
+        if ($diagnostics && (!is_string($method) || (AUTH_AUDIT_DIAGNOSTIC_REASONS[$method] ?? null) !== $result)) {
+            continue;
+        }
         $events[] = [
             'event' => $event,
             'result' => $result,
-            'method' => is_string($method) && in_array($method, auth_audit_log_allowed_methods(), true) ? $method : null,
+            'method' => is_string($method) && ($diagnostics || in_array($method, auth_audit_log_allowed_methods(), true)) ? $method : null,
             'client_label' => substr((string) ($row['auth_audit_log_client_label'] ?? 'Browser / 端末'), 0, 120),
             'created_at' => (string) ($row['auth_audit_log_created_at'] ?? ''),
         ];

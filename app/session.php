@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/session_storage.php';
+require_once __DIR__ . '/session_restore_guard.php';
 
 /** True when the current request is HTTPS without trusting arbitrary proxy headers. */
 function app_request_is_https(): bool
@@ -67,6 +68,8 @@ function app_session_start(): void
     }
 
     $now = time();
+    $previousOwner = app_session_user_id();
+    $guard = null;
     $authenticationExpired = false;
     $pendingExpired = false;
     $registryRevoked = false;
@@ -80,6 +83,17 @@ function app_session_start(): void
             || ($now - $authenticatedAt) > SESSION_ABSOLUTE_TIMEOUT;
 
         if ($authenticationExpired) {
+            $guard = SessionRestoreGuard::begin();
+            if (function_exists('auth_audit_session_note')) {
+                $expiryReason = match (true) {
+                    $authenticatedAt <= 0 || $lastActivity <= 0 => 'session_incomplete',
+                    ($now - $authenticatedAt) > SESSION_ABSOLUTE_TIMEOUT
+                        && ($now - $lastActivity) > SESSION_IDLE_TIMEOUT => 'idle_and_absolute',
+                    ($now - $authenticatedAt) > SESSION_ABSOLUTE_TIMEOUT => 'absolute_timeout',
+                    default => 'idle_timeout',
+                };
+                auth_audit_session_note((int) $_SESSION['user_id'], $expiryReason);
+            }
             app_session_clear_authentication();
             if (!session_regenerate_id(true)) {
                 throw new RuntimeException('Unable to rotate an expired session identifier.');
@@ -92,6 +106,9 @@ function app_session_start(): void
             $_SESSION['last_activity'] = $now;
         }
     } elseif (app_session_has_pending_auth() && app_session_pending_is_expired($now)) {
+        if (function_exists('auth_audit_session_note')) {
+            auth_audit_session_note((int) app_session_pending_user_id(), 'pending_expired');
+        }
         app_session_clear_authentication();
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
         if (!session_regenerate_id(true)) {
@@ -104,6 +121,17 @@ function app_session_start(): void
         $registry = auth_session_registry_validate_current((int) $_SESSION['user_id'], $now);
         if (($registry['ok'] ?? false) !== true) {
             $reason = (string) ($registry['reason'] ?? 'invalid_session');
+            if ($reason === 'expired') {
+                $guard = SessionRestoreGuard::begin();
+            }
+            if (function_exists('auth_audit_session_note')) {
+                auth_audit_session_note((int) $_SESSION['user_id'], match ($reason) {
+                    'expired' => 'registry_expired',
+                    'revoked' => 'registry_revoked',
+                    'missing' => 'registry_missing',
+                    default => 'registry_rejected',
+                });
+            }
             app_session_clear_authentication();
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             if (!session_regenerate_id(true)) {
@@ -127,7 +155,24 @@ function app_session_start(): void
         && !app_session_is_authenticated()
         && !app_session_has_pending_auth()
         && function_exists('persistent_login_restore_session')) {
-        $restored = persistent_login_restore_session();
+        $observeExpiry = $authenticationExpired && $previousOwner !== null && function_exists('auth_audit_session_note')
+            && function_exists('persistent_login_cookie_value');
+        $hadCookie = $observeExpiry && persistent_login_cookie_value() !== null;
+        $guard ??= SessionRestoreGuard::begin();
+        try {
+            $restored = persistent_login_restore_session();
+        } finally {
+            $guard?->finish($restored);
+        }
+        if (!$restored && $observeExpiry) {
+            auth_audit_session_note($previousOwner, $hadCookie ? 'cookie_unusable' : 'cookie_absent');
+        }
+        if ($restored && $previousOwner === null && function_exists('auth_audit_session_note')) {
+            $subjectId = app_session_user_id() ?? app_session_pending_user_id();
+            if ($subjectId !== null) {
+                auth_audit_session_note($subjectId, 'session_absent');
+            }
+        }
     }
     if ($pendingExpired) {
         app_flash_set('auth_notice', '2段階認証の有効期限が切れました。もう一度ログインしてください。', 'warning');
@@ -138,6 +183,54 @@ function app_session_start(): void
     }
 
     app_csrf_token();
+}
+
+/** Reject before CSRF-protected handlers. Never pass an old credential to a new session. */
+function app_session_defer_restore(): never
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_abort();
+    }
+    // No user or CSRF token may be exposed by a response helper after abort.
+    $_SESSION = [];
+    // Strict mode may already have queued an anonymous session cookie. Returning
+    // it would overwrite the valid response when this request finishes last.
+    $otherCookies = [];
+    foreach (headers_list() as $line) {
+        if (stripos($line, 'Set-Cookie:') === 0
+            && !str_starts_with(ltrim(substr($line, 11)), SESSION_COOKIE_NAME . '=')) {
+            $otherCookies[] = $line;
+        }
+    }
+    header_remove('Set-Cookie');
+    foreach ($otherCookies as $line) {
+        header($line, false);
+    }
+    $message = '同じブラウザーで自動ログイン中です。少し待ってからもう一度お試しください。';
+    http_response_code(429);
+    header('Cache-Control: private, no-store');
+    header('Retry-After: 1');
+    $json = defined('APP_RESPONSE_FORMAT') && APP_RESPONSE_FORMAT === 'json';
+    if ($json && function_exists('api_emit') && function_exists('api_error')) {
+        // Only the dashboard's existing allowlisted reads may retry once.
+        header('X-Dashboard-Retry-Safe: pre-dispatch');
+        api_emit(api_error('rate_limited', $message, 429));
+    }
+    if ($json) {
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['ok' => false, 'error' => ['code' => 'rate_limited', 'message' => $message]]);
+    } else {
+        header('Content-Type: text/plain; charset=UTF-8');
+        // A second dashboard navigation may follow the first response. Never
+        // refresh POSTs, OAuth callbacks, downloads or query-bearing requests.
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && ($_SERVER['QUERY_STRING'] ?? '') === ''
+            && ($_SERVER['HTTP_SEC_FETCH_DEST'] ?? '') === 'document'
+            && basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')) === 'index.php') {
+            header('Refresh: 1');
+        }
+        echo $message;
+    }
+    exit;
 }
 
 /** Persist the current session and release the file-session lock. */
