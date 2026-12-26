@@ -43,6 +43,94 @@
     const autoSubmit=get('auto-submit'),autoSpeak=get('auto-speak'),silence=get('silence'),autoDelay=get('auto-delay');
     const countdownBox=get('countdown'),countdownBar=get('countdown-bar'),countdownText=get('countdown-text'),countdownStop=get('countdown-stop');
     let countdown=null;
+    // One explicitly requested foreground turn. The detector remains independent.
+    const wakeTest=get('wake-test'),wakeStatus=get('wake-status');
+    let wake=null;
+    function wakeUnavailable(){
+        if(!visible||document.hidden||!modal.isConnected||!wakeTest||!get('settings').open)return '画面を表示してください。';
+        if(!window.navigator?.locks?.request)return 'この環境ではタブ間の重複起動を防げないため、試せません。';
+        const p=prefs();
+        if(!p.enabled||p.recognitionMode==='off'||!supported(rec)||!supported(synth)||!p.volume)return '音声入力・読み上げと音量を確認してください。';
+        if(!consent.checked||!p.autoSubmit||!p.autoSpeak)return '利用確認と自動設定の保存が必要です。';
+        if(p.recognitionMode!=='standard'&&packCurrent()!=='available')return '端末内認識の利用可否を確認してください。外部認識には切り替えません。';
+        if(composing||pendingVoice||countdown||(completion!=='success'&&result.value.trim()))return '入力中の内容を確認するか、消去してください。';
+        if(own||execution||packPending||audio.state().state!=='IDLE'||audio.nativeSpeechBusy()||router?.state().state!=='IDLE')return '音声処理の終了を待っています。';
+        return '';
+    }
+    function endWake(turn){
+        if(!turn||wake!==turn)return;
+        wake=null;
+        window.clearTimeout(turn.delay);
+        document.removeEventListener('submit',logoutWake,true);
+        window.jQuery?.(document).off('ajaxError.skynet',authWake);
+        turn.release?.();
+    }
+    function interruptWake(){
+        if(!wake)return;
+        const op=own;
+        endWake(wake);
+        if(pendingVoice||execution||completion)result.value='';
+        cancelCountdown();pendingVoice=false;stopExecution();clearConfirmed();dialogue?.clear();
+        if(op){own=null;if(op.kind==='recognition')rec.abort(op.id);else synth.stop(op.id);}
+        interim.textContent='';notice='スカイネットの試行を終了しました。';refresh();
+    }
+    function logoutWake(event){
+        if(event.target?.matches('form.drawer-logout-form'))interruptWake();
+    }
+    function authWake(event,xhr,settings){
+        if([401,403].includes(xhr?.status)&&settings?.url?.includes('api_v1.php'))interruptWake();
+    }
+    function refreshWake(){
+        if(!wakeTest||!wakeStatus||!visible||(!wake&&!get('settings').open))return;
+        const turn=wake;
+        const reason=turn?'':wakeUnavailable();
+        wakeTest.disabled=!!turn||!!reason;
+        const message=turn?'試行中です。中断するには「中断・破棄」を押してください。':reason||'準備完了。保存済みの音声設定で試します。';
+        if(wakeStatus.textContent!==message)wakeStatus.textContent=message;
+        // Recognition, countdown, execution and speech hand off synchronously.
+        // Inspect after that handoff so the cross-tab lock covers the whole turn.
+        if(turn?.release&&!own&&!execution&&!countdown&&turn.delay===null){
+            queueMicrotask(()=>{
+                if(wake===turn&&!own&&!execution&&!countdown&&turn.delay===null){endWake(turn);refreshWake();}
+            });
+        }
+    }
+    async function tryWake(){
+        if(wake||wakeUnavailable())return;
+        const turn={delay:null,mode:recognitionPreference(),owner:modal.dataset.voiceOwner,at:window.performance.now()};
+        wake=turn;refreshWake();
+        document.addEventListener('submit',logoutWake,true);
+        window.jQuery?.(document).on('ajaxError.skynet',authWake);
+        try{
+            await window.navigator.locks.request('iguguru.skynet.turn',{ifAvailable:true},lock=>{
+                if(wake!==turn)return;
+                if(!lock){notice='別のタブでスカイネットを使用中です。';return;}
+                if(window.performance.now()-turn.at>1500||wakeUnavailable()||turn.mode!==recognitionPreference()||turn.owner!==modal.dataset.voiceOwner)return;
+                const finished=new Promise(resolve=>{turn.release=resolve;});
+                begin('greeting');
+                refreshWake();
+                return finished;
+            });
+        }catch(ignore){if(wake===turn)notice='スカイネットの試行を開始できませんでした。';}
+        finally{if(wake===turn)endWake(turn);refresh();}
+    }
+    get('settings').addEventListener('toggle',refreshWake);
+    wakeTest?.addEventListener('click',event=>{if(event.isTrusted&&!wakeTest.disabled)void tryWake();});
+    function listenAfterGreeting(turn){
+        if(!turn||wake!==turn)return;
+        // Leave a short quiet interval after native synthesis has actually stopped.
+        const ended=window.performance.now();
+        turn.delay=window.setTimeout(()=>{
+            if(wake!==turn)return;
+            turn.delay=null;
+            if(window.performance.now()-ended>1500||turn.mode!==recognitionPreference()||
+               turn.owner!==modal.dataset.voiceOwner||wakeUnavailable()){
+                notice='状態が変わったため質問の受付を中止しました。';endWake(turn);
+            }else begin('recognition',turn.mode==='standard'?'standard':'local');
+            refresh();
+        },300);
+        refresh();
+    }
     function cancelCountdown(message){
         const c=countdown;countdown=null;
         if(c&&c.timer!==null)window.clearTimeout(c.timer);
@@ -298,7 +386,14 @@
         const parseWarning=idle&&!local&&!processing&&!packPending&&!composing&&parseRejected;
         const tone=parseWarning?'parse-error':warning?'warning':processing||packPending||!idle?'busy':pendingVoice||!preview.hidden?'ready':'idle';
         if(status.dataset.voiceTone!==tone)status.dataset.voiceTone=tone;
+        if(wake?.delay!=null){
+            label='質問の受付を準備中…';
+            start.disabled=test.disabled=fields.disabled=result.readOnly=clear.disabled=consent.disabled=true;
+            speak.disabled=confirm.disabled=execute.disabled=true;
+            cancel.disabled=cancel.hidden=false;
+        }
         paint(status,label,icon);
+        refreshWake();
     }
     function begin(kind,recognition='standard'){
         if(!visible||(!consent.checked&&!(kind==='recognition'&&recognition==='local'))||own||document.hidden||packPending)return;
@@ -319,6 +414,10 @@
                 if(own!==operation||operation.id!==done.sessionId||!visible)return;
                 own=null;interim.textContent='';
                 if(done.outcome==='success'){
+                    if(kind==='greeting'){listenAfterGreeting(wake);return;}
+                    if(wake&&kind==='recognition'&&/^(キャンセル|何でもない|なんでもない)[。！!？?]*$/.test(done.transcript.trim())){
+                        interruptWake();return;
+                    }
                     if(kind==='recognition'){
                         result.value=done.transcript;
                         if(operation.submit===true&&!document.hidden){confirmInput(true);return;}
@@ -337,7 +436,7 @@
                 if(visible&&own===operation&&operation.id===partial.sessionId)
                     interim.textContent=[partial.final,partial.interim].filter(Boolean).join(' ');
             }})
-            :synth.speak(kind==='answer'?spoken.text:'音声読み上げのテストです。',{...callbacks,localOnly:prefs().localOnly,voiceURI:prefs().voiceURI,
+            :synth.speak(kind==='answer'?spoken.text:kind==='greeting'?'はい、何でしょうか？':'音声読み上げのテストです。',{...callbacks,localOnly:prefs().localOnly,voiceURI:prefs().voiceURI,
                 rate:prefs().rate,pitch:prefs().pitch,volume:prefs().volume});
         if(!accepted.ok&&own===operation){
             own=null;if(kind==='recognition'&&recognition==='local')packResult=null;notice=errors[accepted.code]||'音声機能を開始できませんでした。';
@@ -357,6 +456,7 @@
         if(visible&&!document.hidden&&timer===null)timer=window.setInterval(refresh,250);
     }
     function close(){
+        endWake(wake);
         cancelCountdown();visible=false;resetPack();dialogue?.clear();stopExecution();stopPolling();
         // Invalidate callbacks before cancellation; no old text after reopening.
         const op=own;own=null;
@@ -378,7 +478,7 @@
     modal.addEventListener('hide.bs.modal',close);
     window.addEventListener('pagehide',close);
     document.addEventListener('visibilitychange',()=>{
-        if(document.hidden){resetPack();dialogue?.clear();pendingVoice=false;stopPolling();stopExecution();clearConfirmed();notice='';refresh();}
+        if(document.hidden){interruptWake();resetPack();dialogue?.clear();pendingVoice=false;stopPolling();stopExecution();clearConfirmed();notice='';refresh();}
         else if(visible){refresh();startPolling();}
     });
     // A bfcache restore can retain an open Bootstrap modal even though
@@ -442,7 +542,7 @@
         if(own?.kind==='recognition'&&own.id!==null)rec.stop(own.id);
         refresh();
     });
-    cancel.addEventListener('click',()=>{dialogue?.clear();if(execution){stopExecution();clearAnswer();notice='命令処理を中断しました。';}else if(pendingVoice){pendingVoice=false;result.value='';clearConfirmed();notice='認識結果を破棄しました。';}else cancelOwn();refresh();});
+    cancel.addEventListener('click',()=>{if(wake){interruptWake();return;}dialogue?.clear();if(execution){stopExecution();clearAnswer();notice='命令処理を中断しました。';}else if(pendingVoice){pendingVoice=false;result.value='';clearConfirmed();notice='認識結果を破棄しました。';}else cancelOwn();refresh();});
     execute.addEventListener('click',()=>{if(!execute.hidden&&!execute.disabled)void executeCommand();});
     speak.addEventListener('click',()=>begin('answer'));
     function reviewEdit(){

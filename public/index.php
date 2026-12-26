@@ -563,6 +563,11 @@ function search_feed_form_fields(string $prefix): string
             <p class="form-text">利用確認を済ませてから記憶を選択し、保存してください。</p>
             <div class="voice-assistant-controls"><button type="button" class="btn btn-primary" data-voice-save>設定を保存</button><button type="button" class="btn btn-outline-secondary" data-voice-reset>初期設定に戻す</button></div>
           </fieldset>
+          <div class="mt-3 border-top pt-2">
+            <button type="button" class="btn btn-outline-primary" data-voice-wake-test aria-describedby="wakeTrialNote" disabled>スカイネットの応答を試す</button>
+            <p id="wakeTrialNote" class="form-text mb-1">呼びかけをボタンで代用します。「はい、何でしょうか？」の後、マイクで質問を1回受け付けます。常時待機は行いません。音声サービスの利用確認と自動実行・自動読み上げの設定を有効にしてください。</p>
+            <p class="small mb-0" data-voice-wake-status role="status"></p>
+          </div>
           <p class="small mt-2 mb-0" data-voice-settings-status role="status" aria-live="polite"></p>
         </details>
       </div>

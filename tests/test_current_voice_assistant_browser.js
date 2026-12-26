@@ -542,9 +542,77 @@ function html(theme,tab='0'){
     assert(await page.evaluate(()=>window.localCalls.every(c=>c[1].processLocally===true&&c[1].langs.join(',')==='ja-JP')));
     await get('recognition-mode').selectOption('off');await get('save').click();assert(await get('start').isDisabled());
     await get('recognition-mode').selectOption('standard');await get('save').click();
+    assert(await get('wake-test').isDisabled(),'trial never enables automation');
     // Opt-in automation, read-only, with explicit microphone gesture.
     await modal.locator('label[for="voiceAutoSubmit"]').click();await modal.locator('label[for="voiceAutoSpeak"]').click();await get('silence').selectOption('500');await get('auto-delay').selectOption('1000');await get('save').click();
     assert.equal((await savedVoiceSettings()).silenceMs,500);assert.equal((await savedVoiceSettings()).autoDelayMs,1000);
+    // P5.0 uses a trusted gesture in place of a detector. Cover both layouts
+    // once, with the existing browser doubles and no real microphone/network.
+    if(theme===themes[0]){
+        const trial=get('wake-test');
+        const idle=()=>page.waitForFunction(()=>!document.querySelector('[data-voice-wake-test]').disabled);
+        const greet=async()=>{
+            await trial.click();
+            await page.waitForFunction(()=>speechSynthesis.speaking&&window.utterance.text==='はい、何でしょうか？');
+            assert(await trial.isDisabled());
+            assert.equal(await page.evaluate(()=>IGuguruVoiceEngine.state().state),'IDLE');
+        };
+        const finishSpeech=()=>page.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+        const say=async transcript=>{
+            await page.waitForFunction(()=>IGuguruVoiceEngine.state().state==='LISTENING');
+            await page.evaluate(t=>{
+                window.rec.onresult({results:[Object.assign([{transcript:t}],{isFinal:true})]});
+                window.rec.onend();
+            },transcript);
+        };
+        const reads=await page.evaluate(()=>weatherReads);
+        await get('result').fill('未送信の内容');
+        assert(await trial.isDisabled());
+        await get('clear').click();
+        await idle();
+        // An existing turn must not queue another speech request for later.
+        await page.evaluate(()=>new Promise(ready=>navigator.locks.request('iguguru.skynet.turn',()=>new Promise(done=>{
+            window.freeTrialLock=done;ready();
+        }))));
+        await trial.click();
+        await page.waitForFunction(()=>document.querySelector('[data-voice-state]').textContent.includes('別のタブ'));
+        await page.evaluate(()=>window.freeTrialLock());
+        await idle();
+        await greet();
+        await get('cancel').click();
+        await idle();
+        assert.equal(await page.evaluate(()=>IGuguruVoiceEngine.state().state),'IDLE');
+        await greet();
+        await finishSpeech();
+        await page.evaluate(()=>{
+            Object.defineProperty(document,'hidden',{configurable:true,value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await idle();
+        await page.waitForTimeout(400);
+        assert.equal(await page.evaluate(()=>IGuguruVoiceEngine.state().state),'IDLE','no late recognition after hiding');
+        await greet();await finishSpeech();await say('キャンセル');await idle();
+        await greet();await finishSpeech();
+        await page.waitForFunction(()=>IGuguruVoiceEngine.state().state==='LISTENING');
+        await page.evaluate(()=>window.jQuery(document).trigger('ajaxError',[{status:401},{url:'./api_v1.php'}]));
+        await idle();
+        assert(await page.evaluate(()=>window.lastAborted===window.rec&&IGuguruVoiceAudio.state().state==='IDLE'));
+        await greet();await finishSpeech();await say('今日の天気を教えて');
+        await get('countdown').waitFor({state:'visible'});
+        await page.evaluate(()=>window.jQuery(document).trigger('ajaxError',[{status:403},{url:'./api_v1.php'}]));
+        await idle();assert(await get('countdown').isHidden());
+        assert.equal(await page.evaluate(()=>weatherReads),reads);
+        await greet();await finishSpeech();await say('今日の天気を教えて');
+        await get('countdown').waitFor({state:'visible'});
+        assert.equal(await page.evaluate(()=>weatherReads),reads);
+        await page.waitForFunction(()=>speechSynthesis.speaking);
+        assert.match(await page.evaluate(()=>window.utterance.text),/最高気温 18度/);
+        assert.equal(await page.evaluate(()=>weatherReads),reads+1);
+        await finishSpeech();await idle();
+        assert.equal(await page.evaluate(()=>IGuguruVoiceAudio.state().state),'IDLE');
+        await get('clear').click();
+    }
     const beforeAuto=await page.evaluate(()=>window.weatherReads||0);
     await get('start').click();
     await page.evaluate(()=>{window.rec.onspeechstart();window.rec.onresult({results:[Object.assign([{transcript:'今日の天気を教えて'}],{isFinal:true})]});window.rec.onspeechend();});
@@ -627,6 +695,7 @@ function html(theme,tab='0'){
     await page.evaluate(()=>{window.localPack='available';window.previousUtterance=window.utterance;});
     if(await consent.isChecked())await consentLabel.click();
     assert(!await consent.isChecked());
+    assert(await get('wake-test').isDisabled(),'no greeting without consent');
     await get('start').click();await page.waitForFunction(()=>document.querySelector('[data-voice-start]').textContent==='端末内音声入力を開始');
     const beforeLocal=await page.evaluate(()=>weatherReads);
     await get('start').click();
