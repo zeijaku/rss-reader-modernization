@@ -50,6 +50,7 @@
         sessionConsent:true,
         unavailable:()=>wakeUnavailable(true,true),
         detected:openForWake,
+        background:backgroundQuestion,
         cancel:()=>{if(wake?.valid)interruptWake();}
     });
     // An unchanged wake transcript is replaceable even when parsing or lookup
@@ -61,6 +62,7 @@
     }
     // Only turns started by the current explicitly armed detector have this
     // grant. Never write it to the normal consent checkbox or stored settings.
+    const cancelPhrase=text=>/^(キャンセル|何でもない|なんでもない)[。！!？?]*$/.test(text.trim());
     const skynetTurn=()=>!!wake?.valid;
     const autoQuery=()=>skynetTurn()||prefs().autoSubmit===true;
     function wakeUnavailable(detected=false,preparing=false){
@@ -109,6 +111,81 @@
         const blocked=wakeUnavailable(true);
         if(blocked)return blocked;
         void tryWake(valid);
+    }
+    // Hidden turns use the same native engines, parser and read adapters.
+    // No Bootstrap panel, draft, persisted consent or dialogue mutation.
+    async function backgroundQuestion(signal){
+        const p=prefs(),owner=modal.dataset.voiceOwner;
+        const live=()=>standby.allows(signal)&&modal.isConnected&&modal.dataset.voiceOwner===owner;
+        if(!live()||!p.enabled||!p.volume||p.recognitionMode==='off'||wake||own||execution||pendingVoice||
+           composing||countdown||packPending||audio.state().state!=='IDLE'||audio.nativeSpeechBusy()||
+           router?.state().state!=='IDLE'||(result.value.trim()&&completion!=='success'&&result.value!==retryableWakeText))return;
+        const route=window.IGuguruVoiceRouter.create({owner,document,adapters,standbySignal:signal});
+        const local=p.recognitionMode!=='standard';
+        if(local){
+            const at=performance.now();
+            if(await rec.checkLocal(signal)!=='available'||performance.now()-at>1500)return '端末内認識を確認してください。';
+        }
+        function perform(text){
+            return new Promise(resolve=>{
+                if(!live()){resolve(null);return;}
+                const listen=text===undefined;
+                let id;
+                const abort=()=>{if(id!=null){if(listen)rec.abort(id);else synth.stop(id);}};
+                const onComplete=done=>{
+                    signal.removeEventListener('abort',abort);
+                    resolve(done);
+                };
+                signal.addEventListener('abort',abort,{once:true});
+                const options={standbySignal:signal,onComplete};
+                const accepted=listen?rec.start({...options,mode:'command',recognitionMode:local?'local':'standard',silenceMs:p.silenceMs}):
+                    synth.speak(text,{...options,localOnly:p.localOnly,voiceURI:p.voiceURI,rate:p.rate,pitch:p.pitch,volume:p.volume});
+                if(!accepted.ok){onComplete(null);return;}
+                id=accepted.sessionId;
+                if(signal.aborted)abort();
+            });
+        }
+        async function say(text){return (await perform(text))?.outcome==='success'?'':'別タブで読み上げできませんでした。';}
+        function wait(ms){
+            const wall=Date.now(),mono=performance.now();
+            return new Promise(resolve=>{
+                const finish=()=>{
+                    clearTimeout(timer);
+                    signal.removeEventListener('abort',finish);
+                    const dt=performance.now()-mono;
+                    resolve(live()&&dt>=ms-5&&dt<=ms+1500&&Math.abs(Date.now()-wall-dt)<1000);
+                };
+                const timer=setTimeout(finish,ms);
+                signal.addEventListener('abort',finish,{once:true});
+                if(!live())finish();
+            });
+        }
+        const greeting=await say('はい、何でしょうか？');
+        if(greeting||!await wait(300))return greeting;
+        const heard=await perform();
+        if(!live())return;
+        if(heard?.outcome!=='success'){
+            if(heard?.code==='no-speech')return say('質問を聞き取れませんでした。');
+            const message=heard?.message||'別タブで音声入力を開始できませんでした。';
+            await say('音声入力を利用できませんでした。');
+            return message;
+        }
+        const text=heard.transcript.trim();
+        if(cancelPhrase(text))return;
+        const parsed=parser?.parse(text);
+        if(!heard.autoEligible||!parsed?.ok)return say('質問を理解できませんでした。');
+        if(!readOnly(parsed))return say('別タブでは情報の照会だけできます。');
+        const target=route.inspect(parsed);
+        if(!target.ok)return say('この画面には該当する情報がありません。');
+        if(!await wait(p.autoDelayMs)||!target.isCurrent())return;
+        const cancel=()=>route.cancel();
+        signal.addEventListener('abort',cancel,{once:true});
+        let reply;
+        try{reply=await route.execute(parsed,{confirmed:true,automatic:true});}
+        finally{signal.removeEventListener('abort',cancel);}
+        if(!live()||!target.isCurrent())return;
+        if(!reply.ok||!reply.speechText||!reply.speechCheck?.())return say('情報を取得できませんでした。');
+        return say(reply.speechText);
     }
     function endWake(turn){
         if(!turn||wake!==turn)return;
@@ -481,7 +558,7 @@
                 own=null;interim.textContent='';
                 if(done.outcome==='success'){
                     if(kind==='greeting'){listenAfterGreeting(wake);return;}
-                    if(wake&&kind==='recognition'&&/^(キャンセル|何でもない|なんでもない)[。！!？?]*$/.test(done.transcript.trim())){
+                    if(wake&&kind==='recognition'&&cancelPhrase(done.transcript)){
                         interruptWake();return;
                     }
                     if(kind==='recognition'){

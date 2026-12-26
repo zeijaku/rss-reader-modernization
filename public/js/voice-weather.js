@@ -89,10 +89,10 @@
         const bridge=window.IGuguruWeatherRead;
         if(request.intent!=='weather.query'||request.target!=='weather'||!ctx.isCurrent()||!ctx.card||typeof bridge?.read!=='function')return unavailable();
         const forecast=await (ctx.readShared?ctx.readShared(()=>bridge.read(ctx.card)):bridge.read(ctx.card));
-        if(!ctx.isCurrent()||!bridge.isCurrent?.(ctx.card,forecast))return unavailable();
+        if(!ctx.isCurrent()||!bridge.isCurrent?.(ctx.card,forecast,ctx.standbySignal))return unavailable();
         const result=format(forecast,request.params);
         if(result.ok)result.speechCheck=()=>{
-            if(!bridge.isCurrent(ctx.card,forecast))return false;
+            if(!bridge.isCurrent(ctx.card,forecast,ctx.standbySignal))return false;
             const next=format(forecast,request.params);
             return next.ok&&next.speechText===result.speechText;
         };

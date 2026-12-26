@@ -107,11 +107,11 @@
     async function query(req,ctx){
         const bridge=window.IGuguruDisasterRead;
         if(req.intent!=='disaster.query'||req.target!=='disaster'||!ctx.isCurrent()||!ctx.card||typeof bridge?.read!=='function')return unavailable();
-        const snapshot=await (ctx.readShared?ctx.readShared(()=>bridge.read(ctx.card)):bridge.read(ctx.card));
-        if(!ctx.isCurrent()||!snapshot||!bridge.isCurrent(ctx.card,snapshot))return unavailable();
+        const snapshot=await (ctx.readShared?ctx.readShared(()=>bridge.read(ctx.card,ctx.standbySignal)):bridge.read(ctx.card,ctx.standbySignal));
+        if(!ctx.isCurrent()||!snapshot||!bridge.isCurrent(ctx.card,snapshot,ctx.standbySignal))return unavailable();
         const result=format(snapshot);
         if(result.ok)result.speechCheck=()=>{
-            if(!bridge.isCurrent(ctx.card,snapshot))return false;
+            if(!bridge.isCurrent(ctx.card,snapshot,ctx.standbySignal))return false;
             const next=format(snapshot);
             return next.ok&&next.speechText===result.speechText;
         };

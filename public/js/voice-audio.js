@@ -3,7 +3,9 @@
     if(window.IGuguruVoiceAudio)return;
     // One page-local lease. Only the current token can change or release it.
     let lease=null, phase='IDLE', suspended=false;
-    function hidden(){return suspended||document.hidden===true;}
+    function allowed(signal){
+        return !suspended&&(signal?window.IGuguruVoiceStandby?.allows?.(signal)===true:!document.hidden);
+    }
     window.addEventListener('pagehide',()=>{suspended=true;});
     window.addEventListener('pageshow',()=>{suspended=false;});
     function nativeSpeechBusy(){
@@ -13,12 +15,12 @@
             return s.speaking!==false||s.pending!==false||s.paused!==false;
         } catch(ignore){return true;}
     }
-    function acquire(owner){
+    function acquire(owner,signal){
         if(owner!=='recognition'&&owner!=='synthesis')return {ok:false,code:'invalid-owner'};
-        if(hidden())return {ok:false,code:'page-hidden'};
+        if(!allowed(signal))return {ok:false,code:'page-hidden'};
         if(lease)return {ok:false,code:phase==='BLOCKED'?'audio-blocked':lease.owner+'-busy'};
         if(owner==='recognition'&&nativeSpeechBusy())return {ok:false,code:'native-busy'};
-        lease=Object.freeze({owner});phase='STARTING';
+        lease=Object.freeze(signal?{owner,signal}:{owner});phase='STARTING';
         return {ok:true,lease};
     }
     function update(token,next){
@@ -32,6 +34,11 @@
         const standby=window.IGuguruVoiceStandby;
         if(!standby){invoke();return;}
         const held=new Promise(resolve=>{finish=resolve;});
+        if(token.signal){
+            if(standby.hold(token.signal,held))invoke();
+            else fail();
+            return;
+        }
         standby.foreground(()=>{
             if(token===lease)invoke();
             return held;
@@ -43,5 +50,5 @@
         finish?.();finish=null;return true;
     }
     function state(){return {owner:lease?lease.owner:null,state:phase};}
-    window.IGuguruVoiceAudio=Object.freeze({acquire,update,whenReady,release,state,nativeSpeechBusy});
+    window.IGuguruVoiceAudio=Object.freeze({allowed,acquire,update,whenReady,release,state,nativeSpeechBusy});
 })(window,document);

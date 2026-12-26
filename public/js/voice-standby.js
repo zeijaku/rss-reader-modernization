@@ -14,7 +14,8 @@
         if(event.target?.matches('form.drawer-logout-form'))logout();
     },true);
     window.jQuery?.(document).on('ajaxError.skynetStandby',(event,xhr,settings)=>{
-        if([401,403].includes(xhr?.status)&&settings?.url?.includes('api_v1.php'))logout();
+        if([401,403].includes(xhr?.status)&&
+           (settings?.url?.includes('api_v1.php')||settings?.url?.includes('calendar_recurrence_api.php')))logout();
     });
     const modal=document.getElementById('voiceAssistantModal');
     const panel=modal?.querySelector('[data-standby-seconds]');
@@ -22,6 +23,7 @@
     const get=name=>document.querySelector('[data-voice-standby-'+name+']');
     const start=get('start'),cancel=get('stop'),quick=get('quick'),status=get('status');
     const profile=get('profile'),arm=get('arm'),script=document.currentScript;
+    const background=get('background');
     const setup=panel.querySelector('[data-voice-skynet]');
     const asset=name=>new URL(name+new URL(script.src).search,script.src).href;
     const audioLock='iguguru.skynet.audio';
@@ -58,7 +60,9 @@
         const s=current;
         current=null;
         if(profile)profile.value='';
+        if(background)background.checked=false;
         if(s){
+            s.turn?.controller.abort();
             clearTimeout(s.expiry);
             releaseCapture(s);
             if(s.detector){
@@ -78,12 +82,13 @@
     }
     function pause(){
         if(!current)return;
+        current.turn?.controller.abort();
         releaseCapture(current);
         show('音声処理中です。終了後に待機を再開します。',true);
     }
     function resume(){
         const s=current;
-        if(!s?.ready||s.capture)return;
+        if(!s?.ready||s.capture||s.turn)return;
         clearTimeout(s.resume);
         // Leave a quiet interval after the native service is actually idle.
         s.resume=setTimeout(()=>capture(s),800);
@@ -93,7 +98,7 @@
         if(data==='yield')pause();
         if(data==='idle')resume();
     };
-    // Foreground users share this lock. Only passive capture requires exclusivity.
+    // Foreground users share this lock. Standby and its hidden turn remain exclusive.
     // BroadcastChannel requests release, the lock proves it happened before start.
     async function foreground(invoke){
         const controller=new AbortController();
@@ -113,7 +118,7 @@
         }
     }
     async function capture(s){
-        if(!live(s)||s.capture)return;
+        if(!live(s)||s.capture||s.turn)return;
         const c={};
         s.capture=c;
         try{
@@ -142,7 +147,44 @@
         }catch(ignore){if(s.capture===c)stop('マイク待機を開始できませんでした。');}
     }
     function waiting(s){
-        show('「スカイネット」を待機中です。検出 '+s.hits+' 回。');
+        show('「スカイネット」を待機中です。検出 '+s.hits+' 回。'+
+            (s.background?'別タブでも応答します。':'')+(s.note||''));
+        s.note='';
+    }
+    // A single hidden hit transfers the already exclusive capture lock.
+    // The signal is private to that turn. Other tabs can only request yield.
+    function allows(signal){
+        return !!signal&&current?.turn?.controller.signal===signal&&!signal.aborted&&
+            !invalid&&panel.isConnected&&remaining()>0;
+    }
+    function hold(signal,untilIdle){
+        if(!allows(signal))return false;
+        current.turn.native=untilIdle;
+        return true;
+    }
+    async function respond(s,at){
+        const turn={controller:new AbortController(),release:s.capture.release};
+        s.turn=turn;
+        s.capture.release=null;
+        releaseCapture(s);
+        show('別タブでの質問に対応中です。終了後に待機を再開します。',true);
+        const signal=turn.controller.signal;
+        try{
+            await navigator.locks.request('iguguru.skynet.turn',{ifAvailable:true},async lock=>{
+                if(!lock||!allows(signal)||!document.hidden||performance.timeOrigin+performance.now()-at>1500)return;
+                // A capability probe may outlive a foreground interruption.
+                const cancelled=new Promise(resolve=>signal.addEventListener('abort',()=>resolve(''),{once:true}));
+                s.note=await Promise.race([s.detector.background(signal),cancelled])||'';
+            });
+        }catch(ignore){s.note='別タブでの音声処理を開始できませんでした。';}
+        finally{
+            turn.controller.abort();
+            // Abort may return before the native microphone has been released.
+            await turn.native;
+            turn.release();
+            s.turn=null;
+            if(live(s))resume();
+        }
     }
     function connect(s,c){
         c.id=++s.serial;
@@ -180,10 +222,13 @@
                 s.hits++;
                 waiting(s);
                 const now=performance.timeOrigin+performance.now();
-                if(document.hidden||data.at<s.visibleSince||now-data.at>1500)return;
-                if(s.opening)return;
+                if(s.opening||data.at<s.visibilitySince||now-data.at>1500)return;
+                if(document.hidden){
+                    if(s.background)void respond(s,data.at);
+                    return;
+                }
                 s.opening=true;
-                const fresh=()=>live(s)&&!document.hidden&&data.at>=s.visibleSince&&
+                const fresh=()=>live(s)&&!document.hidden&&data.at>=s.visibilitySince&&
                     data.id===s.capture?.id&&performance.timeOrigin+performance.now()-data.at<1500;
                 s.detector.detected(()=>live(s),fresh).then(reason=>{
                     if(reason&&live(s)&&s.capture?.id===data.id)show('検出 '+s.hits+' 回。'+reason);
@@ -196,7 +241,7 @@
     }
     async function begin(file,detector){
         if(invalid||!(remaining()>0)){stop(expiryNotice);return;}
-        const s={detector,serial:0,hits:0,visibleSince:0,ready:!file};
+        const s={detector,serial:0,hits:0,visibilitySince:0,ready:!file,background:!!file&&background.checked};
         current=s;
         show('マイク待機の開始を確認しています。');
         s.expiry=setTimeout(()=>{if(current===s)stop(expiryNotice);},remaining());
@@ -222,9 +267,10 @@
         if(!window.IGuguruVoiceEngine?.standbyReady||!window.IGuguruVoiceSynthesis?.standbyReady){
             show('音声機能を更新するため、ページを再読み込みしてください。');return;
         }
-        if(!setup||!profile||!arm||!detector?.sessionConsent){
+        if(!setup||!profile||!arm||!background||!detector?.sessionConsent||!detector.background||!window.IGuguruVoiceAudio?.allowed){
             show('音声機能を更新するため、ページを再読み込みしてください。');return;
         }
+        background.checked=false;
         profile.disabled=start.disabled=false;
         setup.hidden=false;
         profile.addEventListener('change',()=>show(''));
@@ -256,10 +302,10 @@
     window.addEventListener('pagehide',()=>stop());
     document.addEventListener('freeze',()=>stop());
     document.addEventListener('visibilitychange',()=>{
-        if(current&&live(current)&&!document.hidden)current.visibleSince=performance.timeOrigin+performance.now();
+        if(current&&live(current))current.visibilitySince=performance.timeOrigin+performance.now();
     });
     function stopDetector(){
         if(current?.detector)stop('音声設定を変更したため待機を停止しました。');
     }
-    window.IGuguruVoiceStandby=Object.freeze({bind,foreground,stop,stopDetector});
+    window.IGuguruVoiceStandby=Object.freeze({bind,foreground,stop,stopDetector,allows,hold});
 })(window,document);

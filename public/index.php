@@ -539,10 +539,15 @@ $standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER[
         <section class="mt-2" data-standby-seconds="<?php echo (int) $standbySeconds; ?>" aria-label="スカイネット">
           <details class="voice-assistant-settings" data-voice-skynet hidden>
             <summary><i class="fas fa-microphone me-1" aria-hidden="true"></i>スカイネット <span class="small fw-normal">呼びかけで質問</span></summary>
-            <p class="small mb-2">「スカイネット」と呼び、返事のあとに質問してください。パネルを閉じても応答します。別タブで作業中は検出のみです。</p>
+            <p class="small mb-2">「スカイネット」と呼び、返事のあとに質問してください。パネルを閉じても応答します。</p>
             <label class="form-label fw-semibold" for="voiceStandbyProfile">本人用JSONを選択</label>
             <input class="form-control" type="file" id="voiceStandbyProfile" data-voice-standby-profile accept=".json,application/json" autocomplete="off" aria-describedby="voiceProfileHint" disabled>
             <p class="form-text mt-1 mb-2" id="voiceProfileHint">P4.1〜4.3の private-profile を使います。待機音声とJSONは端末内で処理し、保存・送信しません。</p>
+            <div class="form-check">
+              <input type="checkbox" class="form-check-input" id="voiceStandbyBackground" data-voice-standby-background autocomplete="off" aria-describedby="voiceBackgroundNote">
+              <label class="form-check-label fw-semibold" for="voiceStandbyBackground">別タブで作業中も音声で応答する</label>
+            </div>
+            <p class="form-text mt-1 mb-2" id="voiceBackgroundNote">オンにすると、このページが非表示の間も質問を聞き取り、予定や未読の件数などを声に出します。オフなら別タブでは検出のみです。</p>
             <p id="voiceStandbyNote" class="small mb-2">待機中はマイクを使用し、呼びかけ後に質問を自動で処理して回答を読み上げます。誤検出でも質問音声や読み上げる文字が外部の音声サービスに送信される場合があります。</p>
             <div class="voice-assistant-controls">
               <button type="button" class="btn btn-primary w-100" data-voice-standby-arm aria-describedby="voiceStandbyNote" disabled>同意して呼びかけ待機を開始</button>

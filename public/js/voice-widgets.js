@@ -53,8 +53,8 @@
                 if(!['today','tomorrow'].includes(period))return unavailable();
                 const bridge=window.IGuguruVoiceCalendarRead;
                 if(typeof bridge?.read!=='function')return unavailable();
-                const snapshot=await shared(()=>bridge.read(card,day.today,day.tomorrow));
-                if(!readValid(req,ctx)||!validDate()||!snapshot||!bridge.isCurrent(card,snapshot))return unavailable();
+                const snapshot=await shared(()=>bridge.read(card,day.today,day.tomorrow,ctx.standbySignal));
+                if(!readValid(req,ctx)||!validDate()||!snapshot||!bridge.isCurrent(card,snapshot,ctx.standbySignal))return unavailable();
                 const date=day[period],data=snapshot.data;
                 if(data.range_start!==day.today||data.range_end!==day.tomorrow||!Array.isArray(data.events)||data.events.length>10000)return unavailable();
                 const rows=[];
@@ -67,7 +67,7 @@
                     rows.push(time+' '+name);
                 }
                 const head=date+' の取得できた予定（Calendar表示対象）は'+rows.length+'件です。';
-                return ok(head+(rows.length?'\n'+rows.slice(0,10).join('\n'):'')+(rows.length>10?'\n残りはCalendarをご確認ください。':'')+'\n外部Calendarの取得状況はWidgetをご確認ください。',head+'外部Calendarの取得状況と詳細は画面をご確認ください。',()=>validDate()&&bridge.isCurrent(card,snapshot));
+                return ok(head+(rows.length?'\n'+rows.slice(0,10).join('\n'):'')+(rows.length>10?'\n残りはCalendarをご確認ください。':'')+'\n外部Calendarの取得状況はWidgetをご確認ください。',head+'外部Calendarの取得状況と詳細は画面をご確認ください。',()=>validDate()&&bridge.isCurrent(card,snapshot,ctx.standbySignal));
             }
             if(target==='task'){
                 if(!['all','today','tomorrow'].includes(period)||typeof core?.apiRequestPromise!=='function')return unavailable();

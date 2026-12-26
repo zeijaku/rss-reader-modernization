@@ -54,7 +54,7 @@
         // callers may use the browser's language-selected default in this case.
         return {voice:null};
     }
-    function hidden() { return suspended || document.hidden===true; }
+    function hidden(signal) { return suspended || (signal ? !audio?.allowed?.(signal) : document.hidden===true); }
     function quiet(s) {
         // Missing or indeterminate native flags do not prove release.
         try { return s.speaking===false && s.pending===false && s.paused===false; }
@@ -134,7 +134,7 @@
     }
     function checkLive(s) {
         if(active!==s || s.ending)return false;
-        if(hidden()){terminate(s,'cancelled','page-hidden',true);return false;}
+        if(hidden(s.signal)){terminate(s,'cancelled','page-hidden',true);return false;}
         if(expired(s.deadline)){
             terminate(s,'error',s.state==='STARTING'?'start-timeout':'speech-timeout',true);
             return false;
@@ -146,7 +146,7 @@
         s.terminalSeen=true;
         if(s.ending){settle(s);return;}
         // A hidden or expired session cannot be reported as successful.
-        if(hidden())terminate(s,'cancelled','page-hidden',false);
+        if(hidden(s.signal))terminate(s,'cancelled','page-hidden',false);
         else if(expired(s.deadline))terminate(s,'error',s.state==='STARTING'?'start-timeout':'speech-timeout',false);
         else if(outcome==='success' && s.state!=='SPEAKING')terminate(s,'error','speak-failed',false);
         else terminate(s,outcome,code,false);
@@ -154,7 +154,8 @@
     function speak(text,options) {
         if(active && active.state==='BLOCKED')settle(active);
         if(active)return {ok:false,code:active.state==='BLOCKED'?'stop-timeout':'busy'};
-        if(hidden())return {ok:false,code:'page-hidden'};
+        const signal=options?.standbySignal;
+        if(hidden(signal))return {ok:false,code:'page-hidden'};
         const support=capability();if(!support.available)return {ok:false,code:support.code};
         const native=synth();
         if(!quiet(native))return {ok:false,code:'native-busy'};
@@ -168,7 +169,7 @@
             !Number.isFinite(settings.volume)||settings.volume<0||settings.volume>1)return {ok:false,code:'invalid-options'};
         const chosen=choose(opts);if(chosen.code)return {ok:false,code:chosen.code};
         if(!audio)return {ok:false,code:'audio-unavailable'};
-        const claim=audio.acquire('synthesis');if(!claim.ok)return claim;
+        const claim=audio.acquire('synthesis',signal);if(!claim.ok)return claim;
         let u;
         try {
             u=new window.SpeechSynthesisUtterance(text.trim());
@@ -176,7 +177,7 @@
             if(chosen.voice)u.voice=chosen.voice;
             u.rate=settings.rate;u.pitch=settings.pitch;u.volume=settings.volume;
         } catch(ignore){audio.release(claim.lease);return {ok:false,code:'speak-failed'};}
-        const s={id:++sequence,state:'STARTING',native,utterance:u,lease:claim.lease,invoked:false,ending:false,
+        const s={id:++sequence,state:'STARTING',signal,native,utterance:u,lease:claim.lease,invoked:false,ending:false,
             terminalSeen:false,cancelSucceeded:false,cancelling:false,reported:false,timer:null,watch:null,
             deadline:deadline(limits.start),callbacks:{onState:opts.onState,onComplete:opts.onComplete}};
         u.onstart=()=>{
@@ -210,7 +211,7 @@
     function suspend() {
         if(active && !active.ending)terminate(active,'cancelled','page-hidden',true);
     }
-    document.addEventListener('visibilitychange',()=>{if(hidden())suspend();});
+    document.addEventListener('visibilitychange',()=>{if(hidden(active?.signal))suspend();});
     window.addEventListener('pagehide',()=>{suspended=true;suspend();});
     window.addEventListener('pageshow',()=>{suspended=false;});
     window.IGuguruVoiceSynthesis=Object.freeze({standbyReady:!!audio?.whenReady,capability,voices,onVoicesChanged,state,speak,stop});

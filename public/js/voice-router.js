@@ -60,8 +60,8 @@
         return verified;
     }
     function positiveId(v){return typeof v==='string'&&/^[1-9]\d{0,19}$/.test(v);}
-    function readContext(document){
-        if(document.hidden)return null;
+    function readContext(document,standbySignal){
+        if(standbySignal?!window.IGuguruVoiceStandby?.allows?.(standbySignal):document.hidden)return null;
         const mains=Array.from(document.querySelectorAll('#main-content'));
         if(mains.length!==1)return null;
         const main=mains[0],d=main.dataset;
@@ -77,7 +77,7 @@
         if(new Set(widgets.map(w=>w.id)).size!==widgets.length)return null;
         return {main,owner:d.dashboardUserId,tabIndex,tabCount:4,widgets};
     }
-    function create({owner,document,adapters={}}={}){
+    function create({owner,document,adapters={},standbySignal}={}){
         const handlers=Object.create(null);
         for(const [intent,types] of Object.entries(routes)){
             for(const target of types){
@@ -89,7 +89,9 @@
         function resolve(command){
             const verified=validate(command);
             if(!verified)return {code:'invalid-command'};
-            const ctx=readContext(document);
+            // Multi-query validation already limits every entry to a read.
+            if(standbySignal&&verified.schema!==2&&!readIntents.includes(verified.intent))return {code:'confirmation-required'};
+            const ctx=readContext(document,standbySignal);
             if(!ctx||!positiveId(owner)||ctx.owner!==owner)return {code:'invalid-context'};
             if(verified.schema===2){
                 const entries=verified.params.queries.map(q=>resolveEntry(q,ctx));
@@ -123,7 +125,7 @@
             const {main,owner:boundOwner,tabIndex}=ctx;
             const cards=entries.filter(e=>e.widget).map(e=>({type:e.widget.type,id:e.widget.id,card:e.widget.card}));
             return ()=>{
-                const next=readContext(document);
+                const next=readContext(document,standbySignal);
                 return !!next&&next.main===main&&next.owner===boundOwner&&next.tabIndex===tabIndex&&cards.every(expected=>{
                     const matches=next.widgets.filter(w=>w.type===expected.type);
                     return matches.length===1&&matches[0].id===expected.id&&matches[0].card===expected.card;
@@ -182,7 +184,7 @@
                 async function readEntry(entry){
                     if(entry.code||!entry.handler)return reply(false,entry.code||'adapter-unavailable');
                     if(!current(s))return reply(false,'context-changed');
-                    const context=Object.freeze({requestId:s.id,owner,tabIndex:plan.ctx.tabIndex,
+                    const context=Object.freeze({requestId:s.id,owner,...(standbySignal?{standbySignal}:{}),tabIndex:plan.ctx.tabIndex,
                         widgetId:entry.widget?.id??null,card:entry.widget?.card??null,isCurrent:()=>current(s),
                         readShared(read){
                             if(!current(s)||typeof read!=='function')return Promise.resolve(null);
@@ -244,7 +246,7 @@
                 const s={id:++sequence,plan,done,ended:false,timer:null,wall:wall(),mono:mono()};
                 active=s;
                 s.timer=window.setTimeout(()=>finish(s,reply(false,'timeout'),false),30000);
-                const context=Object.freeze({requestId:s.id,owner,tabIndex:plan.ctx.tabIndex,
+                const context=Object.freeze({requestId:s.id,owner,...(standbySignal?{standbySignal}:{}),tabIndex:plan.ctx.tabIndex,
                     widgetId:plan.widget?.id??null,card:plan.widget?.card??null,
                     isCurrent:()=>current(s)});
                 const request=Object.freeze({intent:plan.verified.intent,target:plan.verified.target,params:Object.freeze({...plan.verified.params})});

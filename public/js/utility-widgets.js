@@ -794,8 +794,8 @@
 
     // Use the same card read and server cache. Never force refresh for a query.
     window.IGuguruWeatherRead = Object.freeze({
-        isCurrent: function (card, forecast) {
-            if (!card || !card.isConnected || document.hidden || !forecast || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return false;
+        isCurrent: function (card, forecast, signal) {
+            if (!card || !card.isConnected || (document.hidden && !window.IGuguruVoiceStandby?.allows?.(signal)) || !forecast || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return false;
             var $card=$(card);
             return $card.data('weather-read-pending')!==true && $card.data('weather-reload-after-read')!==true &&
                 $card.data('weather-last-forecast')===forecast;
@@ -2658,15 +2658,20 @@
     }
     // Voice joins the normal card lifecycle; no independent requests or
     // cancellation, no bypass of the completion-based refresh cadence.
-    function voiceCurrent(card,snapshot){
-        return !!(visible()&&card?.isConnected&&activeCards.has(card)&&snapshot&&
+    function voiceCurrent(card,snapshot,signal){
+        return !!((visible()||(!suspended&&window.IGuguruVoiceStandby?.allows?.(signal)))&&card?.isConnected&&activeCards.has(card)&&snapshot&&
             $(card).data('traffic-snapshot')===snapshot&&snapshot.raw===$(card).attr('data-traffic-config'));
     }
     window.IGuguruTrafficRead=Object.freeze({
         isCurrent:voiceCurrent,
-        read:function(card){
+        read:function(card,signal){
             var s=activeCards.get(card);
-            if(!s||!visible()||!card.isConnected)return Promise.resolve(null);
+            if(!s||!card.isConnected)return Promise.resolve(null);
+            if(!visible()){
+                // Never restart hidden widget polling or bypass its cooldown.
+                var cached=$(card).data('traffic-snapshot');
+                return Promise.resolve(!s.request&&voiceCurrent(card,cached,signal)?cached:null);
+            }
             var $card=$(card);
             if(s.request)return s.voiceTask||Promise.resolve(null);
             var snapshot=$card.data('traffic-snapshot');

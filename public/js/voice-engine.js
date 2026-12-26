@@ -54,8 +54,8 @@
         return {available:true,code:null};
     }
     let packOperation=null;
-    async function packStatus(install=false){
-        if(hidden())return 'page-hidden';
+    async function packStatus(install=false,signal){
+        if(hidden(signal))return 'page-hidden';
         if(active||packOperation)return 'busy';
         const supported=localCapability();
         if(!supported.available)return supported.code;
@@ -65,7 +65,7 @@
         const options=()=>({langs:['ja-JP'],processLocally:true});
         let timer;
         const native=Promise.resolve().then(async()=>{
-            if(hidden()||active)return 'page-hidden';
+            if(hidden(signal)||active)return 'page-hidden';
             if(install){
                 if(await Recognition.install(options())!==true)return 'local-install-failed';
                 if(hidden())return 'page-hidden';
@@ -79,8 +79,8 @@
         try{return await Promise.race([native,timeout]);}
         finally{window.clearTimeout(timer);}
     }
-    function hidden() {
-        return pageSuspended || document.hidden === true;
+    function hidden(signal) {
+        return pageSuspended || (signal ? !audio?.allowed?.(signal) : document.hidden === true);
     }
     function clock() {
         return window.performance && typeof window.performance.now === 'function'
@@ -128,7 +128,7 @@
     }
     function eventAllowed(s) {
         if (active !== s) return false;
-        if (hidden() && !s.discarded) discard(s,'cancelled','page-hidden');
+        if (hidden(s.signal) && !s.discarded) discard(s,'cancelled','page-hidden');
         if (active === s && !s.discarded && audio.nativeSpeechBusy()) discard(s,'cancelled','native-busy');
         if (active !== s || !checkDeadline(s)) return false;
         return active === s;
@@ -185,7 +185,8 @@
     function start(options) {
         const opts = options || {};
         if (active) return {ok:false, code:active.state === 'BLOCKED' ? 'stop-timeout' : 'busy'};
-        if (hidden()) return {ok:false, code:'page-hidden'};
+        const signal=opts.mode==='command'?opts.standbySignal:undefined;
+        if (hidden(signal)) return {ok:false, code:'page-hidden'};
         const supported = capability();
         if (!supported.available) return {ok:false, code:supported.code};
         const mode = opts.mode === undefined ? 'command' : opts.mode;
@@ -199,7 +200,7 @@
             if(packOperation)return {ok:false,code:'busy'};
         }
         if (!audio) return {ok:false, code:'audio-unavailable'};
-        const claim=audio.acquire('recognition');
+        const claim=audio.acquire('recognition',signal);
         if (!claim.ok) return claim;
         let rec;
         try {
@@ -215,7 +216,7 @@
             rec.interimResults = true;
             rec.maxAlternatives = 1;
         } catch (ignore) { audio.release(claim.lease); return {ok:false, code:'start-failed'}; }
-        const s = {id:++sequence, mode, rec, lease:claim.lease, state:'STARTING', invoked:false,
+        const s = {id:++sequence, mode, rec, signal, lease:claim.lease, state:'STARTING', invoked:false,
             discarded:false, reported:false, outcome:null, code:null, final:[], timer:null, deadline:null,
             silenceMs,silenceTimer:null,hasInterim:false,awaitingResult:false,heardSpeech:false,speechBaseline:'',
             callbacks:{onState:opts.onState,onInterim:opts.onInterim,onComplete:opts.onComplete}};
@@ -306,8 +307,8 @@
     function suspend() {
         if (active && !active.discarded) discard(active,'cancelled','page-hidden');
     }
-    document.addEventListener('visibilitychange',function () { if (hidden()) suspend(); });
+    document.addEventListener('visibilitychange',function () { if (hidden(active?.signal)) suspend(); });
     window.addEventListener('pagehide',function () { pageSuspended=true; suspend(); });
     window.addEventListener('pageshow',function () { pageSuspended=false; });
-    window.IGuguruVoiceEngine = Object.freeze({standbyReady:!!audio?.whenReady,capability,localCapability,checkLocal:()=>packStatus(false),installLocal:()=>packStatus(true),state,start,stop,abort});
+    window.IGuguruVoiceEngine = Object.freeze({standbyReady:!!audio?.whenReady,capability,localCapability,checkLocal:signal=>packStatus(false,signal),installLocal:()=>packStatus(true),state,start,stop,abort});
 })(window, document);

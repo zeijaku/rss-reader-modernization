@@ -101,14 +101,14 @@
     async function query(req,ctx){
         const bridge=window.IGuguruTrafficRead;
         if(req.intent!=='traffic.query'||req.target!=='traffic'||!ctx.isCurrent()||!ctx.card||typeof bridge?.read!=='function')return unavailable();
-        const snapshot=await (ctx.readShared?ctx.readShared(()=>bridge.read(ctx.card)):bridge.read(ctx.card));
-        if(!ctx.isCurrent()||!snapshot||!bridge.isCurrent(ctx.card,snapshot))return unavailable();
+        const snapshot=await (ctx.readShared?ctx.readShared(()=>bridge.read(ctx.card,ctx.standbySignal)):bridge.read(ctx.card,ctx.standbySignal));
+        if(!ctx.isCurrent()||!snapshot||!bridge.isCurrent(ctx.card,snapshot,ctx.standbySignal))return unavailable();
         const result=format(snapshot,req.params);
         if(result.ok){
             // Revalidate at the moment of speech; a newer snapshot or changed
             // configuration invalidates the old answer, without starting I/O.
             result.speechCheck=()=>{
-                if(!bridge.isCurrent(ctx.card,snapshot))return false;
+                if(!bridge.isCurrent(ctx.card,snapshot,ctx.standbySignal))return false;
                 const next=format(snapshot,req.params);
                 return next.ok&&next.speechText===result.speechText;
             };

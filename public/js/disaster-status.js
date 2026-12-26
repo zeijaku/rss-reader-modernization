@@ -381,18 +381,19 @@
                 $card.attr('aria-busy','false');
             });
         }
-        function voiceCurrent(el,snapshot){
+        function voiceCurrent(el,snapshot,signal){
             var s=states.get(el);
-            return !!(!voiceSuspended&&!document.hidden&&el?.isConnected&&s&&!s.req&&!s.failed&&snapshot&&
+            return !!(!voiceSuspended&&(!document.hidden||window.IGuguruVoiceStandby?.allows?.(signal))&&el?.isConnected&&s&&!s.req&&!s.failed&&snapshot&&
                 s.voiceSnapshot===snapshot&&snapshot.epoch===s.epoch&&String(snapshot.data.widget_id)===String($(el).attr('data-dashboard-widget-id')));
         }
         window.IGuguruDisasterRead=Object.freeze({
             isCurrent:voiceCurrent,
-            read:function(el){
+            read:function(el,signal){
                 var s=states.get(el);
-                if(!s||voiceSuspended||document.hidden||!el.isConnected)return Promise.resolve(null);
+                if(!s||voiceSuspended||!el.isConnected)return Promise.resolve(null);
+                if(document.hidden&&!window.IGuguruVoiceStandby?.allows?.(signal))return Promise.resolve(null);
                 if(s.req)return s.voiceTask||Promise.resolve(null);
-                if(voiceCurrent(el,s.voiceSnapshot)){
+                if(voiceCurrent(el,s.voiceSnapshot,signal)){
                     var v=s.voiceSnapshot.data.voice,started=s.voiceSnapshot.started;
                     var elapsed=Math.max(now()-started.wall,window.performance.now()-started.mono);
                     // Reuse only within the projection recheck window; never
@@ -401,7 +402,7 @@
                         now()>=started.wall&&window.performance.now()>=started.mono&&
                         now()<v.valid_until*1000&&elapsed<(v.valid_until-v.evaluated_at)*1000-1000)return Promise.resolve(s.voiceSnapshot);
                 }
-                if(now()<s.next)return Promise.resolve(null);
+                if(document.hidden||now()<s.next)return Promise.resolve(null);
                 load(el,s,false);
                 return s.voiceTask||Promise.resolve(s.voiceSnapshot||null);
             },

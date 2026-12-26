@@ -120,6 +120,19 @@ async function run() {
     card.isConnected = true;
     assert.equal(await bridge.read(card, 'invalid', tomorrow), null);
     assert.equal(requests.length, before);
+    doc.hidden = true;
+    const signal = {};
+    window.IGuguruVoiceStandby = {allows: candidate => candidate === signal};
+    assert.equal(await bridge.read(card, today, tomorrow, {}), null);
+    response.events = [event('PrivateHidden', 'confirmed'), event('PrivateCancelled', 'cancelled')];
+    const spoken = await window.IGuguruVoiceWidgets.query(
+        {intent: 'calendar.query', target: 'calendar', params: {period: 'today'}}, {...context, standbySignal: signal}
+    );
+    assert.match(spoken.speechText, /1件/);
+    assert.doesNotMatch(spoken.speechText, /Private/);
+    assert.equal(spoken.speechCheck(), true);
+    delete window.IGuguruVoiceStandby;
+    assert.equal(spoken.speechCheck(), false);
     console.log('PASS: calendar voice counts, status, visibility, privacy, request guards and stale results');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

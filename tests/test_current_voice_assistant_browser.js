@@ -857,6 +857,60 @@ async function verifyWakeWorker(){
         await handsFree.waitForFunction(()=>IGuguruVoiceAudio.state().state==='IDLE');
         assert.equal(await hf('standby-profile').evaluate(el=>el.files.length),0);
         assert.equal(await handsFree.evaluate(()=>localStorage.getItem('iguguru.voice.settings.v1.2')),null);
+        // Hidden calls require the separate, non-persistent checkbox. A
+        // normal recognition/dictation call cannot borrow that permission.
+        const hiddenHit=()=>handsFree.evaluate(()=>{
+            Object.defineProperty(document,'hidden',{configurable:true,value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            window.hit();
+        });
+        const showAgain=()=>handsFree.evaluate(()=>{
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        const opt=hf('standby-background');
+        await handsFree.waitForFunction(()=>voicePanelPhase==='shown');
+        await hf('skynet').locator('summary').click();
+        assert(!await opt.isChecked());
+        const loadProfile=async()=>{
+            await handsFree.evaluate(()=>{window.hit=null;});
+            await hf('standby-profile').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+            await hf('standby-arm').click();
+            await handsFree.waitForFunction(()=>!!window.hit);
+        };
+        await loadProfile();
+        await hiddenHit();
+        assert.equal(await handsFree.evaluate(()=>speechSynthesis.speaking),false);
+        await showAgain();
+        await hf('standby-stop').click();
+        await opt.check();
+        await loadProfile();
+        await handsFree.locator('#voiceAssistantModal .btn-close').click();
+        await handsFree.waitForFunction(()=>voicePanelPhase==='hidden');
+        const hiddenQuestion=async()=>{
+            await hiddenHit();
+            await handsFree.waitForFunction(()=>speechSynthesis.speaking);
+            assert.equal(await handsFree.evaluate(()=>voicePanelPhase),'hidden');
+            assert.equal(await handsFree.evaluate(()=>tracks.at(-1).readyState),'ended');
+            await handsFree.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+            await listening(handsFree);
+        };
+        await hiddenQuestion();
+        await handsFree.evaluate(()=>rec.stop());
+        await handsFree.waitForFunction(()=>speechSynthesis.speaking,null,{timeout:8500});
+        assert.match(await handsFree.evaluate(()=>utterance.text),/最高気温 18度/);
+        await handsFree.evaluate(()=>{speechSynthesis.speaking=false;utterance.onend();});
+        const resumed=()=>handsFree.waitForFunction(()=>tracks.at(-1).readyState==='live');
+        await resumed();
+        assert.equal(await hf('result').inputValue(),'');
+        assert.equal(await handsFree.evaluate(()=>IGuguruVoiceEngine.start({mode:'dictation'}).code),'page-hidden');
+        assert.equal(await handsFree.evaluate(()=>IGuguruVoiceSynthesis.speak('test',{standbySignal:new AbortController().signal}).code),'page-hidden');
+        await hiddenQuestion();
+        await showAgain();
+        await hf('standby-quick').click();
+        await handsFree.waitForFunction(()=>IGuguruVoiceAudio.state().state==='IDLE');
+        assert(!await opt.isChecked());
+        assert.equal(await handsFree.evaluate(()=>tracks.at(-1).readyState),'ended');
         await handsFree.close();
     }
     const beforeAuto=await page.evaluate(()=>window.weatherReads||0);
