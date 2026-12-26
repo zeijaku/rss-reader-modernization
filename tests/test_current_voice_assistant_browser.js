@@ -665,7 +665,41 @@ function html(theme,tab='0',standby=false){
         await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
         await listening(owner);
         assert(await released(),'standby stays paused through handoff');
+        // A hidden tab drops stale answers, but the answered question isn't a draft.
+        await owner.evaluate(()=>window.rec.stop());
+        await owner.waitForFunction(()=>speechSynthesis.speaking);
+        assert.match(await owner.evaluate(()=>window.utterance.text),/最高気温 18度/);
+        assert(await control('wake-test').isDisabled());
+        await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+        await live();
+        assert(await control('wake-test').isEnabled());
+        await owner.evaluate(()=>{
+            Object.defineProperty(document,'hidden',{configurable:true,value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));
+        });
+        assert.equal(await control('result').inputValue(),'今日の天気を教えて');
+        assert(await control('answer-panel').isHidden());
+        assert(await control('speak').isDisabled());
+        assert(await control('wake-test').isEnabled(),'repeat after tab switch without clearing');
+        const listenAgain=async()=>{
+            await control('wake-test').click();
+            await owner.waitForFunction(()=>speechSynthesis.speaking);
+            await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+            await listening(owner);
+        };
+        await listenAgain();
+        await owner.evaluate(()=>window.rec.onend());
+        await live();
+        assert(await control('wake-test').isEnabled(),'silence must not turn the old question into a draft');
+        await listenAgain();
+        assert.equal(await owner.evaluate(()=>weatherReads),1,'no replay of the previous query');
         await control('cancel').click();await live();
+        await control('result').fill('未送信の入力');
+        await control('result').fill('今日の天気を教えて');
+        assert(await control('wake-test').isDisabled(),'protect edits even when identical to the last question');
+        await control('clear').click();
+        assert(await control('wake-test').isEnabled());
         await owner.locator('#voiceAssistantModal').getByRole('button',{name:'閉じる'}).click();
         await control('standby-quick').click();
         assert(await released(),'visible stop outside the modal');
