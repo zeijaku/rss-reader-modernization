@@ -470,6 +470,16 @@ function search_feed_form_fields(string $prefix): string
 
 <?php if (!empty($showVoiceAssistant)): ?>
 <!-- voice-assistant:begin -->
+<?php
+// A conservative snapshot. Standby must never refresh the server session.
+$standbySeconds = isset($_SESSION['last_activity'], $_SESSION['authenticated_at'])
+    && defined('SESSION_IDLE_TIMEOUT') && defined('SESSION_ABSOLUTE_TIMEOUT')
+    ? max(0, min(
+        (int) $_SESSION['last_activity'] + SESSION_IDLE_TIMEOUT,
+        (int) $_SESSION['authenticated_at'] + SESSION_ABSOLUTE_TIMEOUT
+    ) - time() - 1) : 0;
+?>
+<button type="button" data-voice-standby-quick class="btn btn-sm btn-danger position-fixed bottom-0 start-0 m-2 z-3" hidden>マイク待機を停止</button>
 <div class="modal fade voice-assistant-modal" id="voiceAssistantModal" data-voice-owner="<?php echo app_html((string) $currentUserId); ?>" tabindex="-1" aria-labelledby="voiceAssistantTitle" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
@@ -565,8 +575,14 @@ function search_feed_form_fields(string $prefix): string
           </fieldset>
           <div class="mt-3 border-top pt-2">
             <button type="button" class="btn btn-outline-primary" data-voice-wake-test aria-describedby="wakeTrialNote" disabled>スカイネットの応答を試す</button>
-            <p id="wakeTrialNote" class="form-text mb-1">呼びかけをボタンで代用します。「はい、何でしょうか？」の後、マイクで質問を1回受け付けます。常時待機は行いません。音声サービスの利用確認と自動実行・自動読み上げの設定を有効にしてください。</p>
+            <p id="wakeTrialNote" class="form-text mb-1">呼びかけをボタンで代用します。「はい、何でしょうか？」の後、マイクで質問を1回受け付けます。このボタンでは常時待機を開始しません。音声サービスの利用確認と自動実行・自動読み上げの設定を有効にしてください。</p>
             <p class="small mb-0" data-voice-wake-status role="status"></p>
+          </div>
+          <div class="mt-3 border-top pt-2" data-standby-seconds="<?php echo (int) $standbySeconds; ?>">
+            <p id="voiceStandbyNote" class="form-text mt-0">このページでマイクを使用し、別タブでの作業中も待機します。待機音声の録音・送信・呼びかけ判定は行いません。音声入力や読み上げの間は一時停止し、終了後に再開します。再読み込みで停止します。</p>
+            <button type="button" class="btn btn-outline-primary" data-voice-standby-start aria-describedby="voiceStandbyNote" disabled>同意してマイク待機を開始</button>
+            <button type="button" class="btn btn-danger" data-voice-standby-stop hidden>マイク待機を停止</button>
+            <p class="small mb-0" data-voice-standby-status role="status">マイク待機は利用できません。</p>
           </div>
           <p class="small mt-2 mb-0" data-voice-settings-status role="status" aria-live="polite"></p>
         </details>
@@ -760,6 +776,9 @@ function search_feed_form_fields(string $prefix): string
 <?php if (openai_widget_allowed_user((int) $currentUserId)) { ?>
 <script src="<?php echo app_html(app_asset_url('js/article-openai.js')); ?>"></script>
 <?php } ?>
+<?php if ($currentUserId !== null): ?>
+<script src="<?php echo app_html(app_asset_url('js/voice-standby.js')); ?>"></script>
+<?php endif; ?>
 <?php if ($showVoiceAssistant): ?>
 <script src="<?php echo app_html(app_asset_url('js/voice-audio.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/voice-engine.js')); ?>"></script>

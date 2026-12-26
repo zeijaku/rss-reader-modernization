@@ -270,19 +270,23 @@
         active=s;
         watch(s,limits.start,function () { discard(s,'error','start-timeout'); });
         notify(s,'onState',state());
-        // A consumer may cancel synchronously while STARTING is reported.
-        if (active !== s || s.discarded || !eventAllowed(s)) return {ok:true, sessionId:s.id};
-        if(recognitionMode==='local'){
-            try{if(rec.processLocally!==true)throw Error('local unavailable');}
-            catch(ignore){complete(s,'error','local-unsupported');return {ok:true,sessionId:s.id};}
-        }
-        s.invoked=true;
-        try { rec.start(); }
-        catch (ignore) {
-            // A synchronous start failure has no accepted recognition session.
-            if (active === s && s.state === 'STARTING' && !s.discarded) complete(s,'error','start-failed');
-            else if (active === s && !s.discarded) discard(s,'error','start-failed');
-        }
+        const invoke=()=>{
+            // A consumer may cancel synchronously while STARTING is reported.
+            if (active !== s || s.discarded || !eventAllowed(s)) return;
+            if(recognitionMode==='local'){
+                try{if(rec.processLocally!==true)throw Error('local unavailable');}
+                catch(ignore){complete(s,'error','local-unsupported');return;}
+            }
+            s.invoked=true;
+            try { rec.start(); }
+            catch (ignore) {
+                // A synchronous start failure has no accepted recognition session.
+                if (active === s && s.state === 'STARTING' && !s.discarded) complete(s,'error','start-failed');
+                else if (active === s && !s.discarded) discard(s,'error','start-failed');
+            }
+        };
+        if(audio.whenReady)audio.whenReady(claim.lease,invoke,()=>complete(s,'error','start-failed'));
+        else invoke();
         return {ok:true, sessionId:s.id};
     }
     function stop(sessionId) {
@@ -305,5 +309,5 @@
     document.addEventListener('visibilitychange',function () { if (hidden()) suspend(); });
     window.addEventListener('pagehide',function () { pageSuspended=true; suspend(); });
     window.addEventListener('pageshow',function () { pageSuspended=false; });
-    window.IGuguruVoiceEngine = Object.freeze({capability,localCapability,checkLocal:()=>packStatus(false),installLocal:()=>packStatus(true),state,start,stop,abort});
+    window.IGuguruVoiceEngine = Object.freeze({standbyReady:!!audio?.whenReady,capability,localCapability,checkLocal:()=>packStatus(false),installLocal:()=>packStatus(true),state,start,stop,abort});
 })(window, document);

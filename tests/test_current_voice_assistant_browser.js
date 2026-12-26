@@ -12,7 +12,7 @@ for(const [uid,tab,expected] of [[null,0,[false,false]],[2,0,[true,false]],[7,3,
     assert.deepEqual(v,expected);
 }
 function navbar(enabled){
-    const php="function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');} $showVoiceAssistant=$argv[1]==='1'; $currentUserId=2; $navbarBackground='dark';$navbarScheme='dark';$currentViewName='長いダッシュボードの名前';$ui=[];for($i=1;$i<=4;$i++){$ui['conf_style_navlink'.$i]='';} eval('?>'.stream_get_contents(STDIN));";
+    const php="const SESSION_IDLE_TIMEOUT=3600,SESSION_ABSOLUTE_TIMEOUT=7200; $_SESSION=['last_activity'=>time(),'authenticated_at'=>time()]; function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');} $showVoiceAssistant=$argv[1]==='1'; $currentUserId=2; $navbarBackground='dark';$navbarScheme='dark';$currentViewName='長いダッシュボードの名前';$ui=[];for($i=1;$i<=4;$i++){$ui['conf_style_navlink'.$i]='';} eval('?>'.stream_get_contents(STDIN));";
     return execFileSync('php',['-r',php,enabled?'1':'0'],{input:source,encoding:'utf8'});
 }
 const markup=navbar(true);
@@ -29,8 +29,8 @@ function themeFontImports(css){
 function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
-function html(theme,tab='0'){
-    return ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-dashboard','voice-assistant','jquery-3.7.1.min','dashboard-tab-swipe'].map(x=>'<script src="/js/'+x+'.js"></script>') .join('')+'</body></html>').replaceAll('data-dashboard-current-tab="0"','data-dashboard-current-tab="'+tab+'"').replaceAll('data-dashboard-widget-location="0"','data-dashboard-widget-location="'+tab+'"');
+function html(theme,tab='0',standby=false){
+    return ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-dashboard',...(standby?['jquery-3.7.1.min','voice-standby','voice-assistant']:['voice-assistant','jquery-3.7.1.min']),'dashboard-tab-swipe'].map(x=>'<script src="/js/'+x+'.js"></script>') .join('')+'</body></html>').replaceAll('data-dashboard-current-tab="0"','data-dashboard-current-tab="'+tab+'"').replaceAll('data-dashboard-widget-location="0"','data-dashboard-widget-location="'+tab+'"');
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
@@ -44,7 +44,7 @@ function html(theme,tab='0'){
    try{
     const page=await context.newPage(),errors=[],requests=[];
     page.on('pageerror',e=>errors.push(e.message));
-    await page.addInitScript(()=>{
+    await context.addInitScript(()=>{
      // Visibility can precede Bootstrap's shown event, which restores the
      // Assistant settings and consent. Observe the actual lifecycle, even
      // after reload, rather than sleeping or changing the application state.
@@ -129,7 +129,7 @@ function html(theme,tab='0'){
      if(route.request().method()!=='GET'||u.pathname==='/api_v1.php'){
       requests.push(route.request().method()+' '+u.pathname);return route.abort();
      }
-     if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html(theme,u.searchParams.get('tab')||'0'),headers:{'Permissions-Policy':'camera=(), microphone=(self), geolocation=(), payment=()'}});
+     if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html(theme,u.searchParams.get('tab')||'0',u.searchParams.has('standby')),headers:{'Permissions-Policy':'camera=(), microphone=(self), geolocation=(), payment=()'}});
      const f=path.join(root,'public',u.pathname);
      if(!fs.existsSync(f)||!fs.statSync(f).isFile()){requests.push(u.pathname);return route.fulfill({status:404});}
      return route.fulfill({path:f,contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':undefined});
@@ -612,6 +612,80 @@ function html(theme,tab='0'){
         await finishSpeech();await idle();
         assert.equal(await page.evaluate(()=>IGuguruVoiceAudio.state().state),'IDLE');
         await get('clear').click();
+        // P5.1 uses real cross-tab Web Locks and a deterministic microphone.
+        const makeTab=async()=>{
+            const tab=await context.newPage();
+            tab.on('pageerror',e=>errors.push(e.message));
+            await tab.addInitScript(()=>{
+                window.tracks=[];
+                Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async options=>{
+                    if(options.audio!==true||options.video!==false)throw Error('unexpected constraints');
+                    const track=Object.assign(new EventTarget(),{readyState:'live',stop(){this.readyState='ended';}});
+                    tracks.push(track);
+                    if(window.deferGrant)await new Promise(done=>{window.grant=done;});
+                    return {getTracks:()=>[track],getAudioTracks:()=>[track]};
+                }});
+            });
+            await tab.goto('https://voice.test/?standby=1');
+            await tab.locator('[data-voice-open]:visible').click();
+            await tab.waitForFunction(()=>window.voicePanelPhase==='shown');
+            await tab.locator('[data-voice-settings] summary').click();
+            assert.equal(await tab.evaluate(()=>tracks.length),0);
+            return tab;
+        };
+        const owner=await makeTab(),other=await makeTab();
+        const control=name=>owner.locator('[data-voice-'+name+']');
+        const listening=tab=>tab.waitForFunction(()=>IGuguruVoiceEngine.state().state==='LISTENING');
+        const live=()=>owner.waitForFunction(()=>tracks.at(-1)?.readyState==='live');
+        const released=()=>owner.evaluate(()=>tracks.every(t=>t.readyState==='ended'));
+        await control('standby-start').click();
+        await live();
+        await other.locator('[data-voice-standby-start]').click();
+        await other.waitForFunction(()=>document.querySelector('[data-voice-standby-status]').textContent.includes('別のタブ'));
+        assert.equal(await other.evaluate(()=>tracks.length),0);
+        await owner.evaluate(()=>{
+            Object.defineProperty(document,'hidden',{configurable:true,value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        assert(!await released(),'background standby stays active');
+        // The same dictation path is used by the GPT Widget.
+        await other.evaluate(()=>IGuguruVoiceEngine.start({mode:'dictation'}));
+        await listening(other);
+        assert(await released(),'release before dictation in another tab');
+        await other.evaluate(()=>IGuguruVoiceEngine.abort());
+        await live();
+        await owner.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
+        if(!await control('consent').isChecked())await owner.locator('label[for="voiceAssistantConsent"]').click();
+        await control('start').click();await listening(owner);
+        assert(await released(),'release before ordinary recognition');
+        await control('cancel').click();await live();
+        await control('wake-test').click();
+        await owner.waitForFunction(()=>speechSynthesis.speaking);
+        assert(await released(),'release before greeting');
+        await owner.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+        await listening(owner);
+        assert(await released(),'standby stays paused through handoff');
+        await control('cancel').click();await live();
+        await owner.locator('#voiceAssistantModal').getByRole('button',{name:'閉じる'}).click();
+        await control('standby-quick').click();
+        assert(await released(),'visible stop outside the modal');
+        await owner.locator('[data-voice-open]:visible').click();
+        await owner.waitForFunction(()=>window.voicePanelPhase==='shown');
+        if(!await control('standby-start').isVisible())await control('settings').locator('summary').click();
+        await owner.evaluate(()=>{window.deferGrant=true;});
+        await control('standby-start').click();
+        await owner.waitForFunction(()=>!!window.grant);
+        await control('standby-stop').click();
+        await owner.evaluate(()=>{window.grant();window.deferGrant=false;});
+        assert(await released(),'late microphone grant is discarded');
+        await control('standby-start').click();await live();
+        await owner.evaluate(()=>tracks.at(-1).dispatchEvent(new Event('ended')));
+        assert(await released(),'loss of microphone stops standby');
+        await control('standby-start').click();await live();
+        await other.evaluate(()=>jQuery(document).trigger('ajaxError',[{status:401},{url:'./api_v1.php'}]));
+        await control('standby-stop').waitFor({state:'hidden'});
+        assert(await released(),'cross-tab auth failure');
+        await owner.close();await other.close();
     }
     const beforeAuto=await page.evaluate(()=>window.weatherReads||0);
     await get('start').click();

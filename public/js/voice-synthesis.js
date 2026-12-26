@@ -190,15 +190,16 @@
         active=s;
         watch(s,limits.start,()=>checkLive(s));
         notify(s,'onState',state());
-        if(active!==s||s.ending)return {ok:true,sessionId:s.id};
-        // Consumer callbacks may have started unrelated speech; never queue behind it.
-        if(hidden()||!quiet(native)){
-            terminate(s,'error',hidden()?'page-hidden':'native-busy',false);
-            return {ok:true,sessionId:s.id};
-        }
-        s.invoked=true;
-        try { native.speak(u); }
-        catch(ignore) { terminate(s,'error','speak-failed',true); }
+        const invoke=()=>{
+            if(!checkLive(s))return;
+            // Recheck after waiting for another tab to release its microphone.
+            if(!quiet(native)){terminate(s,'error','native-busy',false);return;}
+            s.invoked=true;
+            try { native.speak(u); }
+            catch(ignore) { terminate(s,'error','speak-failed',true); }
+        };
+        if(audio.whenReady)audio.whenReady(claim.lease,invoke,()=>terminate(s,'error','speak-failed',false));
+        else invoke();
         return {ok:true,sessionId:s.id};
     }
     function stop(sessionId) {
@@ -212,5 +213,5 @@
     document.addEventListener('visibilitychange',()=>{if(hidden())suspend();});
     window.addEventListener('pagehide',()=>{suspended=true;suspend();});
     window.addEventListener('pageshow',()=>{suspended=false;});
-    window.IGuguruVoiceSynthesis=Object.freeze({capability,voices,onVoicesChanged,state,speak,stop});
+    window.IGuguruVoiceSynthesis=Object.freeze({standbyReady:!!audio?.whenReady,capability,voices,onVoicesChanged,state,speak,stop});
 })(window, document);

@@ -25,10 +25,23 @@
         if(!lease||token!==lease||!['STARTING','LISTENING','SPEAKING','STOPPING','BLOCKED'].includes(next))return false;
         phase=next;return true;
     }
+    // Keep the foreground lock through native end, including cancellation.
+    let finish=null;
+    function whenReady(token,invoke,fail){
+        if(!lease||token!==lease)return;
+        const standby=window.IGuguruVoiceStandby;
+        if(!standby){invoke();return;}
+        const held=new Promise(resolve=>{finish=resolve;});
+        standby.foreground(()=>{
+            if(token===lease)invoke();
+            return held;
+        }).catch(()=>{if(token===lease)fail();});
+    }
     function release(token){
         if(!lease||token!==lease)return false;
-        lease=null;phase='IDLE';return true;
+        lease=null;phase='IDLE';
+        finish?.();finish=null;return true;
     }
     function state(){return {owner:lease?lease.owner:null,state:phase};}
-    window.IGuguruVoiceAudio=Object.freeze({acquire,update,release,state,nativeSpeechBusy});
+    window.IGuguruVoiceAudio=Object.freeze({acquire,update,whenReady,release,state,nativeSpeechBusy});
 })(window,document);

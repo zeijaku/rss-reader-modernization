@@ -45,6 +45,8 @@
     let countdown=null;
     // One explicitly requested foreground turn. The detector remains independent.
     const wakeTest=get('wake-test'),wakeStatus=get('wake-status');
+    const standby=window.IGuguruVoiceStandby;
+    standby?.bind(prefs);
     let wake=null;
     function wakeUnavailable(){
         if(!visible||document.hidden||!modal.isConnected||!wakeTest||!get('settings').open)return '画面を表示してください。';
@@ -105,11 +107,16 @@
             await window.navigator.locks.request('iguguru.skynet.turn',{ifAvailable:true},lock=>{
                 if(wake!==turn)return;
                 if(!lock){notice='別のタブでスカイネットを使用中です。';return;}
-                if(window.performance.now()-turn.at>1500||wakeUnavailable()||turn.mode!==recognitionPreference()||turn.owner!==modal.dataset.voiceOwner)return;
-                const finished=new Promise(resolve=>{turn.release=resolve;});
-                begin('greeting');
-                refreshWake();
-                return finished;
+                // Keep standby paused across the greeting, silence and countdown.
+                const run=()=>{
+                    if(wake!==turn||window.performance.now()-turn.at>1500||wakeUnavailable()||
+                       turn.mode!==recognitionPreference()||turn.owner!==modal.dataset.voiceOwner)return;
+                    const finished=new Promise(resolve=>{turn.release=resolve;});
+                    begin('greeting');
+                    refreshWake();
+                    return finished;
+                };
+                return standby?standby.foreground(run):run();
             });
         }catch(ignore){if(wake===turn)notice='スカイネットの試行を開始できませんでした。';}
         finally{if(wake===turn)endWake(turn);refresh();}
@@ -224,6 +231,7 @@
             rate:Number(rate.value),pitch:Number(pitch.value),volume:Number(volume.value)/100,
             rememberConsent:remember.value==='yes'&&consent.checked});
         if(!saved.ok){settingsStatus.textContent='設定値を確認してください。';return;}
+        if(!prefs().enabled||recognitionPreference()==='off')standby?.stop();
         settingsStatus.textContent=saved.persistent?'設定を保存しました。':'保存できません。このページ内だけに反映します。';
         resetPack();pendingVoice=false;paintSettings();notice='';refresh();
     }
@@ -492,6 +500,7 @@
         pauseCountdown();
         if(!consent.checked){
             resetPack();dialogue?.clear();pendingVoice=false;
+            standby?.stop();
             const saved=store?.revokeConsent();remember.value='no';
             if(saved&&!saved.persistent)settingsStatus.textContent='利用確認を保存先から削除できませんでした。サイトデータを確認してください。';
         }
@@ -503,6 +512,7 @@
         pauseCountdown();
         if(!visible||own||execution||packPending||!store)return;
         resetPack();pendingVoice=false;consent.checked=false;dialogue?.clear();
+        standby?.stop();
         const saved=store.reset();
         settingsStatus.textContent=saved.persistent?'初期設定に戻しました。':'初期設定を保存できません。このページ内だけに反映します。';
         paintSettings();notice='';refresh();
