@@ -536,14 +536,31 @@ $standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER[
             <p class="mb-1">外部認識と読み上げは利用確認が必要です。認識方式と読み上げ音声の範囲は独立した設定です。Alt+Shift+Vで起動。</p>
           </details>
         </div>
+        <section class="mt-2" data-standby-seconds="<?php echo (int) $standbySeconds; ?>" aria-label="スカイネット">
+          <details class="voice-assistant-settings" data-voice-skynet hidden>
+            <summary><i class="fas fa-microphone me-1" aria-hidden="true"></i>スカイネット <span class="small fw-normal">呼びかけで質問</span></summary>
+            <p class="small mb-2">「スカイネット」と呼び、返事のあとに質問してください。パネルを閉じても応答します。別タブで作業中は検出のみです。</p>
+            <label class="form-label fw-semibold" for="voiceStandbyProfile">本人用JSONを選択</label>
+            <input class="form-control" type="file" id="voiceStandbyProfile" data-voice-standby-profile accept=".json,application/json" autocomplete="off" aria-describedby="voiceProfileHint" disabled>
+            <p class="form-text mt-1 mb-2" id="voiceProfileHint">P4.1〜4.3の private-profile を使います。待機音声とJSONは端末内で処理し、保存・送信しません。</p>
+            <p id="voiceStandbyNote" class="small mb-2">待機中はマイクを使用し、呼びかけ後に質問を自動で処理して回答を読み上げます。誤検出でも質問音声や読み上げる文字が外部の音声サービスに送信される場合があります。</p>
+            <div class="voice-assistant-controls">
+              <button type="button" class="btn btn-primary w-100" data-voice-standby-arm aria-describedby="voiceStandbyNote" disabled>同意して呼びかけ待機を開始</button>
+            </div>
+            <p class="form-text mt-1 mb-1">同意は停止・再読み込みまで有効です。通常の音声設定は変わりません。</p>
+          </details>
+          <p class="small fw-semibold mb-1" data-voice-standby-status role="status"></p>
+          <div class="voice-assistant-controls"><button type="button" class="btn btn-danger w-100" data-voice-standby-stop hidden>マイク待機を停止</button></div>
+        </section>
         <details class="voice-assistant-settings mt-2" data-voice-settings>
-          <summary><i class="fas fa-cog me-1" aria-hidden="true"></i>音声設定</summary>
-          <p class="small mt-2">共通音声操作（マイク・読み上げ）の設定です。無効にしても文字入力は利用できます。GPT Widgetの音声入力には影響しません。</p>
+          <summary><i class="fas fa-cog me-1" aria-hidden="true"></i>通常の音声設定</summary>
+          <p class="small mt-2">認識方式・声・音量・待ち時間はスカイネットと共通です。GPT Widgetの音声入力には影響しません。</p>
           <fieldset data-voice-settings-fields>
         <div class="form-check mb-3">
           <input class="form-check-input" type="checkbox" id="voiceAssistantConsent" data-voice-consent>
           <label class="form-check-label" for="voiceAssistantConsent">音声や読み上げる文字がブラウザーの音声サービスに送信される場合があることを確認しました。</label>
         </div>
+            <div class="mb-2"><label class="form-label" for="voiceRemember">通常の音声操作での利用確認</label><select class="form-select" id="voiceRemember" data-voice-remember><option value="no">パネルを開くたびに確認</option><option value="yes">このブラウザーに記憶</option></select></div>
             <div class="mb-2"><button type="button" class="btn btn-outline-primary" data-voice-test disabled><i class="fas fa-volume-up me-1" aria-hidden="true"></i>読み上げテスト</button></div>
             <div class="mb-2"><label class="form-label" for="voiceEnabled">共通音声操作</label><select class="form-select" id="voiceEnabled" data-voice-enabled><option value="on">有効</option><option value="off">無効</option></select></div>
             <div class="mb-2"><label class="form-label" for="voiceRecognitionMode">音声認識方式</label><select class="form-select" id="voiceRecognitionMode" data-voice-recognition-mode><option value="standard">ブラウザー標準</option><option value="prefer">ローカル優先</option><option value="local">ローカル限定</option><option value="off">音声認識無効</option></select></div>
@@ -564,22 +581,16 @@ $standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER[
             <div class="mb-2"><label class="form-label" for="voiceVolume">音量（%）</label><input class="form-control" id="voiceVolume" data-voice-volume type="number" min="0" max="100" step="5" value="100"></div>
             <div class="mb-2"><label class="form-label" for="voiceRate">速度（倍）</label><input class="form-control" id="voiceRate" data-voice-rate type="number" min="0.5" max="2" step="0.1" value="1"></div>
             <div class="mb-2"><label class="form-label" for="voicePitch">音程</label><input class="form-control" id="voicePitch" data-voice-pitch type="number" min="0.5" max="2" step="0.1" value="1"></div>
-            <div class="mb-2"><label class="form-label" for="voiceRemember">音声サービス利用確認</label><select class="form-select" id="voiceRemember" data-voice-remember><option value="no">毎回確認</option><option value="yes">このブラウザーに記憶</option></select></div>
-            <p class="form-text">利用確認を済ませてから記憶を選択し、保存してください。</p>
             <div class="voice-assistant-controls"><button type="button" class="btn btn-primary" data-voice-save>設定を保存</button><button type="button" class="btn btn-outline-secondary" data-voice-reset>初期設定に戻す</button></div>
           </fieldset>
           <div class="mt-3 border-top pt-2">
-            <button type="button" class="btn btn-outline-primary" data-voice-wake-test aria-describedby="wakeTrialNote" disabled>スカイネットの応答を試す</button>
-            <p id="wakeTrialNote" class="form-text mb-1">呼びかけをボタンで代用します。「はい、何でしょうか？」の後、マイクで質問を1回受け付けます。このボタンでは常時待機を開始しません。音声サービスの利用確認と自動実行・自動読み上げの設定を有効にしてください。</p>
+            <p class="fw-semibold mb-1">動作テスト</p>
+            <div class="voice-assistant-controls">
+              <button type="button" class="btn btn-outline-primary" data-voice-wake-test aria-describedby="wakeTrialNote" disabled>ボタンで応答を試す</button>
+              <button type="button" class="btn btn-outline-secondary" data-voice-standby-start aria-describedby="wakeTrialNote" disabled>マイク待機だけを試す</button>
+            </div>
+            <p id="wakeTrialNote" class="form-text mb-1">応答テストは通常の音声設定で質問を1回受け付けます。マイク待機テストでは停止までマイクを使います。どちらも呼びかけは検出しません。</p>
             <p class="small mb-0" data-voice-wake-status role="status"></p>
-          </div>
-          <div class="mt-3 border-top pt-2" data-standby-seconds="<?php echo (int) $standbySeconds; ?>">
-            <label class="form-label" for="voiceStandbyProfile">スカイネットの本人用JSON（任意）</label>
-            <input class="form-control" type="file" id="voiceStandbyProfile" data-voice-standby-profile accept=".json,application/json" autocomplete="off" aria-describedby="voiceStandbyNote">
-            <p id="voiceStandbyNote" class="form-text mt-1">未選択ならマイク待機のみ。P4.1〜4.3で12件登録した本人用JSONを選ぶと、この端末で「スカイネット」を判定します。音声操作パネルを表示中のみ応答します。別タブでは検出のみです。本人認証ではなく、誤検出でも応答後の質問音声が外部の音声サービスに送信される場合があります。待機音声とJSONは保存・送信しません。停止・再読み込みで選択を解除します。</p>
-            <button type="button" class="btn btn-outline-primary" data-voice-standby-start aria-describedby="voiceStandbyNote" disabled>同意してマイク待機を開始</button>
-            <button type="button" class="btn btn-danger" data-voice-standby-stop hidden>マイク待機を停止</button>
-            <p class="small mb-0" data-voice-standby-status role="status">マイク待機は利用できません。</p>
           </div>
           <p class="small mt-2 mb-0" data-voice-settings-status role="status" aria-live="polite"></p>
         </details>

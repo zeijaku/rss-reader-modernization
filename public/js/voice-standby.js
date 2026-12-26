@@ -21,20 +21,23 @@
     if(!panel||!navigator.locks?.request||!navigator.mediaDevices?.getUserMedia)return;
     const get=name=>document.querySelector('[data-voice-standby-'+name+']');
     const start=get('start'),cancel=get('stop'),quick=get('quick'),status=get('status');
-    const profile=get('profile'),script=document.currentScript;
+    const profile=get('profile'),arm=get('arm'),script=document.currentScript;
+    const setup=panel.querySelector('[data-voice-skynet]');
     const asset=name=>new URL(name+new URL(script.src).search,script.src).href;
     const audioLock='iguguru.skynet.audio';
     const lifetime=Number(panel.dataset.standbySeconds)*1000;
     const expiryNotice='待機期限に達しました。ページを再読み込みしてください。';
     const remaining=()=>lifetime-Math.max(performance.now(),Date.now()-performance.timeOrigin);
     function show(message,paused=false){
-        if(profile){
-            profile.disabled=!!current;
-            start.textContent=profile.files.length?'同意して呼びかけ待機を開始':'同意してマイク待機を開始';
+        const listening=!!current?.detector;
+        if(setup&&!profile.disabled){
+            setup.hidden=!!current;
+            arm.disabled=!!current||!profile.files.length;
         }
         start.hidden=!!current;
         cancel.hidden=quick.hidden=!current;
-        quick.textContent=paused?'一時停止中・マイク待機を終了':'マイク待機を停止';
+        cancel.textContent=listening?'スカイネットを停止':'マイク待機を停止';
+        quick.textContent=paused?'一時停止中・待機を終了':listening?'スカイネット待機中・停止':'マイク待機を停止';
         status.textContent=message;
     }
     function releaseCapture(s){
@@ -54,6 +57,7 @@
     function stop(message='マイク待機は停止中です。'){
         const s=current;
         current=null;
+        if(profile)profile.value='';
         if(s){
             clearTimeout(s.expiry);
             releaseCapture(s);
@@ -61,7 +65,6 @@
                 clearTimeout(s.timeout);
                 s.worker?.terminate();
                 s.ctx?.close().catch(()=>{});
-                profile.value='';
                 s.detector.cancel();
             }
             s.release?.();
@@ -76,7 +79,7 @@
     function pause(){
         if(!current)return;
         releaseCapture(current);
-        show('音声処理のためマイク待機を一時停止しています。',true);
+        show('音声処理中です。終了後に待機を再開します。',true);
     }
     function resume(){
         const s=current;
@@ -178,9 +181,13 @@
                 waiting(s);
                 const now=performance.timeOrigin+performance.now();
                 if(document.hidden||data.at<s.visibleSince||now-data.at>1500)return;
-                const reason=s.detector.unavailable();
-                if(reason){show('呼びかけを検出しました。'+reason);return;}
-                s.detector.detected(()=>live(s));
+                if(s.opening)return;
+                s.opening=true;
+                const fresh=()=>live(s)&&!document.hidden&&data.at>=s.visibleSince&&
+                    data.id===s.capture?.id&&performance.timeOrigin+performance.now()-data.at<1500;
+                s.detector.detected(()=>live(s),fresh).then(reason=>{
+                    if(reason&&live(s)&&s.capture?.id===data.id)show('検出 '+s.hits+' 回。'+reason);
+                }).catch(fail).finally(()=>{s.opening=false;});
             };
             s.worker.postMessage({kind:'init',file,rate:s.ctx.sampleRate});
             Promise.all([s.running,s.ctx.audioWorklet.addModule(asset('voice-wake-worklet.js'))])
@@ -215,18 +222,23 @@
         if(!window.IGuguruVoiceEngine?.standbyReady||!window.IGuguruVoiceSynthesis?.standbyReady){
             show('音声機能を更新するため、ページを再読み込みしてください。');return;
         }
-        profile?.addEventListener('change',()=>show('マイク待機は停止中です。'));
-        start.disabled=false;
-        show('マイク待機は停止中です。');
-        start.addEventListener('click',event=>{
+        if(!setup||!profile||!arm||!detector?.sessionConsent){
+            show('音声機能を更新するため、ページを再読み込みしてください。');return;
+        }
+        profile.disabled=start.disabled=false;
+        setup.hidden=false;
+        profile.addEventListener('change',()=>show(''));
+        show('');
+        for(const button of [start,arm])button.addEventListener('click',event=>{
             if(!event.isTrusted||current||document.hidden||!modal.classList.contains('show'))return;
             const settings=prefs();
             if(!settings.enabled||settings.recognitionMode==='off'){
-                show('音声機能と音声入力を有効にして設定を保存してください。');return;
+                show('「通常の音声設定」で共通音声操作と音声認識を有効にして保存してください。');return;
             }
-            const file=profile?.files[0];
+            const file=button===arm?profile.files[0]:null;
+            if(button===arm&&!file)return;
             if(file){
-                if(!detector||!window.AudioContext||!window.AudioWorkletNode||!window.Worker){
+                if(!window.AudioContext||!window.AudioWorkletNode||!window.Worker){
                     show('呼びかけ判定を利用できません。更新後に再読み込みしてください。');return;
                 }
                 if(!file.size||file.size>262144){show('256KB以内の本人用JSONを選んでください。');return;}
@@ -246,5 +258,8 @@
     document.addEventListener('visibilitychange',()=>{
         if(current&&live(current)&&!document.hidden)current.visibleSince=performance.timeOrigin+performance.now();
     });
-    window.IGuguruVoiceStandby=Object.freeze({bind,foreground,stop});
+    function stopDetector(){
+        if(current?.detector)stop('音声設定を変更したため待機を停止しました。');
+    }
+    window.IGuguruVoiceStandby=Object.freeze({bind,foreground,stop,stopDetector});
 })(window,document);

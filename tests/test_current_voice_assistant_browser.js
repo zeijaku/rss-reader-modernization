@@ -661,7 +661,7 @@ async function verifyWakeWorker(){
         assert.equal(await page.evaluate(()=>IGuguruVoiceAudio.state().state),'IDLE');
         await get('clear').click();
         // P5.1 uses real cross-tab Web Locks and a deterministic microphone.
-        const makeTab=async()=>{
+        const makeTab=async(isolated=false)=>{
             const tab=await context.newPage();
             tab.on('pageerror',e=>errors.push(e.message));
             await tab.addInitScript(()=>{
@@ -674,6 +674,7 @@ async function verifyWakeWorker(){
                     return {getTracks:()=>[track],getAudioTracks:()=>[track]};
                 }});
             });
+            if(isolated)await tab.addInitScript(()=>Object.defineProperty(window,'localStorage',{value:sessionStorage}));
             await tab.goto('https://voice.test/?standby=1');
             await tab.locator('[data-voice-open]:visible').click();
             await tab.waitForFunction(()=>window.voicePanelPhase==='shown');
@@ -817,6 +818,46 @@ async function verifyWakeWorker(){
         await control('standby-stop').waitFor({state:'hidden'});
         assert(await released(),'cross-tab auth failure');
         await owner.close();await other.close();
+        // Simulate just the audio boundary. The worker's real classifier is
+        // covered by verifyWakeWorker. Use a fresh tab-local preference store.
+        const handsFree=await makeTab(true);
+        const hf=name=>handsFree.locator('[data-voice-'+name+']');
+        await handsFree.evaluate(()=>{
+            window.AudioContext=class{
+                sampleRate=48000;
+                audioWorklet={addModule:async()=>{}};
+                async resume(){}
+                async close(){}
+                createMediaStreamSource(){return {connect:n=>n,disconnect(){}};}
+            };
+            window.AudioWorkletNode=class{port={postMessage(){}};connect(){} disconnect(){}};
+            window.Worker=class{
+                postMessage(m){
+                    if(m.kind==='init')queueMicrotask(()=>this.onmessage({data:{kind:'ready'}}));
+                    if(m.kind==='attach')window.hit=()=>this.onmessage({data:{kind:'hit',id:m.id,at:performance.timeOrigin+performance.now()}});
+                }
+                terminate(){}
+            };
+        });
+        await hf('skynet').locator('summary').click();
+        assert(await hf('standby-arm').isDisabled());
+        await hf('standby-profile').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+        await hf('standby-arm').click();
+        await handsFree.waitForFunction(()=>!!window.hit);
+        await handsFree.locator('#voiceAssistantModal .btn-close').click();
+        await handsFree.waitForFunction(()=>voicePanelPhase==='hidden');
+        await handsFree.evaluate(()=>window.hit());
+        await handsFree.waitForFunction(()=>speechSynthesis.speaking);
+        assert(!await hf('consent').isChecked());
+        assert(!await hf('auto-submit').isChecked());
+        assert(!await hf('auto-speak').isChecked());
+        await handsFree.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+        await listening(handsFree);
+        await hf('standby-stop').click();
+        await handsFree.waitForFunction(()=>IGuguruVoiceAudio.state().state==='IDLE');
+        assert.equal(await hf('standby-profile').evaluate(el=>el.files.length),0);
+        assert.equal(await handsFree.evaluate(()=>localStorage.getItem('iguguru.voice.settings.v1.2')),null);
+        await handsFree.close();
     }
     const beforeAuto=await page.evaluate(()=>window.weatherReads||0);
     await get('start').click();
