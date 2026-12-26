@@ -17,7 +17,8 @@ declare(strict_types=1);
  *   sessions_available:bool,
  *   sessions:list<array<string,mixed>>,
  *   audit_available:bool,
- *   audit_events:list<array<string,mixed>>
+ *   audit_events:list<array<string,mixed>>,
+ *   session_diagnostics:?array
  * }
  */
 function account_security_view_state(int $userId, string $logContext = 'Account'): array
@@ -35,6 +36,7 @@ function account_security_view_state(int $userId, string $logContext = 'Account'
         'sessions' => [],
         'audit_available' => true,
         'audit_events' => [],
+        'session_diagnostics' => null,
     ];
 
     try {
@@ -88,6 +90,15 @@ function account_security_view_state(int $userId, string $logContext = 'Account'
         $state['audit_available'] = false;
         $state['audit_events'] = [];
         error_log($logContext . ' Security Activity load failed: ' . $exception::class);
+    }
+
+    // A failure in the optional diagnostic list must not hide normal security events.
+    if ($state['audit_available'] && defined('AUTH_AUDIT_DIAGNOSTIC_LIMIT')) {
+        try {
+            $state['session_diagnostics'] = auth_audit_log_list($userId, AUTH_AUDIT_DIAGNOSTIC_LIMIT, true);
+        } catch (Throwable) {
+            $state['session_diagnostics'] = null;
+        }
     }
 
     return $state;
@@ -409,6 +420,96 @@ function account_security_render(array $state, string $titleId = 'accountSecurit
     <?php
 }
 
+function account_security_diagnostic_label(string $reason): string
+{
+    return match ($reason) {
+        'idle_timeout' => '無通信によるセッション期限切れ',
+        'absolute_timeout' => 'セッションの最大時間に到達',
+        'idle_and_absolute' => '無通信と最大時間の両方で期限切れ',
+        'session_incomplete' => 'セッションの時刻情報が不足',
+        'registry_expired' => 'DB上のセッション期限切れ',
+        'registry_revoked' => '失効済みセッションからのアクセス',
+        'registry_missing' => 'DBにセッションの登録なし',
+        'registry_rejected' => 'セッションの検証に失敗',
+        'pending_expired' => '2段階認証の入力待ちで期限切れ',
+        'cookie_absent' => '期限切れ時にログイン維持Cookieなし',
+        'cookie_unusable' => '期限切れ時にログイン維持Cookieあり・復帰できず',
+        'session_absent' => 'ログイン済みセッションがなく、Rememberを検証',
+        'factor_required' => '自動復帰時に2段階認証が必要',
+        'token_updated' => 'Rememberを更新（サーバー側）',
+        'restore_deferred' => '重複した自動復帰を抑止（HTTP 429）',
+        'token_record_invalid' => 'Rememberの登録情報に不備があり失効',
+        'token_expired' => 'Rememberの有効期限切れ',
+        'token_mismatch' => 'Rememberの照合不一致で失効',
+        'token_recent_mismatch' => '更新直後の照合不一致でRememberが失効',
+        'rotation_failed' => 'Rememberの更新に失敗',
+        'cookie_issue_failed' => 'ログイン維持Cookieの発行に失敗',
+        'cookie_update_failed' => 'ログイン維持Cookieの更新に失敗',
+        'issue_failed' => 'ログイン維持の設定に失敗',
+        'restore_failed' => 'Rememberの検証後に復帰処理でエラー',
+        default => '',
+    };
+}
+
+/** @param list<array<string,mixed>>|null $entries */
+function account_security_diagnostics_render(?array $entries): void
+{
+    $recentMismatch = in_array('token_recent_mismatch', array_column($entries ?? [], 'method'), true);
+    ?>
+    <details class="border rounded p-2 mb-3" data-account-session-diagnostics>
+        <summary class="small fw-bold">
+            自動ログインの診断
+            <?php if ($recentMismatch): ?>
+                <span class="badge bg-warning text-dark ms-1">競合の可能性</span>
+            <?php endif; ?>
+        </summary>
+        <div class="small px-1 pt-2">
+            <?php if (defined('SESSION_IDLE_TIMEOUT') && defined('SESSION_ABSOLUTE_TIMEOUT')):
+                $formatLimit = static fn(int $seconds): string => $seconds % 3600 === 0
+                    ? intdiv($seconds, 3600) . '時間'
+                    : ($seconds % 60 === 0 ? intdiv($seconds, 60) . '分' : $seconds . '秒');
+                ?>
+                <p class="mb-2">セッション期限　無通信 <?php echo $formatLimit(SESSION_IDLE_TIMEOUT); ?> ／ 最長 <?php echo $formatLimit(SESSION_ABSOLUTE_TIMEOUT); ?></p>
+            <?php endif; ?>
+            <?php if ($entries === null): ?>
+                <p class="mb-0 text-muted">診断履歴を読み込めませんでした。</p>
+            <?php elseif ($entries === []): ?>
+                <p class="mb-0 text-muted">まだ診断記録はありません。次回の自動復帰後にページを再読み込みしてください。</p>
+            <?php else: ?>
+                <p class="text-muted mb-2">サーバーの記録時刻順に最大<?php echo (int) AUTH_AUDIT_DIAGNOSTIC_LIMIT; ?>件を表示します。ページを再読み込みすると更新されます。</p>
+                <?php if ($recentMismatch): ?>
+                    <p class="alert alert-warning px-2 py-1 mb-2">更新から5秒以内に情報が一致せず、ログイン維持が解除されました。通信の重なり、Cookieの更新漏れ、古い情報の再利用などが考えられます。</p>
+                <?php endif; ?>
+                <?php foreach ($entries as $entry):
+                    $reason = (string) ($entry['method'] ?? '');
+                    $label = account_security_diagnostic_label($reason);
+                    if ($label === '') {
+                        continue;
+                    }
+                    $http = match ($entry['event'] ?? '') {
+                        'session_diag_401' => 'HTTP 401',
+                        'session_diag_403' => 'HTTP 403',
+                        default => '',
+                    };
+                    ?>
+                    <div class="border-top py-2" data-account-session-diagnostic-row>
+                        <div class="d-flex flex-wrap gap-2 align-items-center">
+                            <strong><?php echo app_html($label); ?></strong>
+                            <?php if ($http !== ''): ?><span class="badge bg-light text-dark border"><?php echo app_html($http); ?></span><?php endif; ?>
+                        </div>
+                        <div class="d-flex flex-wrap justify-content-between gap-1 text-muted mt-1">
+                            <span><?php echo app_html((string) ($entry['client_label'] ?? '')); ?></span>
+                            <span><?php echo app_html((string) ($entry['created_at'] ?? '')); ?></span>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+                <p class="mb-0 text-muted">401 は未認証、403 は処理の拒否を示します。失効の記録だけでは操作した人を特定できません。</p>
+            <?php endif; ?>
+        </div>
+    </details>
+    <?php
+}
+
 /** @param array<string,mixed> $state */
 function account_security_activity_render(array $state): void
 {
@@ -416,6 +517,9 @@ function account_security_activity_render(array $state): void
     $auditEvents = isset($state['audit_events']) && is_array($state['audit_events']) ? $state['audit_events'] : [];
     ?>
         <div class="mt-3" data-account-security-activity>
+            <?php if ($auditAvailable && array_key_exists('session_diagnostics', $state)) {
+                account_security_diagnostics_render($state['session_diagnostics']);
+            } ?>
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                 <strong>Security Activity</strong>
                 <span class="small text-muted">最近<?php echo defined('AUTH_AUDIT_LOG_LIST_LIMIT') ? (int) AUTH_AUDIT_LOG_LIST_LIMIT : 20; ?>件</span>
