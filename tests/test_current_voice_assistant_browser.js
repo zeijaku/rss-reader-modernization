@@ -12,7 +12,7 @@ for(const [uid,tab,expected] of [[null,0,[false,false]],[2,0,[true,false]],[7,3,
     assert.deepEqual(v,expected);
 }
 function navbar(enabled){
-    const php="const SESSION_IDLE_TIMEOUT=3600,SESSION_ABSOLUTE_TIMEOUT=7200; $_SESSION=['last_activity'=>time(),'authenticated_at'=>time()]; function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');} $showVoiceAssistant=$argv[1]==='1'; $currentUserId=2; $navbarBackground='dark';$navbarScheme='dark';$currentViewName='長いダッシュボードの名前';$ui=[];for($i=1;$i<=4;$i++){$ui['conf_style_navlink'.$i]='';} eval('?>'.stream_get_contents(STDIN));";
+    const php="function auth_session_registry_expiry_timestamp($at){return $at+3600;} function app_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');} $showVoiceAssistant=$argv[1]==='1'; $currentUserId=2; $navbarBackground='dark';$navbarScheme='dark';$currentViewName='長いダッシュボードの名前';$ui=[];for($i=1;$i<=4;$i++){$ui['conf_style_navlink'.$i]='';} eval('?>'.stream_get_contents(STDIN));";
     return execFileSync('php',['-r',php,enabled?'1':'0'],{input:source,encoding:'utf8'});
 }
 const markup=navbar(true);

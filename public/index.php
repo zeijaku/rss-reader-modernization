@@ -472,12 +472,7 @@ function search_feed_form_fields(string $prefix): string
 <!-- voice-assistant:begin -->
 <?php
 // A conservative snapshot. Standby must never refresh the server session.
-$standbySeconds = isset($_SESSION['last_activity'], $_SESSION['authenticated_at'])
-    && defined('SESSION_IDLE_TIMEOUT') && defined('SESSION_ABSOLUTE_TIMEOUT')
-    ? max(0, min(
-        (int) $_SESSION['last_activity'] + SESSION_IDLE_TIMEOUT,
-        (int) $_SESSION['authenticated_at'] + SESSION_ABSOLUTE_TIMEOUT
-    ) - time() - 1) : 0;
+$standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER['REQUEST_TIME'] ?? 0)) - time() - 1);
 ?>
 <button type="button" data-voice-standby-quick class="btn btn-sm btn-danger position-fixed bottom-0 start-0 m-2 z-3" hidden>マイク待機を停止</button>
 <div class="modal fade voice-assistant-modal" id="voiceAssistantModal" data-voice-owner="<?php echo app_html((string) $currentUserId); ?>" tabindex="-1" aria-labelledby="voiceAssistantTitle" aria-hidden="true">
