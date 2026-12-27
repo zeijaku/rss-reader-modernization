@@ -45,6 +45,67 @@
     let countdown=null;
     // One explicitly requested foreground turn. The detector remains independent.
     const wakeTest=get('wake-test'),wakeStatus=get('wake-status');
+    const wakeQuietMs=100;
+    const wakeCue=get('wake-cue'),wakeTiming=get('wake-timing');
+    // Keep this preference independent of stored speech consent and automation.
+    if(wakeCue&&/^[1-9]\d{0,19}$/.test(modal.dataset.voiceOwner)){
+        const key='iguguru.skynet.cue.v1.'+modal.dataset.voiceOwner;
+        try{wakeCue.checked=window.localStorage.getItem(key)!=='off';}catch(ignore){}
+        wakeCue.addEventListener('change',()=>{
+            try{window.localStorage.setItem(key,wakeCue.checked?'on':'off');}catch(ignore){}
+        });
+    }
+    function playCue(ctx){
+        // Never queue an audible signal for later if playback is suspended.
+        if(!ctx||ctx.state!=='running')return;
+        let tone,gain;
+        const disconnect=()=>{
+            try{tone?.disconnect();gain?.disconnect();}catch(ignore){}
+            tone=gain=null;
+        };
+        try{
+            tone=ctx.createOscillator();
+            gain=ctx.createGain();
+            const at=ctx.currentTime;
+            tone.frequency.value=880;
+            gain.gain.setValueAtTime(0,at);
+            gain.gain.linearRampToValueAtTime(0.06*prefs().volume,at+0.008);
+            gain.gain.linearRampToValueAtTime(0,at+0.065);
+            tone.connect(gain).connect(ctx.destination);
+            tone.onended=disconnect;
+            tone.start(at);
+            tone.stop(at+0.07);
+            return disconnect;
+        }catch(ignore){disconnect();}
+    }
+    function questionCallbacks(ctx,ended,callbacks,live){
+        const requested=performance.now();
+        const where=callbacks.standbySignal?'別タブ':'このタブ';
+        let disconnect;
+        if(wakeTiming)wakeTiming.hidden=true;
+        function timing(at,event,note){
+            if(!wakeTiming)return;
+            const total=Math.round(at-ended),wait=Math.round(requested-ended);
+            wakeTiming.textContent=where+'・返事終了から'+event+'まで '+total+' ms（待機 '+wait+' ms、起動 '+(total-wait)+' ms）'+note;
+            wakeTiming.hidden=false;
+        }
+        return {...callbacks,
+            onState(next){
+                if(next.state==='LISTENING'&&live())timing(performance.now(),'認識開始','・音声取得の通知なし');
+                callbacks.onState?.(next);
+            },
+            onAudioStart(){
+                if(!live())return;
+                const at=performance.now();
+                if(wakeCue?.checked)disconnect=playCue(ctx);
+                timing(at,'受付開始',!wakeCue?.checked?'・受付音オフ':disconnect?'':'・受付音を再生できません');
+            },
+            onComplete(done){
+                disconnect?.();
+                callbacks.onComplete(done);
+            }
+        };
+    }
     const standby=window.IGuguruVoiceStandby;
     standby?.bind(prefs,{
         sessionConsent:true,
@@ -86,7 +147,7 @@
             focused?.matches('input,textarea,select,[role="textbox"]')||focused?.isContentEditable||
             audio.state().state!=='IDLE'||audio.nativeSpeechBusy();
     }
-    async function openForWake(valid,fresh){
+    async function openForWake(valid,fresh,ctx){
         if(!fresh()||wake)return;
         if(!visible){
             if(dashboardBusy()||!window.bootstrap?.Modal)return '入力や画面操作が終わってから、もう一度呼びかけてください。';
@@ -110,11 +171,11 @@
         if(!fresh()||!visible||wake)return;
         const blocked=wakeUnavailable(true);
         if(blocked)return blocked;
-        void tryWake(valid);
+        void tryWake(valid,ctx);
     }
     // Hidden turns use the same native engines, parser and read adapters.
     // No Bootstrap panel, draft, persisted consent or dialogue mutation.
-    async function backgroundQuestion(signal){
+    async function backgroundQuestion(signal,ctx){
         const p=prefs(),owner=modal.dataset.voiceOwner;
         const live=()=>standby.allows(signal)&&modal.isConnected&&modal.dataset.voiceOwner===owner;
         if(!live()||!p.enabled||!p.volume||p.recognitionMode==='off'||wake||own||execution||pendingVoice||
@@ -126,6 +187,7 @@
             const at=performance.now();
             if(await rec.checkLocal(signal)!=='available'||performance.now()-at>1500)return '端末内認識を確認してください。';
         }
+        let ended;
         function perform(text){
             return new Promise(resolve=>{
                 if(!live()){resolve(null);return;}
@@ -138,7 +200,7 @@
                 };
                 signal.addEventListener('abort',abort,{once:true});
                 const options={standbySignal:signal,onComplete};
-                const accepted=listen?rec.start({...options,mode:'command',recognitionMode:local?'local':'standard',silenceMs:p.silenceMs}):
+                const accepted=listen?rec.start({...questionCallbacks(ctx,ended,options,live),mode:'command',recognitionMode:local?'local':'standard',silenceMs:p.silenceMs}):
                     synth.speak(text,{...options,localOnly:p.localOnly,voiceURI:p.voiceURI,rate:p.rate,pitch:p.pitch,volume:p.volume});
                 if(!accepted.ok){onComplete(null);return;}
                 id=accepted.sessionId;
@@ -161,7 +223,8 @@
             });
         }
         const greeting=await say('はい、何でしょうか？');
-        if(greeting||!await wait(300))return greeting;
+        ended=performance.now();
+        if(greeting||!await wait(wakeQuietMs))return greeting;
         const heard=await perform();
         if(!live())return;
         if(heard?.outcome!=='success'){
@@ -191,6 +254,9 @@
         if(!turn||wake!==turn)return;
         wake=null;
         window.clearTimeout(turn.delay);
+        if(!turn.valid&&turn.ctx){
+            try{turn.ctx.close().catch(()=>{});}catch(ignore){}
+        }
         document.removeEventListener('submit',logoutWake,true);
         window.jQuery?.(document).off('ajaxError.skynet',authWake);
         turn.release?.();
@@ -225,9 +291,17 @@
             });
         }
     }
-    async function tryWake(valid=null){
+    async function tryWake(valid=null,ctx=null){
         if(wake||wakeUnavailable(!!valid)||(valid&&!valid()))return;
-        const turn={valid,delay:null,mode:recognitionPreference(),owner:modal.dataset.voiceOwner,at:window.performance.now()};
+        const turn={valid,ctx,delay:null,mode:recognitionPreference(),owner:modal.dataset.voiceOwner,at:window.performance.now()};
+        // Standby reuses its unlocked context. Only a trusted button trial
+        // needs a temporary output context of its own.
+        if(!valid&&wakeCue?.checked&&window.AudioContext){
+            try{
+                turn.ctx=new window.AudioContext();
+                turn.ctx.resume().catch(()=>{});
+            }catch(ignore){}
+        }
         wake=turn;refreshWake();
         document.addEventListener('submit',logoutWake,true);
         window.jQuery?.(document).on('ajaxError.skynet',authWake);
@@ -255,6 +329,7 @@
         if(!turn||wake!==turn)return;
         // Leave a short quiet interval after native synthesis has actually stopped.
         const ended=window.performance.now();
+        turn.ended=ended;
         turn.delay=window.setTimeout(()=>{
             if(wake!==turn)return;
             turn.delay=null;
@@ -263,7 +338,7 @@
                 notice='状態が変わったため質問の受付を中止しました。';endWake(turn);
             }else begin('recognition',turn.mode==='standard'?'standard':'local');
             refresh();
-        },300);
+        },wakeQuietMs);
         refresh();
     }
     function cancelCountdown(message){
@@ -575,8 +650,13 @@
                 refresh();
             }
         };
+        const turn=wake;
+        const listener=kind==='recognition'&&turn
+            ?questionCallbacks(turn.ctx,turn.ended,callbacks,()=>wake===turn&&own===operation&&visible&&!document.hidden&&
+                turn.owner===modal.dataset.voiceOwner&&(!turn.valid||turn.valid()))
+            :callbacks;
         const accepted=kind==='recognition'
-            ?rec.start({...callbacks,mode:'command',recognitionMode:recognition,silenceMs:operation.auto?prefs().silenceMs:0,onInterim(partial){
+            ?rec.start({...listener,mode:'command',recognitionMode:recognition,silenceMs:operation.auto?prefs().silenceMs:0,onInterim(partial){
                 if(visible&&own===operation&&operation.id===partial.sessionId)
                     interim.textContent=[partial.final,partial.interim].filter(Boolean).join(' ');
             }})

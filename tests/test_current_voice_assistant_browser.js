@@ -700,12 +700,14 @@ async function verifyWakeWorker(){
         // The same dictation path is used by the GPT Widget.
         await other.evaluate(()=>IGuguruVoiceEngine.start({mode:'dictation'}));
         await listening(other);
+        assert(!await other.evaluate(()=>!!rec.onaudiostart),'no cue on GPT dictation');
         assert(await released(),'release before dictation in another tab');
         await other.evaluate(()=>IGuguruVoiceEngine.abort());
         await live();
         await owner.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
         if(!await control('consent').isChecked())await owner.locator('label[for="voiceAssistantConsent"]').click();
         await control('start').click();await listening(owner);
+        assert(!await owner.evaluate(()=>!!rec.onaudiostart),'no cue on ordinary recognition');
         assert(await released(),'release before ordinary recognition');
         await control('cancel').click();await live();
         await control('wake-test').click();
@@ -823,8 +825,19 @@ async function verifyWakeWorker(){
         const handsFree=await makeTab(true);
         const hf=name=>handsFree.locator('[data-voice-'+name+']');
         await handsFree.evaluate(()=>{
+            window.cues=0;
+            window.delays=[];
+            const schedule=window.setTimeout.bind(window);
+            window.setTimeout=(fn,ms,...args)=>{delays.push(ms);return schedule(fn,ms,...args);};
             window.AudioContext=class{
                 sampleRate=48000;
+                state='running';currentTime=1;
+                createOscillator(){
+                    return {frequency:{},connect:n=>n,start(){window.cues++;},stop(){},disconnect(){}};
+                }
+                createGain(){
+                    return {gain:{setValueAtTime(){},linearRampToValueAtTime(){}},connect(){},disconnect(){}};
+                }
                 audioWorklet={addModule:async()=>{}};
                 async resume(){}
                 async close(){}
@@ -840,6 +853,9 @@ async function verifyWakeWorker(){
             };
         });
         await hf('skynet').locator('summary').click();
+        const cue=hf('wake-cue'),timing=hf('wake-timing');
+        assert(await cue.isChecked());
+        assert(await timing.isHidden());
         assert(await hf('standby-arm').isDisabled());
         await hf('standby-profile').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from('{}')});
         await hf('standby-arm').click();
@@ -851,8 +867,14 @@ async function verifyWakeWorker(){
         assert(!await hf('consent').isChecked());
         assert(!await hf('auto-submit').isChecked());
         assert(!await hf('auto-speak').isChecked());
-        await handsFree.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+        await handsFree.evaluate(()=>{delays.length=0;speechSynthesis.speaking=false;window.utterance.onend();});
         await listening(handsFree);
+        assert(await handsFree.evaluate(()=>delays.includes(100)&&!delays.includes(300)),'foreground quiet interval');
+        assert.equal(await handsFree.evaluate(()=>cues),0,'service start alone is not capture');
+        assert.match(await timing.textContent(),/音声取得の通知なし/);
+        await handsFree.evaluate(()=>{rec.onaudiostart();rec.onaudiostart();});
+        assert.equal(await handsFree.evaluate(()=>cues),1);
+        assert.match(await timing.textContent(),/このタブ・返事終了から受付開始まで \d+ ms（待機 \d+ ms、起動 \d+ ms）/);
         await hf('standby-stop').click();
         await handsFree.waitForFunction(()=>IGuguruVoiceAudio.state().state==='IDLE');
         assert.equal(await hf('standby-profile').evaluate(el=>el.files.length),0);
@@ -892,10 +914,14 @@ async function verifyWakeWorker(){
             await handsFree.waitForFunction(()=>speechSynthesis.speaking);
             assert.equal(await handsFree.evaluate(()=>voicePanelPhase),'hidden');
             assert.equal(await handsFree.evaluate(()=>tracks.at(-1).readyState),'ended');
-            await handsFree.evaluate(()=>{speechSynthesis.speaking=false;window.utterance.onend();});
+            await handsFree.evaluate(()=>{delays.length=0;speechSynthesis.speaking=false;window.utterance.onend();});
             await listening(handsFree);
+            assert(await handsFree.evaluate(()=>delays.includes(100)&&!delays.includes(300)),'hidden quiet interval');
         };
         await hiddenQuestion();
+        await handsFree.evaluate(()=>rec.onaudiostart());
+        assert.equal(await handsFree.evaluate(()=>cues),2,'hidden question also signals readiness');
+        assert.match(await timing.textContent(),/別タブ・返事終了から受付開始まで/);
         await handsFree.evaluate(()=>rec.stop());
         await handsFree.waitForFunction(()=>speechSynthesis.speaking,null,{timeout:8500});
         assert.match(await handsFree.evaluate(()=>utterance.text),/最高気温 18度/);
@@ -905,7 +931,19 @@ async function verifyWakeWorker(){
         assert.equal(await hf('result').inputValue(),'');
         assert.equal(await handsFree.evaluate(()=>IGuguruVoiceEngine.start({mode:'dictation'}).code),'page-hidden');
         assert.equal(await handsFree.evaluate(()=>IGuguruVoiceSynthesis.speak('test',{standbySignal:new AbortController().signal}).code),'page-hidden');
+        await showAgain();
+        await handsFree.locator('[data-voice-open]:visible').click();
+        await handsFree.waitForFunction(()=>voicePanelPhase==='shown');
+        await hf('skynet').locator('summary').click();
+        await cue.uncheck();
+        assert.equal(await handsFree.evaluate(()=>localStorage.getItem('iguguru.skynet.cue.v1.2')),'off');
+        assert.equal(await handsFree.evaluate(()=>localStorage.getItem('iguguru.voice.settings.v1.2')),null);
+        await handsFree.locator('#voiceAssistantModal .btn-close').click();
+        await handsFree.waitForFunction(()=>voicePanelPhase==='hidden');
         await hiddenQuestion();
+        await handsFree.evaluate(()=>rec.onaudiostart());
+        assert.equal(await handsFree.evaluate(()=>cues),2,'muted without stopping standby');
+        assert.match(await timing.textContent(),/受付音オフ/);
         await showAgain();
         await hf('standby-quick').click();
         await handsFree.waitForFunction(()=>IGuguruVoiceAudio.state().state==='IDLE');

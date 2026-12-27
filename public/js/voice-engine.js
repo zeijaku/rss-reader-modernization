@@ -220,10 +220,29 @@
             discarded:false, reported:false, outcome:null, code:null, final:[], timer:null, deadline:null,
             silenceMs,silenceTimer:null,hasInterim:false,awaitingResult:false,heardSpeech:false,speechBaseline:'',
             callbacks:{onState:opts.onState,onInterim:opts.onInterim,onComplete:opts.onComplete}};
+        // Only requested by a wake question. Capture and service start can
+        // arrive in either order. Never signal readiness on a timer alone.
+        let captured=false;
+        function reportCapture(){
+            if(!captured||active!==s||s.discarded||s.state!=='LISTENING'||s.heardSpeech||s.hasInterim)return;
+            notify(s,'onAudioStart',{sessionId:s.id});
+            s.callbacks.onAudioStart=null;
+        }
+        if(mode==='command'&&typeof opts.onAudioStart==='function'){
+            s.callbacks.onAudioStart=opts.onAudioStart;
+            const capture=()=>{
+                if(captured||!s.invoked||!eventAllowed(s)||s.discarded)return;
+                captured=true;
+                reportCapture();
+            };
+            // A missing optional event must not strand the recognition lease.
+            try{rec.onaudiostart=capture;}catch(ignore){}
+        }
         rec.onstart = function () {
             if (!eventAllowed(s) || s.discarded || s.state !== 'STARTING') return;
             watch(s,limits[s.mode],function () { discard(s,'error','recognition-timeout'); });
             transition(s,'LISTENING');
+            reportCapture();
         };
         // Speech boundary events, not PCM sampling or a second microphone.
         // Native onend may arrive before the configurable grace timer.

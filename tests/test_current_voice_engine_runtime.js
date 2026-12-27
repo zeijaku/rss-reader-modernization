@@ -35,6 +35,27 @@ async function runTests(load) {
         const f=fixture(opts);check(f.engine.capability().code===code,code+' capability');check(f.begin().code===code&&f.instances.length===0,code+' start blocked');
     }
     {
+        const f=fixture(),ready=[];
+        const start=extra=>f.begin({onAudioStart:v=>ready.push(v.sessionId),...extra});
+        const first=start(),r=f.instances[0];
+        r.onaudiostart();check(!ready.length,'capture alone is not ready');
+        r.onstart();r.onaudiostart();r.onstart();
+        check(ready.length===1&&ready[0]===first.sessionId,'capture before start signals exactly once');
+        r.onend();
+        const second=start(),n=f.instances[1];
+        n.onstart();f.advance(400);check(ready.length===1,'no synthetic readiness on a timer');
+        n.onaudiostart();n.onaudiostart();
+        check(ready.length===2&&ready[1]===second.sessionId,'start before capture signals exactly once');
+        n.onend();
+        start();const stopped=f.instances[2];stopped.onstart();f.engine.abort();stopped.onaudiostart();stopped.onend();
+        start();const late=f.instances[3];late.onstart();stopped.onaudiostart();
+        late.result(['JRは動いてる',true]);late.onaudiostart();late.onend();
+        check(ready.length===2&&f.results.at(-1).transcript==='JRは動いてる','no late cue over speech or after cancellation');
+        start({mode:'dictation'});const gpt=f.instances[4];
+        check(!gpt.onaudiostart,'GPT dictation never subscribes to wake capture');gpt.onstart();gpt.onend();
+        f.begin();check(!f.instances[5].onaudiostart,'ordinary command has no wake callback');
+    }
+    {
         const f=fixture({standard:true});check(f.engine.capability().available,'standard constructor');check(f.begin({mode:'other'}).code==='invalid-mode','invalid mode');
         check(f.begin().ok,'start accepted');const r=f.instances[0];check(r.lang==='ja-JP'&&!r.continuous&&r.interimResults&&r.maxAlternatives===1,'Japanese command options');
         check(f.engine.state().state==='STARTING'&&f.begin().code==='busy','start ownership');check(!f.engine.stop(),'stop while starting rejected');

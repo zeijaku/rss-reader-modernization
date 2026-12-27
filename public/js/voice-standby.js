@@ -25,6 +25,7 @@
     const profile=get('profile'),arm=get('arm'),script=document.currentScript;
     const background=get('background');
     const setup=panel.querySelector('[data-voice-skynet]');
+    const configuration=get('configuration')||setup;
     const asset=name=>new URL(name+new URL(script.src).search,script.src).href;
     const audioLock='iguguru.skynet.audio';
     const lifetime=Number(panel.dataset.standbySeconds)*1000;
@@ -33,7 +34,7 @@
     function show(message,paused=false){
         const listening=!!current?.detector;
         if(setup&&!profile.disabled){
-            setup.hidden=!!current;
+            configuration.hidden=!!current;
             arm.disabled=!!current||!profile.files.length;
         }
         start.hidden=!!current;
@@ -174,7 +175,7 @@
                 if(!lock||!allows(signal)||!document.hidden||performance.timeOrigin+performance.now()-at>1500)return;
                 // A capability probe may outlive a foreground interruption.
                 const cancelled=new Promise(resolve=>signal.addEventListener('abort',()=>resolve(''),{once:true}));
-                s.note=await Promise.race([s.detector.background(signal),cancelled])||'';
+                s.note=await Promise.race([s.detector.background(signal,s.ctx),cancelled])||'';
             });
         }catch(ignore){s.note='別タブでの音声処理を開始できませんでした。';}
         finally{
@@ -230,7 +231,7 @@
                 s.opening=true;
                 const fresh=()=>live(s)&&!document.hidden&&data.at>=s.visibilitySince&&
                     data.id===s.capture?.id&&performance.timeOrigin+performance.now()-data.at<1500;
-                s.detector.detected(()=>live(s),fresh).then(reason=>{
+                s.detector.detected(()=>live(s),fresh,s.ctx).then(reason=>{
                     if(reason&&live(s)&&s.capture?.id===data.id)show('検出 '+s.hits+' 回。'+reason);
                 }).catch(fail).finally(()=>{s.opening=false;});
             };
