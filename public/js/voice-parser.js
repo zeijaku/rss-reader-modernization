@@ -19,7 +19,8 @@
         "today": [
           "今日",
           "本日",
-          "きょう"
+          "きょう",
+          "ほんじつ"
         ],
         "tomorrow": [
           "明日",
@@ -29,7 +30,9 @@
         "now": [
           "現在",
           "今",
-          "いま"
+          "いま",
+          "今現在",
+          "ただいま"
         ]
       },
       "fillers": [
@@ -66,7 +69,11 @@
           "天気予報",
           "気象情報",
           "weather",
-          "ウェザー"
+          "ウェザー",
+          "お天気",
+          "お天気予報",
+          "てんき",
+          "おてんき"
         ],
         "traffic": [
           "交通情報",
@@ -74,42 +81,57 @@
           "運行状況",
           "電車の状況",
           "traffic",
-          "トラフィック"
+          "トラフィック",
+          "運行",
+          "運行の状況",
+          "運転状況"
         ],
         "disaster": [
           "災害情報",
           "防災情報",
           "災害の状況",
           "disaster",
-          "ディザスター"
+          "ディザスター",
+          "災害の情報",
+          "防災の情報"
         ],
         "calendar": [
           "予定",
           "スケジュール",
           "calendar",
-          "カレンダー"
+          "カレンダー",
+          "よてい",
+          "予定表"
         ],
         "task": [
           "タスク",
           "task",
           "未完了タスク",
-          "やるべきこと"
+          "やるべきこと",
+          "やること",
+          "やる事"
         ],
         "mail": [
           "未読メール",
           "メールの未読件数",
-          "未読件数"
+          "未読件数",
+          "未読のメール",
+          "未読のメール件数"
         ],
         "feed": [
           "新着記事",
           "新着rss",
-          "rssの新着"
+          "rssの新着",
+          "新着の記事",
+          "rss新着",
+          "rssの新着記事"
         ],
         "stock": [
           "保存した記事",
           "保存記事",
           "stock",
-          "ストック"
+          "ストック",
+          "ストックした記事"
         ]
       },
       "metricAliases": {
@@ -119,7 +141,11 @@
           "最低気温"
         ],
         "precipitation": [
-          "降水確率"
+          "降水確率",
+          "雨の確率",
+          "降水情報",
+          "雨の予報",
+          "雨の状況"
         ]
       },
       "queryParticles": [
@@ -127,7 +153,9 @@
         "って",
         "は",
         "が",
-        "について"
+        "について",
+        "なんだけど",
+        "なんですが"
       ],
       "queryExpressions": [
         "どうなっている",
@@ -160,7 +188,38 @@
         "確認してもらえますか",
         "確認してくれますか",
         "どうなの",
-        "どうですか"
+        "どうですか",
+        "どう",
+        "どうだろう",
+        "どうなんだろう",
+        "どうなっていますか",
+        "どうなってますか",
+        "どうなってるか教えて",
+        "どうなる",
+        "どうなるの",
+        "どうなりそう",
+        "どうなりそうですか",
+        "教えてよ",
+        "教えてくれます",
+        "教えてくださいな",
+        "確認したい",
+        "確認したいです",
+        "調べて",
+        "調べてください",
+        "聞きたい",
+        "知りたいんだけど",
+        "お願い",
+        "お願いします",
+        "どうなりそうかな",
+        "どうなってんの",
+        "どうなってるんだろう",
+        "どんな感じ",
+        "どんな感じですか",
+        "どうなってます",
+        "どうなるか教えて",
+        "確認できる",
+        "確認できますか",
+        "教えてほしいんだけど"
       ],
       "actions": {
         "refresh": [
@@ -192,7 +251,27 @@
         "げいびせん": "芸備線",
         "広島電鉄": "広島電鉄",
         "広電": "広島電鉄",
-        "アストラムライン": "アストラムライン"
+        "アストラムライン": "アストラムライン",
+        "jr": "jr西日本",
+        "jr西日本": "jr西日本",
+        "ジェイアール": "jr西日本",
+        "ジェーアール": "jr西日本",
+        "じぇいあーる": "jr西日本",
+        "ジェイアール西日本": "jr西日本",
+        "ひろでん": "広島電鉄",
+        "ヒロデン": "広島電鉄",
+        "市電": "広島電鉄",
+        "路面電車": "広島電鉄",
+        "広電の電車": "広島電鉄",
+        "広電電車": "広島電鉄",
+        "広電の市電": "広島電鉄",
+        "広電バス": "広電バス",
+        "ひろでんバス": "広電バス",
+        "広島電鉄バス": "広電バス",
+        "広電のバス": "広電バス",
+        "広島電鉄のバス": "広電バス",
+        "広島電鉄の電車": "広島電鉄",
+        "じぇーあーる": "jr西日本"
       },
       "labels": {
         "weather": "天気",
@@ -204,15 +283,81 @@
         "feed": "rss新着",
         "memo": "メモ",
         "stock": "保存記事"
+      },
+      "readPrefixes": [
+        "ちょっと",
+        "えっと",
+        "えーと",
+        "ねぇ",
+        "ねえねえ",
+        "あのね",
+        "あのさ",
+        "もしもし"
+      ],
+      "trafficMetrics": {
+        "delay": [
+          "遅れ",
+          "遅延",
+          "遅延情報",
+          "遅延状況",
+          "遅れの情報",
+          "ダイヤの乱れ"
+        ],
+        "suspension": [
+          "運休",
+          "運休情報",
+          "運休状況",
+          "運転見合わせ"
+        ]
       }
     });
     // voice-dictionary:end
     const {widgetAliases,routeAliases,labels}=dictionary;
     const day='('+alternatives(Object.values(dictionary.periods).flat())+')';
     const period=value=>Object.keys(dictionary.periods).find(k=>dictionary.periods[k].includes(value))||'today';
-    const join='(?:の|は|って|が)?';
-    const ending='(?:(?:'+alternatives(dictionary.queryParticles)+')?(?:'+alternatives(dictionary.queryExpressions)+'))';
-    const queryEnd='(?:を(?:教えて(?:ください)?|確認して(?:ください)?|知りたい)|は(?:どう|どうですか|どうなっていますか)?|について教えて(?:ください)?|ですか)?';
+    // Question vocabulary is compiled once. Only the existing, explicit
+    // action grammar can produce a mutation or a navigation command.
+    const fillerWithPause=new RegExp('^(?:'+alternatives(dictionary.fillers)+')[、,]','u');
+    const leading=new RegExp('^(?:'+alternatives([...dictionary.fillers,...dictionary.readPrefixes])+')[、,]?','u');
+    const datePrefix=new RegExp('^'+day+'(?:の|は|って|が)?[、,]?','u');
+    const requestTail=new RegExp('(?:'+alternatives(dictionary.queryParticles)+')?[、,]?(?:まとめて)?(?:'+alternatives(dictionary.queryExpressions)+')$','u');
+    const subjects=new Map();
+    function register(target,words,metric=null){
+        for(const word of words)subjects.set(word,{target,metric});
+    }
+    for(const [target,words] of Object.entries(dictionary.queryAliases))register(target,words);
+    for(const [metric,words] of Object.entries(dictionary.metricAliases))register('weather',words,metric);
+    for(const [metric,words] of Object.entries(dictionary.trafficMetrics))register('traffic',words,metric);
+    const modes=new Map([['電車','rail'],['列車','rail'],['鉄道','rail'],['バス','bus']]);
+    const names=new RegExp('^('+alternatives([...subjects.keys()])+')','u');
+    const services=[...modes.keys(),...Object.keys(routeAliases)];
+    const service=new RegExp('^('+alternatives(services)+')','u');
+    const dateAfterTopic=new RegExp('^('+alternatives([...subjects.keys(),...services])+')(?:は|って)[、,]?'+day+'(?:の|は|って|が)?[、,]?','u');
+    const countTargets=['calendar','task','mail','feed','stock'];
+    const weatherNouns=new Map([['傘の必要性','umbrella'],['寒さ','cold'],['暑さ','heat']]);
+    function serviceName(body){
+        const selected=service.exec(body)?.[1];
+        if(!selected)return null;
+        const rest=body.slice(selected.length);
+        if(routeAliases[selected]==='jr西日本'){
+            const line=rest.replace(/^の/u,'');
+            const alias=service.exec(line)?.[1];
+            if(['山陽本線','呉線','可部線','芸備線'].includes(routeAliases[alias]))
+                return {selected:alias,rest:line.slice(alias.length)};
+        }
+        return {selected,rest};
+    }
+    function readBody(n){
+        // Allow a short spoken introduction, never arbitrary ignored words.
+        return n.replace(leading,'').replace(leading,'');
+    }
+    function readFrame(text){
+        const first=datePrefix.exec(text);
+        if(first)return {when:period(first[1]),body:text.slice(first[0].length)};
+        const after=dateAfterTopic.exec(text);
+        if(after)return {when:period(after[2]),body:after[1]+text.slice(after[0].length)};
+        return {when:null,body:text};
+    }
     function match(text,pattern){return new RegExp('^(?:'+pattern+')$','u').exec(text);}
     function normalize(text){
         // Do not erase command separators, line breaks or invisible control marks.
@@ -223,73 +368,58 @@
         const raw=typeof value==='string'?value:'';
         const fail=(code,normalized='')=>({schema:1,ok:false,code,raw,normalized});
         if(!prepared?.ok)return fail(prepared?.code||'invalid-text');
-        const n=normalize(prepared.text).replace(new RegExp('^(?:'+alternatives(dictionary.fillers)+')[、,]','u'),'');
+        const n=normalize(prepared.text).replace(fillerWithPause,'');
         if(!n)return fail('empty-text',n);
         if(/[\r\n\u2028\u2029\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(n))return fail('ambiguous',n);
         if(/(?:しないで|しなくて|しない|するな|ではなく|じゃなく|ではない|じゃない|不要|やめて|取り消|キャンセル|禁止|なければ|なかったら|ないで|なくて)/u.test(n))return fail('negated',n);
-        if(/[、,。;；\/?！!「」『』"“”]/u.test(n)||/(?:そして|それから|その後|ついでに|もしくは|または|かつ|および|同時に|両方)/u.test(n))return fail('ambiguous',n);
-        const queries=classifyMultiple(n);
-        if(queries)return {schema:2,ok:true,raw,normalized:n,intent:'multi.query',target:'multiple',params:{queries}};
+        if(/[。;；\/?！!「」『』"“”]/u.test(n)||/(?:そして|それから|その後|ついでに|もしくは|または|かつ|および|同時に|両方)/u.test(n))return fail('ambiguous',n);
+        const action=classifyAction(n);
+        if(action)return {schema:1,ok:true,raw,normalized:n,...action};
+        const body=readBody(n);
+        const tail=requestTail.exec(body);
+        const core=tail?body.slice(0,tail.index):body;
+        if(core.includes('と')){
+            const question=!tail&&/(?:は|って)$/u.test(core);
+            const queries=classifyMultiple(question?core.replace(/(?:は|って)$/u,''):core,!!tail||question);
+            if(queries)return {schema:2,ok:true,raw,normalized:n,intent:'multi.query',target:'multiple',params:{queries}};
+        }
         if(n.includes('まとめて'))return fail('ambiguous',n);
-        const result=classify(n);
-        return result.intent?{schema:1,ok:true,raw,normalized:n,...result}:fail(result.code,n);
+        const {body:topic,when}=readFrame(core);
+        const result=readQuestion(topic,when,false);
+        if(result)return {schema:1,ok:true,raw,normalized:n,...result};
+        if(/[、,]/u.test(n))return fail('ambiguous',n);
+        if(/^(?:週|来週|朝|午前|午後|昼|夕方|晩|夜)/u.test(topic))return fail('unsupported-time',n);
+        return fail('unsupported',n);
     }
-    // Read-only coordinated noun phrases, with a single explicit query suffix.
-    // Do not split arbitrary sentences into independently executable actions.
-    function classifyMultiple(n){
-        if(!n.includes('と'))return null;
-        const suffix=new RegExp('(?:'+alternatives(dictionary.queryParticles)+')?(?:まとめて)?(?:'+alternatives(dictionary.queryExpressions)+')$','u');
-        const tail=suffix.exec(n);
-        if(!tail)return null;
-        const parts=n.slice(0,tail.index).split('と');
+    // Share the same topic and period constraints with individual questions.
+    // Coordinated reads accept noun phrases only, with one explicit request.
+    function classifyMultiple(core,requested){
+        const parts=core.split(/と(?!と)/u);
         if(parts.length<2||parts.length>3||parts.some(v=>!v))return null;
-        const datePrefix=new RegExp('^'+day+'(?:の|は|って|が)?','u');
-        const routeNames=alternatives(Object.keys(routeAliases));
-        const trafficNoun='(?:(?:電車|鉄道|列車|バス|'+routeNames+')(?:の|は)?)?(?:運行情報|運行状況|交通情報|遅延情報|遅延状況|運休情報|運休状況)';
-        const weatherNouns=[...dictionary.queryAliases.weather,...Object.values(dictionary.metricAliases).flat(),'雨の予報','雨の状況','降水情報','傘の必要性','寒さ','暑さ'];
+        const frames=parts.map(readFrame);
+        const routes=frames.map(frame=>serviceName(frame.body));
+        // The last service may supply one shared predicate, as in
+        // "JRと広電は遅れてる？". Other lists require an explicit request.
+        const shared=routes.slice(0,-1).every(r=>r?.rest==='')&&!!routes.at(-1)?.rest;
+        if(!requested&&!shared)return null;
         const queries=[];
         let inherited=null;
-        for(const part of parts){
-            const date=datePrefix.exec(part);
-            const noun=date?part.slice(date[0].length):part;
-            const explicit=date?period(date[1]):null;
-            if(explicit)inherited=explicit;
-            const when=explicit||inherited||'today';
-            const prefix={today:'今日の',tomorrow:'明日の',now:'現在の'}[when];
-            let item;
-            if(weatherNouns.includes(noun)){
-                const canonical={傘の必要性:'傘は必要',寒さ:'寒い',暑さ:'暑い'}[noun]||noun;
-                item=classify(prefix+canonical);
-                if(noun==='雨の予報'||noun==='雨の状況')item=classify(prefix+'雨が降る');
-            }else if(dictionary.queryAliases.traffic.includes(noun)||match(noun,trafficNoun)){
-                if(when==='tomorrow')return null;
-                item=classify(noun);
-            }else if(dictionary.queryAliases.disaster.includes(noun)){
-                if(when==='tomorrow')return null;
-                item=classify(noun);
-            }else item=personalQuery(noun,explicit||inherited);
-            if(!item?.intent||!['weather.query','traffic.query','disaster.query','calendar.query','task.query','mail.query','feed.query','stock.query'].includes(item.intent))return null;
-            if(queries.some(v=>JSON.stringify(v)===JSON.stringify(item)))return null;
+        for(const [i,frame] of frames.entries()){
+            inherited=frame.when||inherited;
+            const item=readQuestion(frame.body,inherited,!(shared&&i===frames.length-1));
+            if(!item)return null;
             queries.push(item);
         }
-        return queries;
-    }
-    function personalQuery(noun,when){
-        for(const target of ['calendar','task','mail','feed','stock']){
-            if(!dictionary.queryAliases[target].includes(noun))continue;
-            if(target==='calendar')return {intent:'calendar.query',target,params:{period:when==='tomorrow'?'tomorrow':'today'}};
-            if(target==='task')return {intent:'task.query',target,params:{period:when==='tomorrow'?'tomorrow':when==='today'?'today':'all'}};
-            if(when==='tomorrow')return null;
-            return {intent:target+'.query',target,params:{}};
+        for(let i=queries.length-2;i>=0;i--){
+            if(routes[i]?.rest===''&&queries[i+1].target==='traffic')
+                queries[i].params.metric=queries[i+1].params.metric;
         }
-        return null;
+        return new Set(queries.map(q=>JSON.stringify(q))).size===queries.length?queries:null;
     }
-    // Pure semantic classifier; input validation and result wrapping stay separate.
-    function classify(n){
+    function classifyAction(n){
         const success=(intent,target,params)=>({intent,target,params});
-        const fail=code=>({code});
         // User-facing tab numbers 1–4 are converted to the internal 0–3.
-        let m=match(n,'(?:タブ([1-4一二三四])|第?([1-4一二三四])(?:番目)?のタブ)(?:を(?:開いて|表示して|選択して)|に(?:移動して|切り替えて|切替えて))(?:ください)?');
+        const m=match(n,'(?:タブ([1-4一二三四])|第?([1-4一二三四])(?:番目)?のタブ)(?:を(?:開いて|表示して|選択して)|に(?:移動して|切り替えて|切替えて))(?:ください)?');
         if(m){
             const digit=m[1]||m[2],tabIndex='一二三四'.includes(digit)?'一二三四'.indexOf(digit):Number(digit)-1;
             return success('dashboard.switchTab','dashboard',{tabIndex});
@@ -301,76 +431,100 @@
             if(match(n,named+'(?:を)?(?:'+alternatives(dictionary.actions.show)+')'))
                 return success('widget.show',target,{});
         }
-        for(const target of ['calendar','task','mail','feed','stock']){
-            m=match(n,'(?:'+day+join+')?('+alternatives(dictionary.queryAliases[target])+')(?:'+ending+'|'+queryEnd+'|(?:は|が)?(?:何件(?:ですか)?|何個(?:ですか)?|ある(?:の|かな)?|ありますか))');
-            if(m){
-                const item=personalQuery(m[2],m[1]?period(m[1]):null);
-                if(item)return item;
-            }
-        }
         if(match(n,'(?:メモ|memo)(?:widget|ウィジェット)?(?:を)?(?:'+alternatives(dictionary.actions.show)+')'))
             return success('widget.show','memo',{});
-        // Weather adapter resolves relative days using its forecast timezone,
-        // not the browser clock at parse time.
-        m=match(n,'(?:'+day+'(?:の|は)?)?(天気予報|天気|気温|weather|ウェザー)'+queryEnd);
-        if(m)return success('weather.query','weather',{period:period(m[1]),metric:m[2]==='気温'?'temperature':'forecast'});
-        m=match(n,'(?:'+day+'(?:の|は)?)?(降水確率|雨の予報|雨の状況|降水情報)'+queryEnd);
-        if(m&&period(m[1])!=='now')return success('weather.query','weather',{period:period(m[1]),metric:'precipitation'});
-        m=match(n,'(?:'+day+'(?:の|は)?)?(?:雨(?:は|が)?降る(?:の|かな|か|んですか|ですか)?|雨(?:は|が)?降りますか|雨はいつ降る(?:の|か|ですか)?|雨はいつから(?:降る|降りますか)?)');
-        if(m&&period(m[1])!=='now')return success('weather.query','weather',{period:period(m[1]),metric:'rain'});
-        m=match(n,'(?:'+day+'(?:の|は)?)?(?:傘(?:は|が)?(?:必要(?:ですか|かな|か)?|いる(?:の|かな|か)?|いりますか)|傘を持っていくべき(?:ですか)?)');
-        if(m&&period(m[1])!=='now')return success('weather.query','weather',{period:period(m[1]),metric:'umbrella'});
-        // Only known, explicit route aliases; never manufacture a provider ID.
-        const routes=alternatives(Object.keys(routeAliases));
-        m=match(n,'(?:(電車|鉄道|列車|バス|'+routes+')(?:の|は)?)?(運行状況|運行情報|交通情報|遅延情報|遅延状況|運休情報|運休状況|traffic|トラフィック)'+queryEnd);
-        if(m){
-            const route=Object.prototype.hasOwnProperty.call(routeAliases,m[1])?routeAliases[m[1]]:null;
-            const mode=m[1]==='バス'?'bus':['電車','鉄道','列車'].includes(m[1])?'rail':'all';
-            const metric=m[2].startsWith('遅延')?'delay':m[2].startsWith('運休')?'suspension':'status';
-            return success('traffic.query','traffic',{metric,mode,routeQuery:route});
+        return null;
+    }
+
+    // Resolve only conditions that the corresponding read adapter supports.
+    // Date words stay relative until the adapter applies its own time zone.
+    function readQuestion(body,when,nounsOnly){
+        const subject=names.exec(body)?.[1];
+        const entry=subjects.get(subject);
+        const rest=subject?body.slice(subject.length):body;
+        const bare=!rest||(!nounsOnly&&/^(?:は|って|ですか|なの|かな)$/.test(rest));
+        if(entry&&countTargets.includes(entry.target)&&bare)return personal(entry.target,when);
+        if(entry?.target==='disaster'&&bare&&when!=='tomorrow')return {intent:'disaster.query',target:'disaster',params:{}};
+        if(entry?.target==='weather'&&bare){
+            if(nounsOnly&&(subject==='雨の予報'||subject==='雨の状況'))return weather(when,'rain');
+            return weather(when,entry.metric||'forecast');
         }
-        m=match(n,'(電車|鉄道|列車|バス|'+routes+')(?:は|が)?(遅れて(?:いる|いますか|ないですか)|遅延して(?:いる|いますか)|運休して(?:いる|いますか))');
-        if(m){
-            // The suffix "ないですか" is a negative question; fail closed.
-            if(m[2].includes('ない'))return fail('negated');
-            const route=Object.prototype.hasOwnProperty.call(routeAliases,m[1])?routeAliases[m[1]]:null;
-            return success('traffic.query','traffic',{metric:m[2].startsWith('運休')?'suspension':'delay',mode:m[1]==='バス'?'bus':['電車','鉄道','列車'].includes(m[1])?'rail':'all',routeQuery:route});
+        if(entry?.target==='traffic'&&bare)return traffic(when,null,entry.metric||'status');
+
+        const route=serviceName(body);
+        if(route){
+            const {selected}=route;
+            const predicate=route.rest.replace(/^(?:の|は|って|が|に)?[、,]?/u,'');
+            const detail=subjects.get(predicate);
+            if(detail?.target==='traffic')return traffic(when,selected,detail.metric||'status');
+            if(!predicate&&(!route.rest||(!nounsOnly&&/^(?:は|って)$/u.test(route.rest))))return traffic(when,selected,'status');
+            if(!nounsOnly){
+                const metric=trafficPredicate(predicate);
+                if(metric)return traffic(when,selected,metric);
+            }
         }
-        if(match(n,'(?:現在の|今の)?(?:災害情報|防災情報|disaster|ディザスター)'+queryEnd))
-            return success('disaster.query','disaster',{});
-        // Composable, anchored Japanese grammar. Never infer an action from
-        // a substring; unconsumed words, unsupported conditions and multiple
-        // actions must still fail closed. Existing exact commands remain valid.
-        const metricAliases=[
-            ...Object.entries(dictionary.metricAliases),
-            ['forecast',dictionary.queryAliases.weather]
-        ];
-        for(const [metric,words] of metricAliases){
-            m=match(n,'(?:'+day+join+')?(?:'+alternatives(words)+')(?:'+ending+'|'+queryEnd+')');
-            if(m&&(metric!=='precipitation'||period(m[1])!=='now'))return success('weather.query','weather',{period:period(m[1]),metric});
+        if(weatherNouns.has(body))return weather(when,weatherNouns.get(body));
+        if(nounsOnly)return null;
+
+        const countBody=body.replace(/^(?:何か|なにか|なんか|どんな)/u,'');
+        const countWord=names.exec(countBody)?.[1];
+        const target=subjects.get(countWord)?.target;
+        if(countTargets.includes(target)){
+            const question=countBody.slice(countWord.length).replace(/^(?:は|って|が)?[、,]?(?:何か|なにか|なんか)?/u,'');
+            if(/^(?:何件|何個|いくつ)?(?:ある(?:の|かな|んですか)?|ありますか|入って(?:る|いる|ますか|いますか))$/u.test(question)||
+               /^(?:何件|何個|いくつ)(?:ですか|かな)?$/u.test(question))return personal(target,when);
         }
-        m=match(n,'(?:'+day+join+')?(?:最高気温|最低気温|気温)(?:は|って)?(?:何度|どれくらい)(?:ですか|かな|なの|になる)?');
-        if(m)return success('weather.query','weather',{period:period(m[1]),metric:'temperature'});
-        m=match(n,'(?:'+day+join+')?(寒|暑)(?:そう(?:ですか|かな|なの)?|くなりそう(?:ですか|かな)?|い(?:ですか|かな|の)?|くなる(?:の|かな|んですか)?)');
-        if(m)return success('weather.query','weather',{period:period(m[1]),metric:m[2]==='寒'?'cold':'heat'});
-        m=match(n,'(?:'+day+join+')?雨(?:は|が)?降りそう(?:ですか|かな|なの|か)?');
-        if(m&&period(m[1])!=='now')return success('weather.query','weather',{period:period(m[1]),metric:'rain'});
-        m=match(n,'(?:'+day+join+')?傘(?:(?:は|が)?(?:必要そう|必要でしょうか|必要ですか)|(?:を)?(?:持っていった方がいい|持って行った方がいい))(?:ですか|かな)?');
-        if(m&&period(m[1])!=='now')return success('weather.query','weather',{period:period(m[1]),metric:'umbrella'});
-        for(const target of ['traffic','disaster']){
-            m=match(n,'(?:'+day+join+')?(?:'+alternatives(dictionary.queryAliases[target])+')(?:'+ending+'|'+queryEnd+')');
-            if(m&&(!m[1]||period(m[1])==='now'||period(m[1])==='today'))
-                return success(target+'.query',target,target==='traffic'?{metric:'status',mode:'all',routeQuery:null}:{});
+        if(when!=='tomorrow'&&/^(?:何か)?災害(?:は|が)?起きて(?:る|いる|いますか|るの)$/u.test(body))
+            return {intent:'disaster.query',target:'disaster',params:{}};
+        return weatherPredicate(body,when,entry,rest);
+    }
+    function weatherPredicate(body,when,entry,rest){
+        if(entry?.target==='weather'&&entry.metric==='temperature'&&/^(?:は|って)?(?:何度|どれくらい)(?:ですか|かな|なの|になる)?$/u.test(rest))
+            return weather(when,'temperature');
+        if(/^何度(?:ですか|かな|なの)?$/u.test(body))return weather(when||'now','temperature');
+        if(/^(?:どんな|どのような)/u.test(body)){
+            const word=body.replace(/^(?:どんな|どのような)/u,'').replace(/(?:ですか|かな|になりそう|になるの)$/u,'');
+            if(dictionary.queryAliases.weather.includes(word))return weather(when,'forecast');
         }
-        if(match(n,'(?:今|現在)?(?:何か)?災害(?:は|が)?起きて(?:る|いる|いますか|るの)'))
-            return success('disaster.query','disaster',{});
-        return fail('unsupported');
+        if(/^(?:晴れ(?:る|そう|ますか)?|曇り|くもり|曇る|雪)(?:かな|か|の|ですか|そうですか)?$/u.test(body))return weather(when,'forecast');
+        if(/^(寒|暑)(?:そう(?:ですか|かな|なの)?|くなりそう(?:ですか|かな)?|い(?:ですか|かな|の)?|くなる(?:の|かな|んですか)?)$/u.test(body))
+            return weather(when,body.startsWith('寒')?'cold':'heat');
+        if(/^雨(?:(?:は|が|って)?(?:降る(?:の|かな|か|んですか|ですか)?|降りますか|降りそう(?:ですか|かな|なの|か)?)|はいつ降る(?:の|か|ですか)?|はいつから(?:降る|降りますか)?|かな|ですか)?$/u.test(body))
+            return weather(when,'rain');
+        if(/^傘(?:(?:は|が|って)?(?:必要(?:そう|でしょうか)?|いる|いりますか)|(?:を)?(?:持っていくべき|持っていった方がいい|持って行った方がいい))(?:ですか|かな|か|の)?$/u.test(body))
+            return weather(when,'umbrella');
+        return null;
+    }
+    function weather(when,metric){
+        if(when==='now'&&!['forecast','temperature','cold','heat'].includes(metric))return null;
+        return {intent:'weather.query',target:'weather',params:{period:when||'today',metric}};
+    }
+    function personal(target,when){
+        if(target==='calendar')return {intent:'calendar.query',target,params:{period:when==='tomorrow'?'tomorrow':'today'}};
+        if(target==='task')return {intent:'task.query',target,params:{period:when==='tomorrow'?'tomorrow':when==='today'?'today':'all'}};
+        if(when==='tomorrow')return null;
+        return {intent:target+'.query',target,params:{}};
+    }
+    function traffic(when,selected,metric){
+        if(when==='tomorrow')return null;
+        const routeQuery=selected&&!modes.has(selected)?routeAliases[selected]:null;
+        return {intent:'traffic.query',target:'traffic',params:{metric,mode:modes.get(selected)||'all',routeQuery}};
+    }
+    function trafficPredicate(text){
+        const noun=subjects.get(text.replace(/(?:は|って|ですか|(?:は|が)?(?:ある|ありますか))$/u,''));
+        if(noun?.target==='traffic')return noun.metric||'status';
+        const verb=text.replace(/(?:かな|の|んですか|んでしょうか)$/u,'').replace(/るか$/u,'る');
+        if(/^(?:遅れて|遅延して|ダイヤ(?:は|が)?乱れて)(?:る|いる|ますか|いますか)$/u.test(verb))return 'delay';
+        if(/^(?:運休して|止まって|運転を見合わせて)(?:る|いる|ますか|いますか)$/u.test(verb))return 'suspension';
+        if(/^(?:(?:動いて|走って|運行して|運転して)(?:る|いる|ますか|いますか)|(?:通常|平常)(?:通り|どおり|運転|運行)(?:ですか)?|大丈夫(?:ですか)?)$/u.test(verb))return 'status';
+        return null;
     }
     function describe(result){
         if(!result?.ok)return ({
             ambiguous:'曖昧な入力は解析できません。複数の照会は「天気と運行情報を教えて」の形式で入力してください。',
             negated:'否定・取り消しを含む命令は受け付けません。',
             unsupported:'対応していない命令です。天気・運行情報・災害情報・予定・タスク・未読メール・RSS新着・Widget・タブの命令を入力してください。',
+            'unsupported-time':'指定の時間帯には対応していません。今日・明日など、日単位で質問してください。',
             'context-unsupported':'引き継いだ日時では照会できません。今日・明日など日時を指定してください。',
             'empty-text':'命令を入力してください。','too-long':'命令は600文字以内です。','invalid-text':'入力内容を確認してください。'
         })[result?.code]||'命令を解析できません。';
@@ -379,7 +533,7 @@
         if(result.intent==='dashboard.switchTab')return 'タブ '+(p.tabIndex+1)+' に切り替え';
         if(result.intent==='widget.refresh'||result.intent==='widget.show')return labels[result.target]+' Widgetを'+(result.intent==='widget.refresh'?'更新':'表示');
         if(result.intent==='weather.query')return ({today:'今日',tomorrow:'明日',now:'現在'})[p.period]+'の'+({forecast:'天気',temperature:'気温',precipitation:'降水情報',rain:'雨の予報',umbrella:'傘の必要性',cold:'寒さの目安',heat:'暑さの目安'})[p.metric]+'を確認';
-        if(result.intent==='traffic.query')return (p.routeQuery||(p.mode==='rail'?'鉄道':p.mode==='bus'?'バス':'登録路線'))+'の'+({status:'運行状況',delay:'遅延情報',suspension:'運休情報'})[p.metric]+'を確認';
+        if(result.intent==='traffic.query')return (p.routeQuery==='jr西日本'?'JR西日本':p.routeQuery||(p.mode==='rail'?'鉄道':p.mode==='bus'?'バス':'登録路線'))+'の'+({status:'運行状況',delay:'遅延情報',suspension:'運休情報'})[p.metric]+'を確認';
         if(result.intent==='disaster.query')return '登録地域の災害・防災情報を確認';
         if(result.intent==='calendar.query')return (p.period==='tomorrow'?'明日':'今日')+'の予定を確認';
         if(result.intent==='task.query')return ({all:'未完了',today:'今日までが期限の未完了',tomorrow:'明日が期限の未完了'})[p.period]+'タスクを確認';
@@ -423,14 +577,14 @@
             if(typeof noun!=='string')return ordinary;
             expanded=dateWords[period(dateMatch[1])]+'の'+noun;
         }else if(parsed.ok&&parsed.schema===1&&datedTargets.includes(parsed.intent)){
-            const explicit=new RegExp('^(?:'+alternatives(Object.values(dictionary.periods).flat())+')','u').test(body);
+            const explicit=readFrame(readBody(body)).when;
             if(explicit){
                 if(body===n)return ordinary;
                 expanded=body;
             }else if(previous.period==='now'&&parsed.intent!=='weather.query'){
                 return ordinary;
             }else{
-                expanded=dateWords[previous.period]+'の'+body;
+                expanded=dateWords[previous.period]+'の'+readBody(body);
             }
         }else return ordinary;
         const resolved=parse(expanded);

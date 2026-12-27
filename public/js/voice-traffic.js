@@ -2,6 +2,8 @@
     'use strict';
     if(window.IGuguruVoiceTraffic)return;
     const modes=Object.freeze({hiroden:'bus',hirobus:'bus',hirokotsu:'bus',jr_west:'rail',hiroden_tram:'rail',astram:'rail'});
+    // Explicit service names refer only to registered routes of that provider.
+    const providers=new Map([['jr西日本','jr_west'],['広島電鉄','hiroden_tram'],['広電バス','hiroden']]);
     const status=Object.freeze({suspended:'運転見合わせの情報があります',partial_cancellation:'一部運休の情報があります',reduced_service:'減便の情報があります',cancellation_reported:'個別便の運休報告があります',delayed:'遅延が報告されています',modified_service:'運行変更の情報があります',change_reported:'停車省略等の報告があります',notice:'お知らせがあります',no_abnormal_reports:'取得範囲内に異常報告はありません。平常運行の保証ではありません',unknown:'運行状態は確認できません'});
     const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
     const fail=text=>({ok:false,text});
@@ -48,14 +50,17 @@
         let rows=v.routes.filter(r=>p.mode==='all'||modes[r.provider_id]===p.mode);
         if(p.routeQuery!==null){
             const q=normalize(p.routeQuery);
-            rows=rows.filter(r=>{
-                const label=normalize(r.route_name);
-                if(label===q)return true;
-                if(q==='山陽本線')return r.provider_id==='jr_west'&&r.route_id==='sanyo_hiroshima'&&label==='山陽本線(広島地区)';
-                if(q==='広島電鉄')return r.provider_id==='hiroden_tram';
-                return false;
-            });
-            if(rows.length>1)return fail('指定路線に一致する登録路線が複数あります。Traffic Widgetで対象を確認してください。');
+            const provider=providers.get(q);
+            if(provider){
+                rows=rows.filter(r=>r.provider_id===provider);
+            }else{
+                rows=rows.filter(r=>{
+                    const label=normalize(r.route_name);
+                    if(['山陽本線','呉線','可部線','芸備線'].includes(q)&&r.provider_id!=='jr_west')return false;
+                    return label===q||(q==='山陽本線'&&r.route_id==='sanyo_hiroshima'&&label==='山陽本線(広島地区)');
+                });
+                if(rows.length>1)return fail('指定路線に一致する登録路線が複数あります。Traffic Widgetで対象を確認してください。');
+            }
         }
         if(!rows.length)return fail('指定した路線・交通機関は現在のTraffic Widgetの登録対象にありません。');
         let usable=0,limit=60000;

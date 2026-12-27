@@ -57,6 +57,52 @@ function tests(load){
         check(JSON.stringify(r.params)===JSON.stringify(params),'params '+raw);
         check(r.raw===raw&&a.describe(r).length>0,'raw/description '+raw);
     }
+    // A change of wording must produce the same typed request as the canonical
+    // question. Check the original transcript survives for router validation.
+    for(const [canonical,variants] of [
+        ['今日の天気は',['今日はどんな天気？','今日の天気どう？','今日の天気なんだけど、どうかな','ねえ、ちょっとお天気教えて']],
+        ['明日の天気は',['明日のお天気は？','あした、晴れる？','天気って明日はどうなりそう？','明日のてんきを調べて']],
+        ['今の気温',['今何度？','気温は今何度ですか']],
+        ['今日の予定',['今日は何か予定ある？','きょうって予定入ってる？','今日はどんな予定がある？']],
+        ['明日の予定',['明日、何か予定入ってる？','予定は明日何件ある？','あすのスケジュール、教えて']],
+        ['山陽本線の遅延情報',['JR山陽本線は遅れてる？','ＪＲのさんようほんせんって遅れてる？','JRの山陽本線に遅れはありますか']],
+        ['広電の運行状況',['ひろでん動いてる？','広電が動いてるか教えて','広電の電車は？','市電は今走ってますか','広電って通常通り？']],
+        ['広島電鉄の遅延情報',['広電は遅れてる？','路面電車って遅延してるの？','広電、遅れてる？']],
+        ['広電の運休情報',['広電って止まってる？','ヒロデンは運休してますか']],
+        ['今日のタスク',['今日ってタスク何かある？','きょうのやること教えて']],
+        ['未読メール',['ちょっと未読メール何件ある？','未読のメールって何件？']],
+        ['新着記事',['新着記事は何件ある？','RSS新着ってどう？']],
+        ['保存した記事',['ストックした記事は何件ありますか']],
+        ['防災情報',['今の防災の情報どう？']]
+    ]){
+        const expected=a.parse(canonical);
+        for(const raw of variants){
+            const r=a.parse(raw);
+            check(expected.ok&&r.ok&&r.raw===raw&&r.intent===expected.intent&&r.target===expected.target&&
+                JSON.stringify(r.params)===JSON.stringify(expected.params),'spoken variant '+raw);
+        }
+    }
+    for(const raw of ['ＪＲは遅れてる？','ジェイアールの遅延状況は？','今ジェーアールに遅れはある？','JR西日本は今ダイヤが乱れてる？']){
+        const r=a.parse(raw);
+        check(r.intent==='traffic.query'&&r.params.routeQuery==='jr西日本'&&r.params.metric==='delay'&&a.describe(r).includes('JR西日本'),'JR scope '+raw);
+    }
+    for(const [raw,metric] of [['JRと広電の運行情報を教えて','status'],['JRと広電の運行状況は？','status'],['JRと市電は遅れてる？','delay'],['JRと広電の運休情報どう？','suspension']]){
+        const r=a.parse(raw),qs=r.params?.queries;
+        check(r.schema===2&&qs.length===2&&qs[0].params.routeQuery==='jr西日本'&&qs[1].params.routeQuery==='広島電鉄'&&
+            qs.every(q=>q.intent==='traffic.query'&&q.params.metric===metric),'shared service predicate '+raw);
+    }
+    const three=a.parse('ちょっと明日のお天気と予定とタスクをまとめて確認して');
+    check(three.schema===2&&three.params.queries.length===3&&three.params.queries.every(q=>q.params.period==='tomorrow'),'shared date');
+    for(const raw of ['ちょっと天気を更新して','えっとタブ2を開いて','あのねメモを表示して','予定を消して','明日JRは遅れてる？',
+        'JR東日本の運行情報は？','JRと広電と予定と天気は？','JRとジェイアールは遅れてる？','JRと広電を更新して',
+        '広電が遅れていたら教えて','明日の天気とJRの運行情報は？','JRと広電は遅れてない？','今日の天気、予定を削除して',
+        '未読メールを送信して','天気とタブ2を開いてどう？','広電と運行情報は？そして更新して','JRと、予定を教えて',
+        '天気は明後日どう？','明日今日は天気どう？','ちょっと、JRと広電と天気を教えて、予定を削除して']){
+        const r=a.parse(raw);check(!r.ok&&!r.intent&&!r.params,'reject unsafe or ambiguous '+raw);
+    }
+    for(const raw of ['明日の朝って雨降りそう？','今週の予定は？','午後の予定は？','今晩の天気は？']){
+        const r=a.parse(raw);check(!r.ok&&r.code==='unsupported-time'&&!r.params,'do not broaden time '+raw);
+    }
     const personalMulti=a.parse('明日の予定と天気を教えて');
     check(personalMulti.ok&&personalMulti.schema===2&&personalMulti.params.queries[0].intent==='calendar.query'&&personalMulti.params.queries[0].params.period==='tomorrow'&&personalMulti.params.queries[1].params.period==='tomorrow','calendar weather inherited');
     const todayMulti=a.parse('今日の予定とタスクを教えて');
@@ -140,6 +186,10 @@ function tests(load){
         check(r.parsed.ok&&r.parsed.intent===intent&&r.parsed.params.period===period&&r.parsed.params.metric===metric,'context '+raw);
         check(r.isCurrent(),'context guard '+raw);
     }
+    check(ctx.resolve('ちょっと予定って何件ある？').parsed.params.period==='tomorrow','intro preserves inheritance');
+    check(ctx.resolve('ねえ、ちょっと今日のお天気は？').parsed.params.period==='today','explicit date after intro');
+    check(ctx.resolve('予定は今日何件ある？').parsed.params.period==='today','explicit postposed date');
+    check(ctx.resolve('JRは遅れてる？').expanded===null,'no inherited future traffic');
     for(const raw of ['じゃあタブ2を開いて','寒そう？そして更新して','傘は不要','じゃあ予定を削除して','明後日は？']){
         check(!ctx.resolve(raw).parsed.ok,'no unsafe followup '+raw);
     }
@@ -178,11 +228,16 @@ if(!rejected)throw Error('ambiguous dictionary must be rejected');
 const extended=JSON.parse(JSON.stringify(dictionary));
 extended.queryAliases.weather.push('空模様','天気[試験]');
 extended.queryExpressions.push('教えてね');
+extended.queryAliases.task.push('作業リスト');
+extended.trafficMetrics.delay.push('遅延[試験]');
+extended.readPrefixes.push('相談ですが');
 const generated=dictionaryBuilder.generate(parserSource,extended);
 const w={};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/js/voice-input.js'),'utf8')+'\n'+generated,{window:w});
 const api=w.IGuguruVoiceParser;
 for(const [raw,intent,target,period] of [
+    ['相談ですが、明日の作業リストを教えてね','task.query','task','tomorrow'],
+    ['ちょっと広電の遅延[試験]を教えてね','traffic.query','traffic',undefined],
     ['明日の空模様を教えてね','weather.query','weather','tomorrow'],
     ['今日の天気[試験]を教えてね','weather.query','weather','today'],
     ['運行情報を教えてね','traffic.query','traffic',undefined],
@@ -191,7 +246,7 @@ for(const [raw,intent,target,period] of [
     const result=api.parse(raw);
     if(!result.ok||result.intent!==intent||result.target!==target||result.params.period!==period)throw Error('shared vocabulary '+raw);
 }
-for(const raw of ['天気試を教えてね','明日の空模様を教えてね。そして更新して','空模様を削除して','空模様を教えてねと予定を教えて']){
+for(const raw of ['広電の遅延試を教えてね','天気試を教えてね','明日の空模様を教えてね。そして更新して','空模様を削除して','空模様を教えてねと予定を教えて']){
     if(api.parse(raw).ok)throw Error('literal/closed grammar '+raw);
 }
 const ambiguous=JSON.parse(JSON.stringify(dictionary));ambiguous.queryAliases.weather.push('気温');

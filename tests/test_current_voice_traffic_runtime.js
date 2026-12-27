@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
-const source=fs.readFileSync(path.join(__dirname,'../public/js/voice-traffic.js'),'utf8');
+const source=['voice-input.js','voice-parser.js','voice-traffic.js'].map(n=>fs.readFileSync(path.join(__dirname,'../public/js',n),'utf8')).join('\n');
 async function tests(load){
     let count=0;const check=(v,msg)=>{if(!v)throw Error(msg);count++;};
     const now=1796374102,wall=now*1000,mono=1000,w={performance:{now:()=>mono}};load(w);const api=w.IGuguruVoiceTraffic;
@@ -19,6 +19,20 @@ async function tests(load){
     check(!fmt(fixture(),{...p,routeQuery:'広島電鉄'}).ok,'bus agency not tram');
     check(!fmt(fixture(),{...p,routeQuery:'アストラムライン'}).ok,'link-only');
     check(fmt(fixture(),{...p,mode:'rail',metric:'suspension'}).text.includes('運休の有無を断定できません'),'no inferred suspension');
+    const tram={...rail,...id('hiroden_tram','tram'),provider_name:'広島電鉄',route_name:'市内線',status:'suspended'};
+    const kure={...rail,...id('jr_west','kure'),route_name:'呉線'};
+    const mixed=fixture([tram,rail,kure,bus,{...bus,...id('hiroden','11'),route_name:'別のバス路線'},link]);
+    const answer=raw=>fmt(mixed,w.IGuguruVoiceParser.parse(raw).params);
+    const jr=answer('ＪＲの運行情報は？'),streetcar=answer('広電動いてる？'),buses=answer('広電バスは遅れてる？');
+    check(jr.ok&&jr.text.includes('山陽本線')&&jr.speechText.includes('呉線')&&!jr.text.includes('広島電鉄'),'multiple JR routes only');
+    check(streetcar.ok&&streetcar.speechText.includes('運転見合わせ')&&!streetcar.text.includes('JR西日本')&&!streetcar.text.includes('バス'),'tram only');
+    check(buses.ok&&buses.text.includes('試験路線')&&buses.text.includes('別のバス路線')&&!buses.speechText.includes('市内線'),'bus only');
+    const one=answer('JRの呉線は遅れてる？');
+    check(one.ok&&one.text.includes('呉線')&&!one.text.includes('山陽本線'),'explicit line narrows JR');
+    const jrParams=w.IGuguruVoiceParser.parse('JRは遅れてる？').params;
+    check(!fmt(fixture([{...bus,route_name:'jr西日本'}]),jrParams).ok,'provider cannot be selected by label');
+    check(!fmt(fixture([rail]),jrParams,901000).ok,'expired service is not current');
+    check(!fmt(fixture([tram,bus]),jrParams).ok,'no fallback from unregistered service');
     const normal={...bus,status:'no_abnormal_reports',max_delay_minutes:null};
     check(fmt(fixture([normal])).text.includes('平常運行の保証ではありません'),'no abnormal caveat');
     check(!fmt(fixture([{...normal,data_status:'partial'}])).ok,'partial normal denied');
