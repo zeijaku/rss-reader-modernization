@@ -37,6 +37,35 @@
     function ok(text,speechText,check){
         return {ok:true,text,speechText,speechValidForMs:15000,speechCheck:check};
     }
+    const tentativeCount=n=>n?'うち'+n+'件は仮予定です。':'';
+    // Only use the already filtered calendar range. Do not read an event
+    // title aloud or treat an all-day / ongoing event as the next start.
+    function nextAppointment(events,period,day,check){
+        const now=new Date().getTime();
+        let earliest=Infinity,when='',number=0,tentative=0;
+        for(const event of events){
+            const date=event?.occurrence_start_date||event?.start_date;
+            if(typeof date!=='string'||!dayPattern.test(date))return fail('予定の日付を確認できません。');
+            if(date<day.today||date>day.tomorrow||(period!=='next'&&date!==day[period])||
+                event.all_day===true||String(event.all_day)==='1')continue;
+            const time=event.start_time;
+            if(![false,0,'0'].includes(event.all_day)||typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time))
+                return {ok:false,text:'開始時刻が不明な予定があります。',reason:'time-missing'};
+            const start=new Date(date+'T'+time).getTime();
+            if(!Number.isFinite(start))return fail('予定の開始時刻を確認できません。');
+            if(start<=now||start>earliest)continue;
+            if(start<earliest){
+                earliest=start;number=tentative=0;
+                when=(date===day.today?'今日':'明日')+'の'+Number(time.slice(0,2))+'時'+(time.slice(3,5)==='00'?'':Number(time.slice(3,5))+'分');
+            }
+            number++;
+            if(event.status==='tentative')tentative++;
+        }
+        const range=({today:'今日',tomorrow:'明日',next:'明日まで'})[period];
+        const speech=number?'次の時刻指定の予定は'+when+'です。'+(number>1?'同じ時刻に'+number+'件あります。'+tentativeCount(tentative):tentative?'仮予定です。':'')
+            :range+'の範囲で、これから始まる時刻指定の予定は見つかりません。';
+        return ok(speech+'\n表示対象の予定を確認しました。終日・開始済みの予定は含みません。',speech,()=>check()&&new Date().getTime()<earliest);
+    }
     function readValid(req,ctx){
         return readTargets.includes(req?.target)&&req.intent===req.target+'.query'&&ctx?.isCurrent()&&
             (req.target==='stock'?ctx.card===null&&ctx.widgetId===null:ctx.card?.isConnected&&ctx.card.dataset.dashboardWidgetType===req.target&&ctx.card.dataset.dashboardWidgetId===ctx.widgetId);
@@ -50,24 +79,31 @@
         const validDate=()=>dates().today===day.today;
         try{
             if(target==='calendar'){
-                if(!['today','tomorrow'].includes(period))return unavailable();
+                const next=ctx.skynet&&req.params.metric==='next';
+                if(!['today','tomorrow'].includes(period)&&!(next&&period==='next'))return unavailable();
                 const bridge=window.IGuguruVoiceCalendarRead;
                 if(typeof bridge?.read!=='function')return unavailable();
                 const snapshot=await shared(()=>bridge.read(card,day.today,day.tomorrow,ctx.standbySignal));
                 if(!readValid(req,ctx)||!validDate()||!snapshot||!bridge.isCurrent(card,snapshot,ctx.standbySignal))return unavailable();
                 const date=day[period],data=snapshot.data;
                 if(data.range_start!==day.today||data.range_end!==day.tomorrow||!Array.isArray(data.events)||data.events.length>10000)return unavailable();
+                const current=()=>validDate()&&bridge.isCurrent(card,snapshot,ctx.standbySignal);
+                if(next)return nextAppointment(data.events,period,day,current);
                 const rows=[];
+                let tentative=0;
                 for(const e of data.events){
                     const a=e?.occurrence_start_date||e?.start_date,b=e?.occurrence_end_date||e?.end_date;
                     if(typeof a!=='string'||typeof b!=='string'||!dayPattern.test(a)||!dayPattern.test(b)||a>b)return unavailable();
                     if(a>date||b<date)continue;
+                    if(e.status==='tentative')tentative++;
                     const name=title(e.title);if(!name)return unavailable();
                     const time=e.all_day===true||String(e.all_day)==='1'?'終日':a<date?'継続中':typeof e.start_time==='string'&&/^\d{2}:\d{2}(?::\d{2})?$/.test(e.start_time)?e.start_time.slice(0,5):'時刻未確認';
                     rows.push(time+' '+name);
                 }
                 const head=date+' の取得できた予定（Calendar表示対象）は'+rows.length+'件です。';
-                return ok(head+(rows.length?'\n'+rows.slice(0,10).join('\n'):'')+(rows.length>10?'\n残りはCalendarをご確認ください。':'')+'\n外部Calendarの取得状況はWidgetをご確認ください。',head+'外部Calendarの取得状況と詳細は画面をご確認ください。',()=>validDate()&&bridge.isCurrent(card,snapshot,ctx.standbySignal));
+                const speech=ctx.skynet?(period==='today'?'今日':'明日')+'のカレンダーで確認できた予定は'+rows.length+'件です。'+tentativeCount(tentative)
+                    :head+'外部Calendarの取得状況と詳細は画面をご確認ください。';
+                return ok(head+(rows.length?'\n'+rows.slice(0,10).join('\n'):'')+(rows.length>10?'\n残りはCalendarをご確認ください。':'')+'\n外部Calendarの取得状況はWidgetをご確認ください。',speech,current);
             }
             if(target==='task'){
                 if(!['all','today','tomorrow'].includes(period)||typeof core?.apiRequestPromise!=='function')return unavailable();
@@ -86,7 +122,8 @@
                     rows.push((due||'期限なし')+' '+name);
                 }
                 const head=({all:'未完了',today:day.today+'までが期限の未完了',tomorrow:day.tomorrow+'が期限の未完了'})[period]+'タスクは'+rows.length+'件です（取得時点）。';
-                return ok(head+(rows.length?'\n'+rows.slice(0,10).join('\n'):'')+(rows.length>10?'\n残りはTaskをご確認ください。':''),head+'詳細は画面をご確認ください。',()=>validDate());
+                const speech=ctx.skynet?({all:'',today:'今日までが期限の',tomorrow:'明日が期限の'})[period]+'未完了のタスクは'+rows.length+'件です。':head+'詳細は画面をご確認ください。';
+                return ok(head+(rows.length?'\n'+rows.slice(0,10).join('\n'):'')+(rows.length>10?'\n残りはTaskをご確認ください。':''),speech,()=>validDate());
             }
             if(target==='mail'){
                 if(typeof core?.apiRequestPromise!=='function')return unavailable();
@@ -98,14 +135,14 @@
                 const stamp=Date.parse(data.fetched_at);
                 if(!Number.isFinite(stamp)||Date.now()-stamp< -5000||Date.now()-stamp>60000)return unavailable();
                 const head='現在のMailフォルダーの未読メールは'+data.unread_count+'件です（取得時点）。';
-                return ok(head,head,()=>card.dataset.mailFolder===folder&&card.getAttribute('aria-busy')!=='true'&&Date.now()-stamp>=-5000&&Date.now()-stamp<=60000);
+                return ok(head,ctx.skynet?'現在のフォルダーの未読メールは'+data.unread_count+'件です。':head,()=>card.dataset.mailFolder===folder&&card.getAttribute('aria-busy')!=='true'&&Date.now()-stamp>=-5000&&Date.now()-stamp<=60000);
             }
             if(target==='stock'){
                 if(typeof core?.apiRequestPromise!=='function')return unavailable();
                 const response=await shared(()=>core.apiRequestPromise('stock.count',{},5000));
                 if(!readValid(req,ctx)||response?.ok!==true||!count(response.data?.count))return unavailable();
                 const head='保存した記事は'+response.data.count+'件です（取得時点）。';
-                return ok(head,head,()=>true);
+                return ok(head,ctx.skynet?'保存した記事は'+response.data.count+'件です。':head,()=>true);
             }
             if(target==='feed'){
                 const snapshot=()=>{
@@ -117,7 +154,7 @@
                 };
                 const n=snapshot();if(n===null)return unavailable();
                 const head='表示中のRSSの新着は'+n+'件です（表示時点の件数・再取得なし）。';
-                return ok(head,head,()=>snapshot()===n);
+                return ok(head,ctx.skynet?'表示中のRSSの新着は'+n+'件です。':head,()=>snapshot()===n);
             }
         }catch(ignore){return unavailable();}
         return unavailable();

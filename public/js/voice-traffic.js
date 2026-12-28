@@ -6,7 +6,7 @@
     const providers=new Map([['jr西日本','jr_west'],['広島電鉄','hiroden_tram'],['広電バス','hiroden']]);
     const status=Object.freeze({suspended:'運転見合わせの情報があります',partial_cancellation:'一部運休の情報があります',reduced_service:'減便の情報があります',cancellation_reported:'個別便の運休報告があります',delayed:'遅延が報告されています',modified_service:'運行変更の情報があります',change_reported:'停車省略等の報告があります',notice:'お知らせがあります',no_abnormal_reports:'取得範囲内に異常報告はありません。平常運行の保証ではありません',unknown:'運行状態は確認できません'});
     const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
-    const fail=text=>({ok:false,text});
+    const fail=(text,reason)=>({ok:false,text,...(reason?{reason}:{})});
     const unavailable=()=>fail('運行情報を確認できません。Traffic Widgetまたは公式運行情報を確認してください。');
     const stamp=n=>Number.isSafeInteger(n)&&n>0&&n<253402128000;
     const key=r=>JSON.stringify([r.provider_id,r.agency_id,r.route_id]);
@@ -36,7 +36,7 @@
         // Conservative request-start elapsed time, plus absolute server deadline.
         return Math.max(0,Math.min((deadline-evaluated)*1000-elapsed(snapshot,wall,mono)-1000,deadline*1000-wall));
     }
-    function format(snapshot,params,wall=Date.now(),mono=window.performance.now()){
+    function format(snapshot,params,wall=Date.now(),mono=window.performance.now(),skynet=false){
         const d=snapshot?.data,v=d?.voice,cfg=snapshot?.cfg;
         if(!v||v.schema!==1||v.locale!=='ja-JP'||v.timezone!=='Asia/Tokyo'||!stamp(v.evaluated_at)||
             v.evaluated_at!==d.evaluated_at||v.evaluated_at*1000>wall+120000||!Array.isArray(v.routes)||
@@ -45,7 +45,7 @@
         if(!v.routes.every((r,i)=>identity(r)&&identity(cfg.routes[i])&&identity(d.routes[i])&&key(r)===key(cfg.routes[i])&&key(r)===key(d.routes[i]))||
             new Set(v.routes.map(key)).size!==v.routes.length)return unavailable();
         const p=params||{};
-        if(!['all','rail','bus'].includes(p.mode)||!['status','delay','suspension'].includes(p.metric)||!(p.routeQuery===null||name(p.routeQuery)))return unavailable();
+        if(!['all','rail','bus'].includes(p.mode)||(!['status','delay','suspension'].includes(p.metric)&&!(skynet&&p.metric==='delayMinutes'))||!(p.routeQuery===null||name(p.routeQuery)))return unavailable();
         // Do not match a provider name by substring or infer a mode from feed text.
         let rows=v.routes.filter(r=>p.mode==='all'||modes[r.provider_id]===p.mode);
         if(p.routeQuery!==null){
@@ -59,10 +59,10 @@
                     if(['山陽本線','呉線','可部線','芸備線'].includes(q)&&r.provider_id!=='jr_west')return false;
                     return label===q||(q==='山陽本線'&&r.route_id==='sanyo_hiroshima'&&label==='山陽本線(広島地区)');
                 });
-                if(rows.length>1)return fail('指定路線に一致する登録路線が複数あります。Traffic Widgetで対象を確認してください。');
+                if(rows.length>1)return fail('指定路線に一致する登録路線が複数あります。Traffic Widgetで対象を確認してください。','route-ambiguous');
             }
         }
-        if(!rows.length)return fail('指定した路線・交通機関は現在のTraffic Widgetの登録対象にありません。');
+        if(!rows.length)return fail('指定した路線・交通機関は現在のTraffic Widgetの登録対象にありません。','route-missing');
         let usable=0,limit=60000;
         const lines=rows.map(r=>{
             const title=(name(r.provider_name)||'提供元不明')+' '+(name(r.route_name)||'路線名不明')+'。';
@@ -72,16 +72,24 @@
                 return {text:title+'運行状態は確認できません（未取得・期限切れ・情報不足等）。',fresh:false};
             }
             usable++;limit=Math.min(limit,left);
-            let text=title+status[r.status]+'。';
-            if(p.metric==='delay'||p.metric==='status'){
-                if(Number.isSafeInteger(r.max_delay_minutes)&&r.max_delay_minutes>0&&r.max_delay_minutes<=35791395&&r.sources?.trip_updates?.state==='fresh')text+='最大報告遅延は'+r.max_delay_minutes+'分です。';
-                else if(p.metric==='delay')text+='遅延時間は確認できません。';
+            const base=title+status[r.status]+'。';
+            let text=base,brief=base,notes='';
+            const minutes=Number.isSafeInteger(r.max_delay_minutes)&&r.max_delay_minutes>0&&r.max_delay_minutes<=35791395&&
+                r.sources?.trip_updates?.state==='fresh'&&(!skynet||!['jr_west','hiroden_tram'].includes(r.provider_id));
+            if(p.metric!=='suspension'){
+                if(minutes){
+                    text+='最大報告遅延は'+r.max_delay_minutes+'分です。';
+                    brief+='報告された遅れは最大'+r.max_delay_minutes+'分です。';
+                }else if(p.metric==='delay'||p.metric==='delayMinutes'){
+                    text+='遅延時間は確認できません。';
+                    if(p.metric==='delayMinutes')brief+='何分の遅れかは確認できません。';
+                }
             }
-            if(p.metric==='suspension'&&!['suspended','partial_cancellation','cancellation_reported'].includes(r.status))
-                text+='運休の有無を断定できません。';
-            if(r.data_status==='partial')text+='一部の情報のみです。';
-            if(r.refresh_failed_or_limited===true)text+='更新失敗または再取得制限があります。';
-            return {text,fresh:true};
+            const stopped=['suspended','partial_cancellation','cancellation_reported'].includes(r.status);
+            if(p.metric==='suspension'&&!stopped)notes+='運休の有無を断定できません。';
+            if(r.data_status==='partial')notes+='一部の情報のみです。';
+            if(r.refresh_failed_or_limited===true)notes+='更新失敗または再取得制限があります。';
+            return {text:text+notes,brief:brief+notes,priority:stopped?0:r.status==='no_abnormal_reports'?3:1};
         });
         const prefix=time(v.evaluated_at)+' 判定時点の登録路線情報（'+rows.length+'路線）。';
         const suffix='最新の公式運行情報もご確認ください。';
@@ -92,12 +100,14 @@
         }
         if(displayed<lines.length)text+='\n残り'+(lines.length-displayed)+'路線はTraffic Widgetで詳細をご確認ください。';
         text+='\n'+suffix;
-        if(!usable)return fail(text);
+        if(!usable)return fail(text,rows.every(r=>r.data_status==='not_provided')?'not-provided':'stale');
         // Bound spoken summaries without cutting a caveat in the middle.
-        let speech=prefix,shown=0;
+        let speech=skynet?time(v.evaluated_at).replace(/(\d+):(\d+) JST$/u,'$1時$2分')+'時点の登録路線の情報です。':prefix,shown=0;
+        if(skynet)lines.sort((a,b)=>(a.priority??2)-(b.priority??2));
         for(const line of lines){
-            if(speech.length+line.text.length+suffix.length+40>600)break;
-            speech+=line.text;shown++;
+            const part=skynet&&line.brief?line.brief:line.text;
+            if(speech.length+part.length+suffix.length+40>600)break;
+            speech+=part;shown++;
         }
         if(shown<lines.length)speech+='残り'+(lines.length-shown)+'路線は画面をご確認ください。';
         speech+=suffix;
@@ -108,13 +118,14 @@
         if(req.intent!=='traffic.query'||req.target!=='traffic'||!ctx.isCurrent()||!ctx.card||typeof bridge?.read!=='function')return unavailable();
         const snapshot=await (ctx.readShared?ctx.readShared(()=>bridge.read(ctx.card,ctx.standbySignal)):bridge.read(ctx.card,ctx.standbySignal));
         if(!ctx.isCurrent()||!snapshot||!bridge.isCurrent(ctx.card,snapshot,ctx.standbySignal))return unavailable();
-        const result=format(snapshot,req.params);
+        const render=()=>format(snapshot,req.params,Date.now(),window.performance.now(),ctx.skynet);
+        const result=render();
         if(result.ok){
             // Revalidate at the moment of speech; a newer snapshot or changed
             // configuration invalidates the old answer, without starting I/O.
             result.speechCheck=()=>{
                 if(!bridge.isCurrent(ctx.card,snapshot,ctx.standbySignal))return false;
-                const next=format(snapshot,req.params);
+                const next=render();
                 return next.ok&&next.speechText===result.speechText;
             };
         }

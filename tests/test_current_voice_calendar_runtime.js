@@ -133,6 +133,28 @@ async function run() {
     assert.equal(spoken.speechCheck(), true);
     delete window.IGuguruVoiceStandby;
     assert.equal(spoken.speechCheck(), false);
+    doc.hidden = false;
+    const timed = (start_time, status, day) => ({...event('PrivateTimed', status, day), all_day: false, start_time});
+    const skynet = (period, metric) => window.IGuguruVoiceWidgets.query(
+        {intent: 'calendar.query', target: 'calendar', params: {period, metric}}, {...context, skynet: true}
+    );
+    response.events = [timed('11:59', 'confirmed'), timed('14:00', 'confirmed'), timed('13:00', 'cancelled'),
+        timed('13:05:00', 'tentative'), timed('09:00', 'confirmed', tomorrow), event('PrivateDay', 'confirmed')];
+    const summary = await skynet('today');
+    assert.match(summary.speechText, /4件.*1件は仮予定/);
+    assert.doesNotMatch(summary.speechText, /Private/);
+    const upcoming = await skynet('next', 'next');
+    assert.match(upcoming.speechText, /今日の13時5分.*仮予定/);
+    assert.doesNotMatch(upcoming.speechText, /Private/);
+    assert.equal(upcoming.speechCheck(), true);
+    assert.match((await skynet('tomorrow', 'next')).speechText, /明日の9時/);
+    response.events = [timed('11:00', 'confirmed'), timed('09:00', 'confirmed', tomorrow)];
+    assert.match((await skynet('next', 'next')).speechText, /明日の9時/);
+    assert.match((await skynet('today', 'next')).speechText, /見つかりません/);
+    response.events.push(timed('25:00', 'confirmed'));
+    assert.equal((await skynet('next', 'next')).reason, 'time-missing');
+    revision = 'C';
+    assert.equal(upcoming.speechCheck(), false);
     console.log('PASS: calendar voice counts, status, visibility, privacy, request guards and stale results');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

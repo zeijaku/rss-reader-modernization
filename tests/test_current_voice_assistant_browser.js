@@ -931,6 +931,27 @@ async function verifyWakeWorker(){
         assert.equal(await hf('result').inputValue(),'');
         assert.equal(await handsFree.evaluate(()=>IGuguruVoiceEngine.start({mode:'dictation'}).code),'page-hidden');
         assert.equal(await handsFree.evaluate(()=>IGuguruVoiceSynthesis.speak('test',{standbySignal:new AbortController().signal}).code),'page-hidden');
+        // Run the real foreground and background detector paths. Only the
+        // native recognition events and remote data are simulated.
+        const skynetAnswer=async transcript=>{
+            await handsFree.evaluate(text=>{
+                rec.onresult({results:[Object.assign([{transcript:text}],{isFinal:true})]});
+                rec.onend();
+            },transcript);
+            await handsFree.waitForFunction(()=>speechSynthesis.speaking,null,{timeout:8500});
+            const speech=await handsFree.evaluate(()=>utterance.text);
+            await handsFree.evaluate(()=>{speechSynthesis.speaking=false;utterance.onend();});
+            await resumed();
+            return speech;
+        };
+        await hiddenQuestion();
+        assert.match(await skynetAnswer('JRは何分遅れてる？'),/山陽本線.*遅延.*何分の遅れかは確認できません/);
+        await hiddenQuestion();
+        assert.match(await skynetAnswer('天気を更新して'),/照会だけ/);
+        await hiddenQuestion();
+        assert.match(await skynetAnswer('明日予定入ってないですか？'),/予定のウィジェットがありません/);
+        assert.equal(await hf('result').inputValue(),'');
+        assert.equal(await handsFree.evaluate(()=>widgetRefreshes.length),0);
         await showAgain();
         await handsFree.locator('[data-voice-open]:visible').click();
         await handsFree.waitForFunction(()=>voicePanelPhase==='shown');
@@ -938,6 +959,26 @@ async function verifyWakeWorker(){
         await cue.uncheck();
         assert.equal(await handsFree.evaluate(()=>localStorage.getItem('iguguru.skynet.cue.v1.2')),'off');
         assert.equal(await handsFree.evaluate(()=>localStorage.getItem('iguguru.voice.settings.v1.2')),null);
+        await handsFree.locator('#voiceAssistantModal .btn-close').click();
+        await handsFree.waitForFunction(()=>voicePanelPhase==='hidden');
+        const foregroundQuestion=async text=>{
+            await handsFree.evaluate(()=>window.hit());
+            await handsFree.waitForFunction(()=>speechSynthesis.speaking);
+            await handsFree.evaluate(()=>{speechSynthesis.speaking=false;utterance.onend();});
+            await listening(handsFree);
+            return skynetAnswer(text);
+        };
+        const high=await foregroundQuestion('明日の最高気温は何度？');
+        assert.match(high,/明日.*最高気温.*18度/);
+        assert.doesNotMatch(high,/最低気温/);
+        await handsFree.evaluate(()=>{window.invalidateWeather=true;});
+        assert.match(await foregroundQuestion('今日の天気は？'),/天気を取得できませんでした/);
+        assert(await hf('speak').isDisabled(),'failure never becomes a replayable answer');
+        const counts=()=>handsFree.evaluate(()=>[weatherReads,trafficReads,widgetRefreshes.length]);
+        const initialCounts=await counts();
+        assert.match(await foregroundQuestion('天気を更新しないで'),/操作は行っていません/);
+        assert.deepEqual(await counts(),initialCounts);
+        assert(!await hf('consent').isChecked());
         await handsFree.locator('#voiceAssistantModal .btn-close').click();
         await handsFree.waitForFunction(()=>voicePanelPhase==='hidden');
         await hiddenQuestion();

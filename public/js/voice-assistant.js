@@ -29,6 +29,8 @@
     const dashboard=window.IGuguruVoiceDashboard;
     if(dashboard)adapters['dashboard.switchTab:dashboard']=dashboard.switchTab;
     const router=window.IGuguruVoiceRouter?.create({owner:modal.dataset.voiceOwner,document,adapters});
+    const explainFailure=window.IGuguruVoiceRouter?.explainFailure;
+    let skynetQuery=false;
     let command=null,confirmedTarget=null,execution=null,spoken=null,pendingVoice=false,completion=null;
     const previewTitle=get('preview-title');
     const dialogue=parser?.createContext();
@@ -125,6 +127,11 @@
     // grant. Never write it to the normal consent checkbox or stored settings.
     const cancelPhrase=text=>/^(キャンセル|何でもない|なんでもない)[。！!？?]*$/.test(text.trim());
     const skynetTurn=()=>!!wake?.valid;
+    function questionFailure(code){
+        if(['unsupported-period','context-unsupported','unsupported-time'].includes(code))return 'その情報は指定の日時で確認できません。';
+        if(code==='negated'||code==='ambiguous')return '質問を一つずつ、対象を指定して話してください。操作は行っていません。';
+        return '質問を理解できませんでした。対象と知りたいことを指定してください。';
+    }
     const autoQuery=()=>skynetTurn()||prefs().autoSubmit===true;
     function wakeUnavailable(detected=false,preparing=false){
         if(!visible||document.hidden||!modal.isConnected||!wakeTest||(!detected&&!get('settings').open))return '画面を表示してください。';
@@ -235,19 +242,20 @@
         }
         const text=heard.transcript.trim();
         if(cancelPhrase(text))return;
-        const parsed=parser?.parse(text);
-        if(!heard.autoEligible||!parsed?.ok)return say('質問を理解できませんでした。');
+        const parsed=parser?.parseSkynet(text);
+        if(!heard.autoEligible||!parsed?.ok)return say(questionFailure(parsed?.code));
         if(!readOnly(parsed))return say('別タブでは情報の照会だけできます。');
-        const target=route.inspect(parsed);
-        if(!target.ok)return say('この画面には該当する情報がありません。');
+        const target=route.inspect(parsed,{skynet:true});
+        if(!target.ok)return say(explainFailure(parsed,target.code));
         if(!await wait(p.autoDelayMs)||!target.isCurrent())return;
         const cancel=()=>route.cancel();
         signal.addEventListener('abort',cancel,{once:true});
         let reply;
-        try{reply=await route.execute(parsed,{confirmed:true,automatic:true});}
+        try{reply=await route.execute(parsed,{confirmed:true,automatic:true,skynet:true});}
         finally{signal.removeEventListener('abort',cancel);}
         if(!live()||!target.isCurrent())return;
-        if(!reply.ok||!reply.speechText||!reply.speechCheck?.())return say('情報を取得できませんでした。');
+        if(!reply.ok)return say(explainFailure(parsed,reply.reason||reply.code));
+        if(!reply.speechText||!reply.speechCheck?.())return say(explainFailure(parsed,'stale'));
         return say(reply.speechText);
     }
     function endWake(turn){
@@ -460,7 +468,7 @@
     };
     function supported(engine){return !!(audio&&engine&&engine.capability().available);}
     function clearAnswer(){cancelCountdown();completion=null;spoken=null;answer.textContent='';answerPanel.hidden=true;}
-    function clearConfirmed(){command=null;confirmedTarget=null;contextGuard=null;analysis.textContent='';route.textContent='';preview.hidden=true;clearAnswer();}
+    function clearConfirmed(){command=null;skynetQuery=false;confirmedTarget=null;contextGuard=null;analysis.textContent='';route.textContent='';preview.hidden=true;clearAnswer();}
     function stopExecution(){
         if(execution){execution=null;router?.cancel();}
     }
@@ -476,11 +484,11 @@
         refresh();if(execute.disabled)return;
         cancelCountdown();pendingVoice=false;const pending={source};execution=pending;contextGuard=null;clearAnswer();notice='命令処理中…';refresh();
         let reply;
-        try{reply=await router.execute(command,{confirmed:true,automatic});}
+        try{reply=await router.execute(command,{confirmed:true,automatic,skynet:skynetQuery});}
         catch(ignore){reply={ok:false,text:'命令処理に失敗しました。'};}
         if(execution!==pending||!visible||document.hidden)return;
         execution=null;
-        if(reply.ok&&reply.code==='success'&&confirmedTarget?.isCurrent())dialogue?.remember(command,confirmedTarget.contextCheck);
+        if(reply.ok&&reply.code==='success'&&confirmedTarget?.isCurrent())dialogue?.remember(command,confirmedTarget.contextCheck,skynetQuery);
         else dialogue?.clear();
         if(reply.ok&&reply.revealTarget){
             if(widgets?.reveal(reply.revealTarget,modal))return;
@@ -495,7 +503,9 @@
         if(reply.ok&&reply.speechText)spoken={text:reply.speechText,wall:Date.now(),mono:window.performance.now(),ttl:reply.speechValidForMs??60000,check:reply.speechCheck};
         notice=reply.ok?(reply.code==='partial'?'一部の情報を取得しました。':command?.intent==='widget.refresh'?'更新処理が完了しました。':command?.intent==='dashboard.switchTab'?'タブ操作を受け付けました。':'回答を取得しました。'):'命令処理を完了できませんでした。';refresh();
         // Only speech-originated read replies, with existing consent and freshness.
-        if(voice&&reply.ok&&readOnly(command)&&(skynetTurn()||(prefs().autoSpeak===true&&!speak.disabled)))begin('answer');
+        if(voice&&skynetQuery&&skynetTurn()&&confirmedTarget?.isCurrent()&&(!reply.ok||!freshSpeech())){
+            begin('feedback','standard',explainFailure(command,reply.ok?'stale':reply.reason||reply.code));
+        }else if(voice&&reply.ok&&readOnly(command)&&(skynetTurn()||(prefs().autoSpeak===true&&!speak.disabled)))begin('answer');
     }
     function confirmInput(submit=false,recognition='standard'){
         cancelCountdown();pendingVoice=false;
@@ -504,17 +514,24 @@
         const prepared=input.prepare(result.value);
         if(!prepared.ok){notice='空欄または入力範囲を確認してください。';refresh();return;}
         clearAnswer();
-        const resolution=dialogue?.resolve(result.value);
-        const parsed=resolution?.parsed||parser?.parse(result.value);
+        const detected=skynetTurn()&&submit!==false;
+        const resolution=dialogue?.resolve(result.value,detected);
+        const parsed=resolution?.parsed||(detected?parser?.parseSkynet(result.value):parser?.parse(result.value));
         contextGuard=resolution?.expanded?resolution.isCurrent:null;
         command=parsed?.ok?parsed:null;
+        skynetQuery=detected&&readOnly(parsed);
         analysis.textContent=parsed?parser.describe(parsed)+(resolution?.expanded?'（会話条件を補完：'+resolution.expanded+'）':''):'命令解析を利用できません。';
-        confirmedTarget=parsed?.ok?router?.inspect(parsed):null;
+        confirmedTarget=parsed?.ok?router?.inspect(parsed,{skynet:skynetQuery}):null;
         if(command&&!readOnly(command))retryableWakeText=null;
         route.textContent=parsed?.ok?(confirmedTarget?.text||'処理先を確認できません。'):'';
         preview.hidden=false;
         notice=parsed?.ok?(confirmedTarget?.ok?'実行待ち':'対象を確認してください'):'';refresh();
-        if(submit==='auto'&&parsed?.ok&&!readOnly(parsed)){notice='自動実行の対象外です。内容を確認して実行してください。';refresh();return;}
+        if(detected&&(!parsed?.ok||!confirmedTarget?.ok&&readOnly(parsed))){
+            dialogue?.clear();
+            begin('feedback','standard',parsed?.ok?explainFailure(parsed,confirmedTarget?.code):questionFailure(parsed?.code));
+            return;
+        }
+        if((detected||submit==='auto')&&parsed?.ok&&!readOnly(parsed)){notice='自動実行の対象外です。内容を確認して実行してください。';refresh();return;}
         if(parsed?.ok&&confirmedTarget?.ok){
             if(submit===true){void executeCommand('voice');return;}
             if(submit==='auto'){
@@ -527,7 +544,7 @@
         if(countdown&&!countdownValid(countdown))cancelCountdown('自動実行を停止しました。内容を確認してください。');
         const shared=audio?audio.state():{state:'IDLE',owner:null};
         const idle=shared.state==='IDLE',local=!!own,processing=!!execution,allowed=visible&&prefs().enabled&&consent.checked&&!document.hidden;
-        const contextText=dialogue?.describe()||'';
+        const contextText=dialogue?.describe(skynetTurn())||'';
         if(contextLabel.textContent!==contextText)contextLabel.textContent=contextText;
         contextLabel.hidden=!contextText;contextReset.hidden=!contextText;contextReset.disabled=local||processing;
         const routable=!!(command&&confirmedTarget?.ok&&confirmedTarget.isCurrent()&&(!contextGuard||contextGuard())),routerIdle=router?.state().state==='IDLE';
@@ -608,13 +625,14 @@
         paint(status,label,icon);
         refreshWake();
     }
-    function begin(kind,recognition='standard'){
-        const handsFree=skynetTurn()&&['greeting','recognition','answer'].includes(kind);
+    function begin(kind,recognition='standard',feedback=''){
+        const handsFree=skynetTurn()&&['greeting','recognition','answer','feedback'].includes(kind);
+        if(kind==='feedback'&&(!handsFree||!feedback))return;
         if(!visible||(!handsFree&&!consent.checked&&!(kind==='recognition'&&recognition==='local'))||own||document.hidden||packPending)return;
         const button=kind==='recognition'?start:kind==='answer'?speak:test;
         refresh();
         if(handsFree&&kind!=='recognition'){
-            if(!prefs().enabled||!supported(synth)||audio.state().state!=='IDLE'||execution||
+            if(!wake.valid()||wake.owner!==modal.dataset.voiceOwner||!prefs().enabled||!supported(synth)||audio.state().state!=='IDLE'||execution||
                (kind==='answer'&&!freshSpeech()))return;
         }else if(button.disabled)return;
         cancelCountdown();notice='';
@@ -660,7 +678,7 @@
                 if(visible&&own===operation&&operation.id===partial.sessionId)
                     interim.textContent=[partial.final,partial.interim].filter(Boolean).join(' ');
             }})
-            :synth.speak(kind==='answer'?spoken.text:kind==='greeting'?'はい、何でしょうか？':'音声読み上げのテストです。',{...callbacks,localOnly:prefs().localOnly,voiceURI:prefs().voiceURI,
+            :synth.speak(kind==='answer'?spoken.text:kind==='feedback'?feedback:kind==='greeting'?'はい、何でしょうか？':'音声読み上げのテストです。',{...callbacks,localOnly:prefs().localOnly,voiceURI:prefs().voiceURI,
                 rate:prefs().rate,pitch:prefs().pitch,volume:prefs().volume});
         if(!accepted.ok&&own===operation){
             own=null;if(kind==='recognition'&&recognition==='local')packResult=null;notice=errors[accepted.code]||'音声機能を開始できませんでした。';

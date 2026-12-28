@@ -23,6 +23,16 @@ async function tests(load){
     const kure={...rail,...id('jr_west','kure'),route_name:'呉線'};
     const mixed=fixture([tram,rail,kure,bus,{...bus,...id('hiroden','11'),route_name:'別のバス路線'},link]);
     const answer=raw=>fmt(mixed,w.IGuguruVoiceParser.parse(raw).params);
+    const ask=(raw,s=mixed,ms=0)=>api.format(s,w.IGuguruVoiceParser.parseSkynet(raw).params,wall+ms,mono+ms,true);
+    check(ask('JRは何分遅れてる？').speechText.includes('何分の遅れかは確認できません'),'rail has no delay minutes');
+    check(!ask('JRは何分遅れてる？',fixture([{...rail,max_delay_minutes:12,sources:{...rail.sources,...bus.sources}}])).speechText.includes('12分'),'rail cannot inherit bus telemetry');
+    check(ask('広電バスは何分遅れてる？').speechText.includes('最大2分')&&!ask('広電バスは何分遅れてる？').speechText.includes('市内線'),'positive bus minutes');
+    check(ask('広電、止まってないですか？').speechText.includes('運転見合わせ'),'negative suspension query');
+    check(ask('広電は動いてる？',fixture()).reason==='route-missing','no bus fallback');
+    check(ask('JRは遅れてない？',fixture([rail]),901000).reason==='stale','expired');
+    check(ask('アストラムライン動いてる？').reason==='not-provided','official-only');
+    check(ask('広電バス動いてる？',fixture([{...bus,status:'no_abnormal_reports',max_delay_minutes:null}])).speechText.includes('保証ではありません'),'retain caveat');
+    check(ask('運行情報は？',fixture([bus,tram])).speechText.indexOf('運転見合わせ')<ask('運行情報は？',fixture([bus,tram])).speechText.indexOf('最大2分'),'suspension precedes minor delay');
     const jr=answer('ＪＲの運行情報は？'),streetcar=answer('広電動いてる？'),buses=answer('広電バスは遅れてる？');
     check(jr.ok&&jr.text.includes('山陽本線')&&jr.speechText.includes('呉線')&&!jr.text.includes('広島電鉄'),'multiple JR routes only');
     check(streetcar.ok&&streetcar.speechText.includes('運転見合わせ')&&!streetcar.text.includes('JR西日本')&&!streetcar.text.includes('バス'),'tram only');

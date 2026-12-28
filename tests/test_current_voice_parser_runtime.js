@@ -167,7 +167,49 @@ function tests(load){
     for(const [raw,code] of rejected){
         const r=a.parse(raw);check(!r.ok&&r.code===code&&!('intent'in r)&&!('params'in r),'reject '+raw+' '+r.code);
         check(a.describe(r).length>0,'reject message');
+        if(raw!=='電車は遅れてないですか')check(!a.parseSkynet(raw).ok,'detector rejects '+raw);
     }
+    for(const [text,target,period,metric,route] of [
+        ['ねえ、JRって今、いつも通り動いてるの？','traffic',undefined,'status','jr西日本'],
+        ['広電、止まってないですか？','traffic',undefined,'suspension','広島電鉄'],
+        ['JRの呉線は何分ぐらい遅れているの？','traffic',undefined,'delayMinutes','呉線'],
+        ['広電は何分遅れ？','traffic',undefined,'delayMinutes','広島電鉄'],
+        ['広電バスって遅れていないでしょうか？','traffic',undefined,'delay','広電バス'],
+        ['電車は遅れてないですか','traffic',undefined,'delay',null],
+        ['明日は雨降らない？','weather','tomorrow','rain'],
+        ['雨って明日何時から降りそう？','weather','tomorrow','rainTime'],
+        ['今日は何時ごろから雨が降るの？','weather','today','rainTime'],
+        ['降水確率は何パーセント？','weather','today','precipitation'],
+        ['明日、傘持って行ったほうがいい？','weather','tomorrow','umbrella'],
+        ['今日の最低気温って何度？','weather','today','low'],
+        ['明日の最高気温は何度？','weather','tomorrow','high'],
+        ['明日、何か予定入ってないですか？','calendar','tomorrow'],
+        ['明日予定何件入ってるの？','calendar','tomorrow'],
+        ['次の予定は何時から？','calendar','next','next'],
+        ['今日の次のスケジュールはいつ？','calendar','today','next'],
+        ['未完了タスクって何件残ってる？','task','all'],
+        ['未読メールない？','mail'],['未読メール届いてない？','mail'],['新着記事ありませんか？','feed'],['ストックは何件あるのかな？','stock']
+    ]){
+        const r=a.parseSkynet(text);
+        check(r.ok&&r.intent===target+'.query'&&r.params.period===period&&r.params.metric===metric&&r.params.routeQuery===route,'detector scope '+text);
+        check(!a.describe(r).includes('undefined'),'reviewable '+text);
+    }
+    const delayed=a.parseSkynet('JRと広電は遅れてない？');
+    check(delayed.schema===2&&delayed.params.queries.every(q=>q.params.metric==='delay'),'shared negative question');
+    const temperatures=a.parseSkynet('明日の最高気温と最低気温は？');
+    check(temperatures.schema===2&&temperatures.params.queries.map(q=>q.params.metric).join()==='high,low'&&temperatures.params.queries.every(q=>q.params.period==='tomorrow'),'shared period keeps both metrics');
+    for(const raw of ['JRは動いてる？更新して','天気を更新しないですか','予定入ってないなら追加して','雨降らないで','JRが遅れていなければ教えて',
+        '広電とJRの運行情報を更新して','JR止まってない？とタブ2に切り替えて','明日と今日の次の予定','明日の朝の次の予定','昨日の最低気温',
+        '今日の未読メール','今日の新着記事は？','今の予定は？','今の最高気温は？','今の最低気温は？','動いてる？','覚えてる','明日JRは何分遅れてる？']){
+        check(!a.parseSkynet(raw).ok,'no unsafe fallback '+raw);
+    }
+    const scoped=a.createContext({mono:()=>0});
+    scoped.remember(a.parseSkynet('明日の最高気温は？'),()=>true,true);
+    check(!scoped.describe()&&scoped.describe(true).includes('明日'),'context label follows the input mode');
+    check(scoped.resolve('今日は？',true).parsed.params.metric==='high','retain exact measurement');
+    check(!scoped.resolve('今日は？').parsed.ok,'ordinary question cannot borrow a detector condition');
+    check(scoped.resolve('次の予定は？',true).parsed.params.period==='next','no date inherited for next appointment');
+    check(scoped.resolve('今は？',true).parsed.code==='context-unsupported','no substitution of current temperature');
     for(const v of [null,1,{},undefined])check(!a.parse(v).ok,'invalid type');
     const r=a.parse('タブ２を開いて');r.params.tabIndex=99;check(a.parse('タブ２を開いて').params.tabIndex===1,'fresh result');
     let time=Date.parse('2026-12-11T12:00:00Z'),tick=0,valid=true;
