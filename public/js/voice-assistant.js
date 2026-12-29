@@ -49,6 +49,40 @@
     const wakeTest=get('wake-test'),wakeStatus=get('wake-status');
     const wakeQuietMs=100;
     const wakeCue=get('wake-cue'),wakeTiming=get('wake-timing');
+    const diagnostics=get('wake-diagnostics'),candidates=get('wake-candidates');
+    let diagnosticTurn=0;
+    function clearCandidates(){
+        diagnosticTurn++;
+        if(!candidates)return;
+        candidates.hidden=true;
+        candidates.open=false;
+        candidates.querySelector('div').replaceChildren();
+        candidates.querySelector('summary').textContent='';
+    }
+    function resetDiagnostics(){
+        if(diagnostics)diagnostics.checked=false;
+        clearCandidates();
+    }
+    resetDiagnostics();
+    diagnostics?.addEventListener('change',clearCandidates);
+    function showCandidates(where,segments){
+        if(!segments.length)return;
+        const list=candidates.querySelector('div');
+        const count=segments.length===1?segments[0].length+'件':segments.length+'区間';
+        candidates.querySelector('summary').textContent='直近の認識候補（'+where+'・'+count+'）';
+        segments.forEach((rows,index)=>{
+            for(const {rank,text,confidence} of rows){
+                const row=document.createElement('p'),label=document.createElement('span');
+                row.className='mb-2';
+                label.className='d-block text-body-secondary';
+                label.textContent=(segments.length>1?'区間'+(index+1)+'・':'')+'第'+rank+'候補　信頼度 '+
+                    (confidence===null?'未提供':Math.round(confidence*1000)/10+'%');
+                row.append(label,text);
+                list.append(row);
+            }
+        });
+        candidates.hidden=false;
+    }
     // Keep this preference independent of stored speech consent and automation.
     if(wakeCue&&/^[1-9]\d{0,19}$/.test(modal.dataset.voiceOwner)){
         const key='iguguru.skynet.cue.v1.'+modal.dataset.voiceOwner;
@@ -91,7 +125,15 @@
             wakeTiming.textContent=where+'・返事終了から'+event+'まで '+total+' ms（待機 '+wait+' ms、起動 '+(total-wait)+' ms）'+note;
             wakeTiming.hidden=false;
         }
-        return {...callbacks,
+        // Only a real detector turn may opt in. Keep this display outside the command callbacks.
+        const diagnostic={};
+        if((callbacks.standbySignal||skynetTurn())&&diagnostics?.checked&&candidates){
+            const turn=diagnosticTurn;
+            diagnostic.onSkynetAlternatives=({transcript,segments})=>{
+                if(turn===diagnosticTurn&&diagnostics.checked&&live()&&!cancelPhrase(transcript))showCandidates(where,segments);
+            };
+        }
+        return {...callbacks,...diagnostic,
             onState(next){
                 if(next.state==='LISTENING'&&live())timing(performance.now(),'認識開始','・音声取得の通知なし');
                 callbacks.onState?.(next);
@@ -114,7 +156,7 @@
         unavailable:()=>wakeUnavailable(true,true),
         detected:openForWake,
         background:backgroundQuestion,
-        cancel:()=>{if(wake?.valid)interruptWake();}
+        cancel:()=>{resetDiagnostics();if(wake?.valid)interruptWake();}
     });
     // An unchanged wake transcript is replaceable even when parsing or lookup
     // fails. Keep edits, pending commands and non-query actions protected.
@@ -156,6 +198,7 @@
     }
     async function openForWake(valid,fresh,ctx){
         if(!fresh()||wake)return;
+        clearCandidates();
         if(!visible){
             if(dashboardBusy()||!window.bootstrap?.Modal)return '入力や画面操作が終わってから、もう一度呼びかけてください。';
             // Wait for the normal Bootstrap handler to restore panel state.
@@ -184,6 +227,7 @@
     // No Bootstrap panel, draft, persisted consent or dialogue mutation.
     async function backgroundQuestion(signal,ctx){
         const p=prefs(),owner=modal.dataset.voiceOwner;
+        clearCandidates();
         const live=()=>standby.allows(signal)&&modal.isConnected&&modal.dataset.voiceOwner===owner;
         if(!live()||!p.enabled||!p.volume||p.recognitionMode==='off'||wake||own||execution||pendingVoice||
            composing||countdown||packPending||audio.state().state!=='IDLE'||audio.nativeSpeechBusy()||
@@ -271,6 +315,7 @@
     }
     function interruptWake(){
         if(!wake)return;
+        clearCandidates();
         const op=own;
         endWake(wake);
         if(pendingVoice||execution||completion)replaceInput('');
@@ -698,6 +743,7 @@
         if(visible&&!document.hidden&&timer===null)timer=window.setInterval(refresh,250);
     }
     function close(){
+        clearCandidates();
         endWake(wake);
         cancelCountdown();visible=false;resetPack();dialogue?.clear();stopExecution();stopPolling();
         // Invalidate callbacks before cancellation; no old text after reopening.
@@ -719,7 +765,7 @@
         startPolling();
     });
     modal.addEventListener('hide.bs.modal',close);
-    window.addEventListener('pagehide',close);
+    window.addEventListener('pagehide',()=>{resetDiagnostics();close();});
     document.addEventListener('visibilitychange',()=>{
         if(document.hidden){interruptWake();resetPack();dialogue?.clear();pendingVoice=false;stopPolling();stopExecution();clearConfirmed();notice='';refresh();}
         else if(visible){refresh();startPolling();}
@@ -804,7 +850,7 @@
     result.addEventListener('compositionend',()=>{composing=false;reviewEdit();});
     result.addEventListener('input',event=>{if(event.isComposing)composing=true;reviewEdit();});
     confirm.addEventListener('click',()=>{if(!confirm.hidden&&!confirm.disabled)confirmInput();});
-    clear.addEventListener('click',()=>{if(!own&&!execution){dialogue?.clear();pendingVoice=false;replaceInput('');interim.textContent='';clearConfirmed();notice='';refresh();}});
+    clear.addEventListener('click',()=>{if(!own&&!execution){clearCandidates();dialogue?.clear();pendingVoice=false;replaceInput('');interim.textContent='';clearConfirmed();notice='';refresh();}});
     contextReset.addEventListener('click',()=>{if(!own&&!execution){dialogue?.clear();pendingVoice=false;clearConfirmed();notice='会話条件を消去しました。';refresh();}});
     document.addEventListener('keydown',event=>{
         if(visible||!input?.shortcut(event,document))return;

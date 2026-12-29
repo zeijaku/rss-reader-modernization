@@ -194,6 +194,60 @@ async function runTests(load) {
         f.begin({silenceMs:500});const h=f.instances[6];h.onstart();h.result(['天気',true]);h.onspeechend();f.d.hidden=true;f.docEvents.get('visibilitychange')();h.onend();f.advance(1000);
         check(!f.results[6].autoEligible&&!h.stops&&f.timers.size===0,'hide cancels pending automatic stop');
     }
+    {
+        const row=(...items)=>Object.assign(items,{isFinal:true});
+        const f=fixture({standard:true}),seen=[];
+        const opts={mode:'command',silenceMs:500,onAudioStart(){},onSkynetAlternatives:data=>seen.push(data)};
+        f.begin(opts);
+        const r=f.instances[0];r.onstart();
+        check(r.maxAlternatives===3&&!r.continuous,'opted-in wake turn requests up to three');
+        const first=row({transcript:' JR ',confidence:0.25},{transcript:'広電',confidence:1},
+            {transcript:'更新',confidence:0},{transcript:'ignored',confidence:1});
+        const second=row({transcript:'は動いてる？'},{transcript:'は遅れてる？',confidence:NaN});
+        r.onresult({results:[first]});
+        r.onresult({results:[first,second]});
+        check(!seen.length&&f.interim.at(-1).final==='JR は動いてる？','no alternatives in interim events');
+        r.onend();r.onend();
+        const data=seen[0],done=f.results[0];
+        check(seen.length===1&&data.segments.length===2&&data.segments[0].length===3,'final segments are separate and bounded');
+        check(data.segments[0].map(x=>x.text).join(',')==='JR,広電,更新'&&data.segments[0][2].confidence===0,'rank, text and zero confidence preserved');
+        check(data.segments[1].every(x=>x.confidence===null),'missing and invalid confidence are not scores');
+        check(done.transcript==='JR は動いてる？'&&done.autoEligible&&data.transcript===done.transcript&&
+            !JSON.stringify(done).includes('広電')&&!('segments' in done),'completion only receives first choices');
+        for(const reason of ['interim','empty','abort','error','resumed']){
+            f.begin(opts);
+            const n=f.instances.at(-1);n.onstart();
+            if(reason==='interim')n.result(['今日',true],['天気',false]);
+            else if(reason==='empty')n.onresult({results:[row({transcript:''},{transcript:'更新'})]});
+            else n.onresult({results:[first]});
+            if(reason==='abort')f.engine.abort();
+            if(reason==='error')n.onerror({error:'network'});
+            if(reason==='resumed')n.onspeechstart();
+            n.onend();n.onresult({results:[first]});
+            check(!f.results.at(-1).autoEligible&&seen.length===1,'no diagnostic or promotion on '+reason);
+        }
+        let accessed=0;
+        const unrequested=row({transcript:'下書き',get confidence(){accessed++;return 1;}});
+        Object.defineProperty(unrequested,1,{get(){accessed++;return {transcript:'更新'};}});
+        for(const extra of [{mode:'command'}, {...opts,mode:'dictation',silenceMs:0}, {...opts,onAudioStart:null}]){
+            f.begin(extra);
+            const n=f.instances.at(-1);n.onstart();n.onresult({results:[unrequested]});n.onend();
+            check(n.maxAlternatives===1&&!accessed&&seen.length===1&&f.results.at(-1).transcript==='下書き','non-wake consumers never inspect extra data');
+        }
+        const g=fixture({local:true});
+        Object.defineProperty(g.w.webkitSpeechRecognition.prototype,'maxAlternatives',{
+            set(v){if(v!==1)throw Error('unsupported');this.limit=v;}
+        });
+        g.begin({...opts,recognitionMode:'local'});
+        const local=g.instances[0];local.onstart();local.result(['広電',true]);local.onend();
+        check(local.limit===1&&local.processLocally&&seen.at(-1).segments[0].length===1&&g.results[0].autoEligible,'unsupported alternatives keep the original local session');
+        f.begin({...opts,onSkynetAlternatives(){throw Error('display failure');}});
+        const last=f.instances.at(-1);last.onstart();
+        last.onresult({results:[row({transcript:'予定',get confidence(){throw Error('score');}},
+            {get transcript(){throw Error('alternative');}})]});
+        last.onend();
+        check(f.results.at(-1).transcript==='予定'&&f.results.at(-1).autoEligible&&f.engine.state().state==='IDLE','optional metadata or consumer failures cannot affect first choice or lease');
+    }
     return count;
 }
 runTests((window, document) => { vm.runInNewContext(audioSource + '\n' + source, {window, document}); return window.IGuguruVoiceEngine; }).then(count=>console.log('PASS: Voice recognition engine (' + count + ' assertions)')).catch(e=>{console.error(e);process.exitCode=1;});

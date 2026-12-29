@@ -544,6 +544,11 @@ $standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER[
               <label class="form-check-label" for="voiceWakeCue">質問の受付開始時に音を鳴らす</label>
             </div>
             <p class="form-text mt-1 mb-2" id="voiceWakeCueHint">「スカイネット」と呼び、短い音のあとに質問してください。音が鳴らない場合は、返事のあとに少し間を置いてください。</p>
+            <div class="form-check mb-1">
+              <input type="checkbox" class="form-check-input" id="voiceWakeDiagnostics" data-voice-wake-diagnostics autocomplete="off" aria-describedby="voiceWakeDiagnosticsHint">
+              <label class="form-check-label" for="voiceWakeDiagnostics">認識候補を表示（診断用）</label>
+            </div>
+            <p class="form-text mt-1 mb-2" id="voiceWakeDiagnosticsHint">呼びかけ後の質問で最大3候補を表示します。処理に使うのは第1候補だけです。候補は保存せず、画面を閉じると消えます。</p>
             <div data-voice-standby-configuration>
               <label class="form-label fw-semibold" for="voiceStandbyProfile">本人用JSONを選択</label>
               <input class="form-control" type="file" id="voiceStandbyProfile" data-voice-standby-profile accept=".json,application/json" autocomplete="off" aria-describedby="voiceProfileHint" disabled>
@@ -563,6 +568,10 @@ $standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER[
           <p class="small fw-semibold mb-1" data-voice-standby-status role="status"></p>
           <p class="form-text mt-1 mb-2" data-voice-wake-timing hidden></p>
           <div class="voice-assistant-controls"><button type="button" class="btn btn-danger w-100" data-voice-standby-stop hidden>マイク待機を停止</button></div>
+          <details class="voice-assistant-settings mt-2 small" data-voice-wake-candidates hidden>
+            <summary></summary>
+            <div class="text-break"></div>
+          </details>
         </section>
         <details class="voice-assistant-settings mt-2" data-voice-settings>
           <summary><i class="fas fa-cog me-1" aria-hidden="true"></i>通常の音声設定</summary>

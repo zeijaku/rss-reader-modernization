@@ -149,9 +149,35 @@
         audio.update(s.lease,next);
         notify(s,'onState',state());
     }
+    // Each final result is a separate segment. Never combine or re-rank its alternatives.
+    function diagnosticCandidates(result,first){
+        const rows=[];
+        for(let i=0;i<3;i++){
+            let text=first,confidence=null;
+            if(i){
+                try{
+                    if(!(i<result.length))break;
+                    const value=result[i]?.transcript;
+                    text=typeof value==='string'?value.trim():'';
+                }catch(ignore){continue;}
+                if(!text)continue;
+            }
+            try{
+                const value=result[i].confidence;
+                if(Number.isFinite(value)&&value>=0&&value<=1)confidence=value;
+            }catch(ignore){/* Optional metadata must not interrupt recognition. */}
+            rows.push({rank:i+1,text,confidence});
+        }
+        return rows;
+    }
     function report(s,outcome,code,transcript) {
         if (s.reported) return;
         s.reported=true;
+        const segments=s.segments;
+        s.segments=null;
+        if(segments&&outcome==='success'&&!s.hasInterim&&!s.awaitingResult){
+            notify(s,'onSkynetAlternatives',{transcript,segments:segments.filter(Boolean)});
+        }
         notify(s,'onComplete',{sessionId:s.id, mode:s.mode, outcome, code:code || null,
             message:code ? (errors[code] || '音声認識を開始または継続できませんでした。') : '',
             transcript,autoEligible:outcome==='success'&&s.silenceMs>0&&!s.hasInterim&&!s.awaitingResult});
@@ -174,6 +200,7 @@
         s.outcome = outcome;
         s.code = code;
         s.final = [];
+        s.segments=null;
         stopWatch(s);
         transition(s,'STOPPING');
         if (active !== s) return true;
@@ -202,6 +229,7 @@
         if (!audio) return {ok:false, code:'audio-unavailable'};
         const claim=audio.acquire('recognition',signal);
         if (!claim.ok) return claim;
+        const diagnose=opts.mode==='command'&&typeof opts.onAudioStart==='function'&&typeof opts.onSkynetAlternatives==='function';
         let rec;
         try {
             const Recognition = constructor();
@@ -215,11 +243,18 @@
             rec.continuous = mode === 'dictation' && opts.continuous !== false;
             rec.interimResults = true;
             rec.maxAlternatives = 1;
+            if(diagnose){
+                try{rec.maxAlternatives=3;}catch(ignore){/* Keep the single-result default. */}
+            }
         } catch (ignore) { audio.release(claim.lease); return {ok:false, code:'start-failed'}; }
         const s = {id:++sequence, mode, rec, signal, lease:claim.lease, state:'STARTING', invoked:false,
             discarded:false, reported:false, outcome:null, code:null, final:[], timer:null, deadline:null,
             silenceMs,silenceTimer:null,hasInterim:false,awaitingResult:false,heardSpeech:false,speechBaseline:'',
             callbacks:{onState:opts.onState,onInterim:opts.onInterim,onComplete:opts.onComplete}};
+        if(diagnose){
+            s.segments=[];
+            s.callbacks.onSkynetAlternatives=opts.onSkynetAlternatives;
+        }
         // Only requested by a wake question. Capture and service start can
         // arrive in either order. Never signal readiness on a timer alone.
         let captured=false;
@@ -267,8 +302,10 @@
             for (let i=0; i<event.results.length; i++) {
                 const r=event.results[i];
                 const t=String(r[0]?.transcript || '').trim();
-                if (r.isFinal) s.final[i]=t;
-                else if (t) partial.push(t);
+                if (r.isFinal) {
+                    s.final[i]=t;
+                    if(s.segments)s.segments[i]=t?diagnosticCandidates(r,t):null;
+                } else if (t) partial.push(t);
             }
             s.hasInterim=partial.length>0;
             if(s.final.some(Boolean)||partial.length)s.heardSpeech=true;
