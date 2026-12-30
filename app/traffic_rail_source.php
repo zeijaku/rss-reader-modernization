@@ -148,11 +148,40 @@ function traffic_rail_html_cell_text(DOMElement $cell): ?string
     return traffic_rail_candidate_text($normalized,4096);
 }
 
-/**
- * Provisional Hiroden notice parser. No CSS class, ID or fixed field row index.
- * Uses structural cells and labels; unknown markup always remains unknown.
- * DOM never fetches resources and output is diagnostic, not HTML for rendering.
- */
+function traffic_rail_hiroden_timestamp(string $text): ?int
+{
+    $date = DateTimeImmutable::createFromFormat('!Y/n/j G:i',$text,new DateTimeZone('Asia/Tokyo'));
+    $errors = DateTimeImmutable::getLastErrors();
+    return $date !== false && ($errors === false || (!$errors['warning_count'] && !$errors['error_count']))
+        ? $date->getTimestamp() : null;
+}
+
+/** Only the dated, visible no-notice paragraph is positive publication evidence. */
+function traffic_rail_hiroden_no_notice(DOMXPath $xp, string $visible, string $body): ?int
+{
+    $nodes = $xp->query('//p[contains(concat(" ",normalize-space(@class)," ")," unkou-normal ")]');
+    if (!$nodes || $nodes->length !== 1) { return null; }
+    $p = $nodes->item(0);
+    if (!$xp->evaluate('boolean('.$visible.' and not(ancestor-or-self::*[@style]) and count(*)=1 and br)',$p)
+        || stripos($body,'</p>') === false) {
+        return null;
+    }
+    // The official page reuses the marker. Inspect the bulletin area following this paragraph.
+    if (preg_match('/<!--\s*(?:NO|ALL) INFO (?:START|ENDED)\s*-->/u',$body)) {
+        $start = $xp->query('following::comment()[normalize-space(.)="ALL INFO START"][1]',$p)->item(0);
+        $end = $start?->nextSibling;
+        while ($end instanceof DOMText && trim($end->nodeValue) === '') { $end = $end->nextSibling; }
+        if (!$end instanceof DOMComment || trim($end->nodeValue) !== 'ALL INFO ENDED') { return null; }
+    }
+    $text = traffic_rail_html_cell_text($p) ?? '';
+    if (!preg_match('/\A\s*(\d{4}\/\d{1,2}\/\d{1,2})\s+(\d{1,2}:\d{2})\s+現在お知らせする情報はありません。\s*\z/u',$text,$m)) {
+        return null;
+    }
+    $stamp = traffic_rail_hiroden_timestamp($m[1].' '.$m[2]);
+    return $stamp > 0 ? $stamp : null;
+}
+
+/** Parse structural bulletin cells separately from the explicit no-notice layout. */
 function traffic_rail_hiroden_candidates(string $body): array
 {
     $body = traffic_rail_candidate_body($body);
@@ -173,6 +202,7 @@ function traffic_rail_hiroden_candidates(string $body): array
     $tables = $xp->query('//table[not(ancestor::table) and '.$visible.']');
     if ($tables === false || $tables->length > 128) { throw new RuntimeException('Rail HTML table limit.'); }
     $reports = [];
+    $busNotice = false;
     foreach ($tables as $table) {
         $rows = $xp->query('./tr | ./thead/tr | ./tbody/tr | ./tfoot/tr',$table);
         if ($rows === false || $rows->length > 256) { throw new RuntimeException('Rail HTML row limit.'); }
@@ -204,32 +234,29 @@ function traffic_rail_hiroden_candidates(string $body): array
                 $fields[$values[0]] = $values[1];
             }
         }
+        if (!str_contains($heading,'電車運行案内') && (isset($headingLabels['遅延バス運行案内']) || isset($headingLabels['バス運行案内']))) {
+            $busNotice = true;
+        }
         if (!str_contains($heading,'電車運行案内') || str_contains($heading,'バス運行案内')) { continue; }
-        $stamp = null;
         preg_match_all('/(\d{4}\/\d{1,2}\/\d{1,2})\s+(\d{1,2}:\d{2})\s*更新/u',implode(' ',$timestampRows),$matches,PREG_SET_ORDER);
         $dates = array_values(array_unique(array_map(static fn($m)=>$m[1].' '.$m[2],$matches)));
-        if (count($dates) === 1) {
-            $date = DateTimeImmutable::createFromFormat('!Y/n/j G:i',$dates[0],new DateTimeZone('Asia/Tokyo'));
-            $errors = DateTimeImmutable::getLastErrors();
-            if ($date !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
-                $stamp = $date->getTimestamp();
-            }
-        }
+        $stamp = count($dates) === 1 ? traffic_rail_hiroden_timestamp($dates[0]) : null;
         $reports[] = ['updated_at_candidate'=>$stamp,'fields'=>$fields,'status'=>'unknown',
             'heading'=>trim($heading),'heading_labels'=>array_keys($headingLabels)];
     }
     return ['provider_id'=>'hiroden_tram','diagnostic_only'=>true,'status'=>'unknown',
-        'mapping_verified'=>false,'notice_candidates'=>$reports];
+        'mapping_verified'=>false,'notice_candidates'=>$reports,'bus_notice'=>$busNotice,
+        'no_notice_at'=>$tables->length === 0 ? traffic_rail_hiroden_no_notice($xp,$visible,$body) : null];
 }
 
 /** Candidate shape validation, not proof of current service or source freshness. */
-function traffic_rail_validate_candidate_body(string $format, string $body): void
+function traffic_rail_validate_candidate_body(string $format, string $body, ?int $retrievedAt = null): void
 {
     if ($format === 'json') { traffic_rail_jr_lines($body); return; }
     if ($format === 'html') {
         $result = traffic_rail_hiroden_candidates($body);
-        // Until an actual no-notice layout is verified, reject empty candidates.
-        if ($result['notice_candidates'] !== []) { return; }
+        if ($result['notice_candidates'] !== [] || $result['bus_notice']
+            || ($result['no_notice_at'] !== null && ($retrievedAt === null || $result['no_notice_at'] <= $retrievedAt))) { return; }
     }
     throw new RuntimeException('Unverified rail source shape.');
 }

@@ -59,6 +59,28 @@ rail_check(count($tram['notice_candidates']) === 1
     && $tram['status'] === 'unknown','tram field labels, reordered rows, script exclusion, time and bus isolation');
 rail_check(traffic_rail_hiroden_candidates('<p>現在お知らせする情報はありません。</p>')['status'] === 'unknown',
     'unverified no-notice markup cannot be normal');
+$none = '<p class="unkou-normal"><!-- date -->2026/12/4 8:00<!-- end --> <br class="hidden768" />現在お知らせする情報はありません。</p>';
+$empty = '<!-- NO INFO START -->'.$none.'<!-- NO INFO ENDED --><!-- ALL INFO START --><!-- ALL INFO ENDED -->';
+$stamp = (new DateTimeImmutable('2026-12-04 08:00:00+09:00'))->getTimestamp();
+traffic_rail_validate_candidate_body('html',$empty,$stamp+1600);
+rail_check(traffic_rail_hiroden_candidates($empty)['no_notice_at']===$stamp,'dated empty publication uses JST, not retrieval time');
+$otherArea='<!-- ALL INFO START --><!-- ALL INFO ENDED -->';
+rail_check(traffic_rail_hiroden_candidates($otherArea.$empty)['no_notice_at']===$stamp
+    && traffic_rail_hiroden_candidates($empty.$otherArea)['no_notice_at']===$stamp,
+    'repeated information markers outside the no-notice area are independent');
+rail_reject(static fn()=>traffic_rail_validate_candidate_body('html',$none,$stamp-1),'future publication rejected');
+foreach ([
+    str_replace('unkou-normal','other',$none),str_replace('2026/12/4 8:00','',$none),
+    str_replace('12/4','2/30',$none),str_replace('ありません。','あります。',$none),
+    $none.$none,'<div hidden>'.$none.'</div>','<template>'.$none.'</template>',
+    '<div aria-hidden="true">'.$none.'</div>','<p style="display:none" '.substr($none,3),
+    str_replace('現在','<span>現在</span>',$none),'<table><tr><td>unknown</td></tr></table>'.$none,
+    substr($none,0,-4),'<!-- NO INFO START -->'.$none,str_replace('<!-- ALL INFO ENDED -->','掲載内容<!-- ALL INFO ENDED -->',$empty),
+    $otherArea.str_replace('<!-- ALL INFO ENDED -->','掲載内容<!-- ALL INFO ENDED -->',$empty).$otherArea,
+] as $i=>$sample) {
+    rail_reject(static fn()=>traffic_rail_validate_candidate_body('html',$sample),'incomplete or conflicting no-notice markup '.$i);
+}
+rail_check(traffic_rail_hiroden_candidates($none.$html)['no_notice_at']===null,'bulletins override no-notice text');
 rail_reject(static fn()=>traffic_rail_hiroden_candidates('<!ENTITY a SYSTEM "file:///etc/passwd"><p>x</p>'),
     'entity declaration rejected');
 echo "PASS: rail candidate source contract (synthetic only)\n";

@@ -130,6 +130,12 @@ function traffic_rail_hiroden_report_classification(string $body): array
     foreach (['city','miyajima'] as $id) {
         $rows[$id] = ['reported_status'=>'unknown','current_status'=>'unknown',
             'bulletin_updated_at'=>null,'scope_verified'=>false];
+        if ($source['no_notice_at'] !== null) {
+            $rows[$id]['publication_state'] = 'not_listed';
+            $rows[$id]['publication_scope'] = 'all_trams';
+            $rows[$id]['bulletin_updated_at'] = $source['no_notice_at'];
+            $rows[$id]['scope_verified'] = true;
+        }
     }
     foreach ($source['notice_candidates'] as $notice) {
         $fields = $notice['fields'];

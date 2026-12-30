@@ -82,6 +82,48 @@ try {
     $now+=3601;
     $fail=$a->getRailCandidate('jr_west','rail_status');
     rail_io_check($fail['body']===null && $fail['observed_at']===null,'expired sample not returned');
+
+    // Pass the fixed transport through validation and the shared cache, including a second reader.
+    $tramCalls=0;
+    $normal=['ok'=>true,'status'=>200,'content_type'=>'text/html',
+        'body'=>'<p class="unkou-normal">2026/12/4 8:00<br>現在お知らせする情報はありません。</p>'];
+    $reply=$normal;
+    $transport=static function ($req) use (&$tramCalls,&$reply) { $tramCalls++; return $reply; };
+    $tramFetch=static fn($id,$kind)=>traffic_fetch_rail_candidate($id,$kind,$resolver,$transport);
+    $read=static fn()=>(new TrafficFeedCache($dir,$clock,$tramFetch))->getRailCandidate('hiroden_tram','rail_status');
+    rail_io_check($read()['state']==='refreshed','valid no-notice HTML passes transport and cache');
+    $now+=899;
+    rail_io_check($read()['state']==='hit' && $tramCalls===1,'tram cache still reused at 899 seconds');
+    $now++;
+    foreach ([
+        [array_replace($normal,['body'=>'<html>maintenance</html>']),'parse',900],
+        [array_replace($normal,['content_type'=>'application/json']),'parse',900],
+        [array_replace($normal,['body'=>str_replace('2026','2030',$normal['body'])]),'parse',900],
+        [['ok'=>false,'status'=>0,'error_code'=>'timeout'],'fetch',900],
+        [['ok'=>true,'status'=>503,'retry_after'=>'1200'],'fetch',1200],
+        [['ok'=>true,'status'=>429,'retry_after'=>'20'],'fetch',900],
+    ] as $i=>[$reply,$failure,$delay]) {
+        $start=$now;
+        $failed=$read();
+        $now+=$delay-1;
+        $limited=$read();
+        rail_io_check($tramCalls===$i+2 && $failed['state']==='refresh_failed' && $limited['state']==='backoff'
+            && $failed['retry_at']===$start+$delay && $limited['retry_at']===$failed['retry_at']
+            && $failed['failure_kind']===$failure && $limited['failure_kind']===$failure,
+            'shared tram reason and retry deadline '.$i);
+        $now++;
+    }
+    $reply=$normal;
+    $recovered=$read();
+    rail_io_check($recovered['state']==='refreshed' && !isset($recovered['failure_kind']) && $recovered['retry_at']===0,
+        'tram recovery clears the retry reason');
+    $stateFile=$dir.'/candidate-hiroden_tram-rail_status.state';
+    foreach ([[],['failure_kind'=>'unexpected']] as $extra) {
+        file_put_contents($stateFile,json_encode(['schema'=>1,'retry_at'=>$now+900]+$extra,JSON_THROW_ON_ERROR));
+        $limited=$read();
+        rail_io_check($limited['state']==='backoff' && !isset($limited['failure_kind']) && $tramCalls===8,
+            'legacy or unknown reason keeps backoff without exposing arbitrary data');
+    }
 } finally {
     foreach (glob($dir.'/*') ?: [] as $file) { unlink($file); }
     if (is_dir($dir)) { rmdir($dir); }
