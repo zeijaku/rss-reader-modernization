@@ -557,7 +557,12 @@ $standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER[
             <div data-voice-standby-configuration>
               <label class="form-label fw-semibold" for="voiceStandbyProfile">本人用JSONを選択</label>
               <input class="form-control" type="file" id="voiceStandbyProfile" data-voice-standby-profile accept=".json,application/json" autocomplete="off" aria-describedby="voiceProfileHint" disabled>
-              <p class="form-text mt-1 mb-2" id="voiceProfileHint">P4.1〜4.3の private-profile を使います。待機音声とJSONは端末内で処理し、保存・送信しません。</p>
+              <p class="form-text mt-1 mb-2" id="voiceProfileHint">Mic Standby P4.1〜4.3・P4.5系の private-profile を使います。呼びかけを14件登録したファイルもそのまま使えます。待機音声とJSONは端末内で処理し、保存・送信しません。</p>
+              <div class="form-check">
+                <input type="checkbox" class="form-check-input" id="voiceStandbySpeed" data-voice-standby-speed autocomplete="off" aria-describedby="voiceStandbySpeedHint" disabled>
+                <label class="form-check-label fw-semibold" for="voiceStandbySpeed">ゆっくりした呼びかけを補正する</label>
+              </div>
+              <p class="form-text mt-1 mb-2" id="voiceStandbySpeedHint">長さと声の特徴が近い登録例が2件以上あるときに、長さによる減点を軽くします。似た言葉に反応するときはオフでお試しください。</p>
               <div class="form-check">
                 <input type="checkbox" class="form-check-input" id="voiceStandbyBackground" data-voice-standby-background autocomplete="off" aria-describedby="voiceBackgroundNote">
                 <label class="form-check-label fw-semibold" for="voiceStandbyBackground">別タブで作業中も音声で応答する</label>

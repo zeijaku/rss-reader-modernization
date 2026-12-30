@@ -40,44 +40,80 @@ async function verifyWakeWorker(){
     ctx.self=ctx;
     vm.runInContext(fs.readFileSync(path.join(root,'public/js/voice-wake-worker.js'),'utf8'),ctx);
     const send=data=>ctx.onmessage({data});
-    const init=text=>send({kind:'init',rate:48000,file:{text:async()=>text}});
-    await init('{"schema":"mic-standby/results/4.3"}');
+    const init=(text,speedCorrection)=>send({kind:'init',rate:48000,speedCorrection,file:{text:async()=>text}});
+    await init('{"schema":"mic-standby/results/4.5.2"}',true);
     assert.equal(events.pop().kind,'invalid');
-    const sample=(index,offset)=>{
-        const f=(index<6?340:2020)+index%6*5;
-        return Float32Array.from({length:4800},(_,i)=>{
-            const t=(offset*4800+i)/48000;
-            return t>.35&&t<1.05 ? (Math.sin(2*Math.PI*(f*t+350*t*t))+.5*Math.sin(2*Math.PI*f*3.544*t))*.2594 : 0;
-        });
-    };
+    const sample=(f,offset,duration=.7)=>Float32Array.from({length:4800},(_,i)=>{
+        const t=(offset*4800+i)/48000;
+        return t>.35&&t<.35+duration ? (Math.sin(2*Math.PI*(f*t+350*t*t))+.5*Math.sin(2*Math.PI*f*3.544*t))*.2594 : 0;
+    });
     ctx.sample=sample;
-    const profile=vm.runInContext(`JSON.stringify({
-        schema:SCHEMA42,keyword:KEY,algorithm:ALGO,method:METHOD,modelSha256:MODEL,extra:[],
-        clips:prompts.map((text,i)=>{
+    const makeProfile=vm.runInContext(`(negative,extras=[])=>{
+        function vectors(f,duration){
             const pre=new StreamingPreprocessor(),mono=new Mono16k(48000),frames=[];
-            for(let n=0;n<20;n++){
-                pre.ingest(mono.convert(sample(i,n)));
+            for(let n=0;n<24;n++){
+                pre.ingest(mono.convert(sample(f,n,duration)));
                 frames.push(...frames20(pre,true));
             }
-            return {text,pair:null,vectors:cut(frames).vectors};
-        })
-    })`,ctx);
+            return cut(frames).vectors;
+        }
+        return JSON.stringify({
+            schema:SCHEMA42,keyword:KEY,algorithm:ALGO,method:METHOD,modelSha256:MODEL,
+            clips:prompts.map((text,i)=>({text,pair:null,vectors:vectors((i<Q?340:negative)+i%Q*5)})),
+            extra:extras.map(([f,d,target=true])=>({text:target?KEY:HARD[0],target,vectors:vectors(f,d)}))
+        });
+    }`,ctx);
+    const profile=makeProfile(2020);
     await init(profile);
     assert.equal(events.pop().kind,'ready');
     const port=()=>({close(){},postMessage(pcm){assert(pcm.every(v=>v===0));}});
-    const feed=(link,index)=>{
-        for(let n=0;n<20;n++)link.onmessage({data:{seq:n+1,endFrame:(n+1)*4800,pcm:sample(index,n)}});
+    const feed=(link,f,duration)=>{
+        for(let n=0;n<24;n++)link.onmessage({data:{seq:n+1,endFrame:(n+1)*4800,pcm:sample(f,n,duration)}});
     };
     const old=port(),link=port();
     await send({kind:'attach',id:1,link:old});
-    feed(old,8);
+    feed(old,2030);
     await send({kind:'detach'});
     await send({kind:'attach',id:2,link});
-    feed(old,0);
+    feed(old,340);
     assert.equal(events.length,0);
-    feed(link,0);
+    feed(link,340);
     assert.deepEqual(events.map(m=>[m.kind,m.id]),[['hit',2]]);
-    assert.deepEqual(Object.keys(events[0]).sort(),['at','id','kind']);
+    assert.deepEqual(Object.keys(events.pop()).sort(),['at','id','kind']);
+    await send({kind:'detach'});
+
+    // Same base 6+6 and eight extra positives as the P4.5 profile layout.
+    const extras=[.68,.66,.64,.72,.56,.58,1.06,1.10].map((d,i)=>[390+11*i,d]);
+    const full=makeProfile(720,extras);
+    const hit=async(f,duration)=>{
+        const input=port();
+        await send({kind:'attach',id:3,link:input});
+        feed(input,f,duration);
+        await send({kind:'detach'});
+        const result=events.splice(0);
+        if(result.length){
+            assert.deepEqual(result.map(m=>[m.kind,m.id]),[['hit',3]]);
+            assert.deepEqual(Object.keys(result[0]).sort(),['at','id','kind']);
+        }
+        return result.length>0;
+    };
+    let threshold;
+    for(const enabled of [false,true]){
+        await init(full,enabled);
+        const ready=events.pop();
+        assert.equal(ready.kind,'ready');
+        assert.equal(ready.speedCorrection,enabled);
+        const value=vm.runInContext('bank.thresholds.enhanced',ctx);
+        if(!enabled)threshold=value;
+        assert.equal(value,threshold);
+        assert(await hit(345,.68),'normal wake unaffected');
+        assert.equal(await hit(585,1.24),enabled,'slow wake requires opt-in');
+        assert(!await hit(595,1.24),'P4.5.2 rejects a P4.5.1 correction too close to a negative');
+        assert(!await hit(720,1.14),'negative stays rejected');
+    }
+    await init(makeProfile(720,[...extras,[585,1.24,false]]),true);
+    assert.equal(events.pop().kind,'ready');
+    assert(!await hit(585,1.24),'respect a registered confusable even with correction on');
 }
 (async()=>{
  await verifyWakeWorker();
@@ -853,13 +889,20 @@ async function verifyWakeWorker(){
             window.AudioWorkletNode=class{port={postMessage(){}};connect(){} disconnect(){}};
             window.Worker=class{
                 postMessage(m){
-                    if(m.kind==='init')queueMicrotask(()=>this.onmessage({data:{kind:'ready'}}));
+                    if(m.kind==='init'){
+                        window.requestedSpeed=m.speedCorrection;
+                        const ready={kind:'ready'};
+                        if(!window.oldWorker)ready.speedCorrection=m.speedCorrection;
+                        queueMicrotask(()=>this.onmessage({data:ready}));
+                    }
                     if(m.kind==='attach')window.hit=()=>this.onmessage({data:{kind:'hit',id:m.id,at:performance.timeOrigin+performance.now()}});
                 }
                 terminate(){}
             };
         });
         await hf('skynet').locator('summary').click();
+        const speed=hf('standby-speed');
+        assert(await speed.isEnabled()&&!await speed.isChecked());
         const cue=hf('wake-cue'),timing=hf('wake-timing');
         const diagnostics=hf('wake-diagnostics'),candidates=hf('wake-candidates');
         const recovery=hf('wake-recovery'),choice=hf('wake-choice');
@@ -871,6 +914,7 @@ async function verifyWakeWorker(){
         await hf('standby-profile').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from('{}')});
         await hf('standby-arm').click();
         await handsFree.waitForFunction(()=>!!window.hit);
+        assert.equal(await handsFree.evaluate(()=>window.requestedSpeed),false);
         await handsFree.locator('#voiceAssistantModal .btn-close').click();
         await handsFree.waitForFunction(()=>voicePanelPhase==='hidden');
         await handsFree.evaluate(()=>window.hit());
@@ -912,11 +956,24 @@ async function verifyWakeWorker(){
             await hf('standby-arm').click();
             await handsFree.waitForFunction(()=>!!window.hit);
         };
+        // An old worker cannot acknowledge the opt-in. Reject it before opening the mic.
+        const previousTracks=await handsFree.evaluate(()=>{window.oldWorker=true;return tracks.length;});
+        await speed.check();
+        await hf('standby-profile').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+        await hf('standby-arm').click();
+        await handsFree.waitForFunction(()=>document.querySelector('[data-voice-standby-status]').textContent.includes('更新ファイル'));
+        assert.equal(await handsFree.evaluate(()=>{window.oldWorker=false;return tracks.length;}),previousTracks);
+        assert(!await speed.isChecked());
+        await speed.check();
         await loadProfile();
+        assert.equal(await handsFree.evaluate(()=>window.requestedSpeed),true);
+        assert.match(await hf('standby-status').textContent(),/速度補正オン/);
         await hiddenHit();
         assert.equal(await handsFree.evaluate(()=>speechSynthesis.speaking),false);
         await showAgain();
         await hf('standby-stop').click();
+        assert(!await speed.isChecked());
+        await speed.check();
         await opt.check();
         await diagnostics.check();
         await loadProfile();
@@ -1075,6 +1132,7 @@ async function verifyWakeWorker(){
         await hf('standby-quick').click();
         await handsFree.waitForFunction(()=>IGuguruVoiceAudio.state().state==='IDLE');
         assert(!await opt.isChecked());
+        assert(!await speed.isChecked());
         assert(!await diagnostics.isChecked());
         assert(!await recovery.isChecked());
         assert.equal(await handsFree.evaluate(()=>tracks.at(-1).readyState),'ended');

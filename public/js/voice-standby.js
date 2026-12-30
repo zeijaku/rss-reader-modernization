@@ -23,7 +23,7 @@
     const get=name=>document.querySelector('[data-voice-standby-'+name+']');
     const start=get('start'),cancel=get('stop'),quick=get('quick'),status=get('status');
     const profile=get('profile'),arm=get('arm'),script=document.currentScript;
-    const background=get('background');
+    const background=get('background'),speed=get('speed');
     const setup=panel.querySelector('[data-voice-skynet]');
     const configuration=get('configuration')||setup;
     const asset=name=>new URL(name+new URL(script.src).search,script.src).href;
@@ -62,6 +62,7 @@
         current=null;
         if(profile)profile.value='';
         if(background)background.checked=false;
+        if(speed)speed.checked=false;
         if(s){
             s.turn?.controller.abort();
             clearTimeout(s.expiry);
@@ -149,6 +150,7 @@
     }
     function waiting(s){
         show('「スカイネット」を待機中です。検出 '+s.hits+' 回。'+
+            (s.speedCorrection?'速度補正オン。':'')+
             (s.background?'別タブでも応答します。':'')+(s.note||''));
         s.note='';
     }
@@ -217,8 +219,12 @@
             };
             s.worker.onmessage=({data})=>{
                 if(!live(s))return;
-                if(data.kind==='invalid'){stop('12件登録済みの本人用JSONを選んでください。結果JSONは使用できません。');return;}
-                if(data.kind==='ready'){calibrated=true;activate();return;}
+                if(data.kind==='invalid'){stop('基本12件を登録した本人用JSONを選んでください。追加登録分も使えます。結果JSONは使用できません。');return;}
+                if(data.kind==='ready'){
+                    // Do not start capture with a cached worker that ignored the option.
+                    if((data.speedCorrection===true)!==s.speedCorrection){fail();return;}
+                    calibrated=true;activate();return;
+                }
                 if(data.kind!=='hit'||!s.capture?.node||data.id!==s.capture.id)return;
                 s.hits++;
                 waiting(s);
@@ -235,14 +241,15 @@
                     if(reason&&live(s)&&s.capture?.id===data.id)show('検出 '+s.hits+' 回。'+reason);
                 }).catch(fail).finally(()=>{s.opening=false;});
             };
-            s.worker.postMessage({kind:'init',file,rate:s.ctx.sampleRate});
+            s.worker.postMessage({kind:'init',file,rate:s.ctx.sampleRate,speedCorrection:s.speedCorrection});
             Promise.all([s.running,s.ctx.audioWorklet.addModule(asset('voice-wake-worklet.js'))])
                 .then(()=>{loaded=true;activate();}).catch(fail);
         }catch(ignore){fail();}
     }
     async function begin(file,detector){
         if(invalid||!(remaining()>0)){stop(expiryNotice);return;}
-        const s={detector,serial:0,hits:0,visibilitySince:0,ready:!file,background:!!file&&background.checked};
+        const s={detector,serial:0,hits:0,visibilitySince:0,ready:!file,background:!!file&&background.checked,
+            speedCorrection:!!file&&speed?.checked===true};
         current=s;
         show('マイク待機の開始を確認しています。');
         s.expiry=setTimeout(()=>{if(current===s)stop(expiryNotice);},remaining());
@@ -272,6 +279,7 @@
             show('音声機能を更新するため、ページを再読み込みしてください。');return;
         }
         background.checked=false;
+        if(speed){speed.checked=false;speed.disabled=false;}
         profile.disabled=start.disabled=false;
         setup.hidden=false;
         profile.addEventListener('change',()=>show(''));

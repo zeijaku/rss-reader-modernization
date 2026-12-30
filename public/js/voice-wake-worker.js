@@ -1,5 +1,5 @@
 'use strict';
-// Mic Standby P4.3 lightweight detector adapted for RSS Reader P5.2.
+// Mic Standby P4.3 detector with optional P4.5.2 duration correction.
 // Heed Wake Word (69dbd15f2f698c70eaef0b7b1d8ca9ab0a922f54):
 // flattened coefficients and preprocessing only. NOTICE and LICENSE below.
 // Heed Wake Word filter-coeffs.js | Copyright 2026 Andrei Bulzan, Apache-2.0
@@ -544,10 +544,11 @@ function dtw(x,y) {
   }
   return clamp01(1-last[n]/(m+n)-.08*Math.abs(Math.log(m/n)));
 }
-function neighbors(x,bank) {
+function neighbors(x,bank,matches) {
   let first=0, second=0;
   for(const y of bank) {
     const s=dtw(x,y);
+    if(matches)matches.push(s);
     if (s>=first) {second=first; first=s} else if(s>second) second=s;
   }
   return (first+second)/2;
@@ -665,18 +666,46 @@ function islands(frames,base){
   });
   return parts.length?parts:[{a:base.start,b:base.stop,vectors:base.vectors}];
 }
-function wholePart(part,bank) {
+// Mic Standby P4.5.2. Reuse the full-utterance matches; do not match a
+// prefix or change the calibrated threshold. No second DTW pass is needed.
+function slowPenalty(bank,length,penalty,positive,matches,nearestNegative) {
+  // The whole phrase must clear the closest negative by 0.080. The
+  // original 0.025 margin for each supporting example stays independent.
+  if(!(positive-nearestNegative>=.080))return penalty;
+  const support=[];
+  for(let i=0;i<matches.length;i++){
+    const size=bank.positives[i].length;
+    if(size<=bank.typical*1.10||Math.max(size/length,length/size)>1.30)continue;
+    if(matches[i]>=nearestNegative+.025)support.push({size,score:matches[i]});
+  }
+  if(support.length<2)return penalty;
+  support.sort((a,b)=>b.score-a.score||a.size-b.size);
+  const shorter=Math.min(support[0].size,support[1].size)*20;
+  const typical=bank.typical*20;
+  const limit=Math.max(typical*1.30,Math.min(typical*1.65,shorter*1.15));
+  const remaining=Math.max(0,.5*Math.log(length*20/limit));
+  return penalty-Math.max(0,Math.min(.10,penalty-remaining));
+}
+function wholePart(part,bank,allowSpeed=false) {
   const v=prepare(part.vectors);
   const ratio=v.length/bank.typical;
-  const p=neighbors(v,bank.positives), n=neighbors(v,bank.neg);
+  const slow=allowSpeed&&ratio>1.30&&ratio<=1.80&&v.length<=85;
+  const positiveMatches=slow?[]:null,negativeMatches=slow?[]:null;
+  const p=neighbors(v,bank.positives,positiveMatches), n=neighbors(v,bank.neg,negativeMatches);
   let reject=null;
   for(const example of bank.reject)reject=Math.max(reject??0,dtw(v,example));
   // A single explicitly registered confusable must have influence even
   // when it is unlike the other five negative examples.
   const strongest=Math.max(n,reject??0);
-  const durationPenalty=Math.min(.34,.5*Math.max(0,Math.log(ratio/1.30),Math.log(.68/ratio)));
+  let durationPenalty=Math.min(.34,.5*Math.max(0,Math.log(ratio/1.30),Math.log(.68/ratio)));
   const contrastPenalty=reject===null?0:Math.min(.25,Math.max(0,reject-p+.025)*1.8);
-  const score=clamp01(p+.45*(p-strongest)-durationPenalty-contrastPenalty);
+  const raw=p+.45*(p-strongest);
+  let score=clamp01(raw-durationPenalty-contrastPenalty);
+  if(slow&&score<=bank.thresholds.enhanced&&contrastPenalty===0){
+    const nearest=Math.max(...negativeMatches,reject??0);
+    durationPenalty=slowPenalty(bank,v.length,durationPenalty,p,positiveMatches,nearest);
+    score=clamp01(raw-durationPenalty);
+  }
   return {startMs:part.a*20,endMs:part.b*20,score,positive:p,negative:n,extraNegative:reject,
     durationPenalty,contrastPenalty};
 }
@@ -748,7 +777,9 @@ function processHop({pcm,seq:no,endFrame}){
   if(!active && frames.length>15)frames.splice(0,5);
   if(!active || (quiet<4 && frames.length<200))return false;
   const c=cut(frames);
-  const matched=c && islands(frames,c).some(part=>wholePart(part,bank).score>bank.thresholds.enhanced);
+  const parts=c?islands(frames,c):[];
+  const allowSpeed=bank.speedCorrection&&parts.length===1&&!c.edge;
+  const matched=parts.some(part=>wholePart(part,bank,allowSpeed).score>bank.thresholds.enhanced);
   frames=[];
   active=false;
   quiet=0;
@@ -760,10 +791,11 @@ self.onmessage=async({data})=>{
       const {clips,extra}=read42(await data.file.text());
       if(clips.length!==SIZE)invalid();
       bank=createBank(clips,extra);
+      bank.speedCorrection=data.speedCorrection===true;
     }catch(ignore){postMessage({kind:'invalid'});return;}
     converter=new Mono16k(data.rate);
     pre=new StreamingPreprocessor();
-    postMessage({kind:'ready'});
+    postMessage({kind:'ready',speedCorrection:bank.speedCorrection});
     return;
   }
   port?.close();
