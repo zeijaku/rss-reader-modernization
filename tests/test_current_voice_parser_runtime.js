@@ -203,6 +203,41 @@ function tests(load){
         '今日の未読メール','今日の新着記事は？','今の予定は？','今の最高気温は？','今の最低気温は？','動いてる？','覚えてる','明日JRは何分遅れてる？']){
         check(!a.parseSkynet(raw).ok,'no unsafe fallback '+raw);
     }
+    const recover=(...texts)=>a.selectSkynetAlternative(a.parseSkynet(texts[0]),
+        texts.map((text,i)=>({rank:i+1,text,confidence:i?0:0.916})));
+    const tram=recover('広電 覚えてる','広電 動いてる');
+    check(tram?.rank===2&&tram.parsed.params.routeQuery==='広島電鉄'&&tram.parsed.params.metric==='status','zero confidence does not hide a unique query');
+    check(JSON.stringify(tram.parsed)===JSON.stringify(a.parseSkynet('広電 動いてる')),'recovery keeps the exact candidate for router verification');
+    check(recover('JR 覚えてる','JR 泳いでる','JR 動いてる')?.rank===3,'unrecognised middle candidate');
+    check(recover('広電 覚えてる','広電 動いてる','広電 走ってる')?.rank===2,'equivalent interpretations use the earlier candidate');
+    check(recover('明日の天気を教えで','明日の天気を教えて')?.parsed.params.period==='tomorrow','explicit day and topic preserved');
+    check(recover('予定が生えてる','予定が入ってる')?.parsed.intent==='calendar.query','shared grammar for other services');
+    for(const texts of [
+        ['広電 覚えてる'],['広電 覚えてる','広電 泳いでる'],['広電 覚えてる','広電 動いてる','広電 遅れてる'],
+        ['広電 覚えてる','広電 動いてる','JR 動いてる'],['広電 覚えてる','広電バス 動いてる'],
+        ['広電 覚えてる','広電 動いてる','広電とJRは動いてる'],['広電 覚えてる','広電 動いてる','天気を更新して'],
+        ['広電 覚えてる','広電 動いてる','キャンセル'],['広電 覚えてる','広電 動いてる','広電 動いてない'],
+        ['広電 覚えてる','広電 動いてる','広電 動いてる','広電 動いてる'],
+        ['覚えてる','広電 動いてる'],['は動いてる','JRは動いてる'],['広電覚えてる','広電'],
+        ['明日の天気を教えで','今日の天気を教えて'],['明日の天気を教えで','天気を教えて'],
+        ['今日の天気を教えで','今日の天気を教えて','明日の天気を教えて'],
+        ['天気を更新しないで','天気を確認して'],['電気を更新しないで','天気を更新しないで'],
+        ['天気を更新して','天気を確認して'],['天気を更進して','天気を確認して'],['予定を削除して','予定を確認して'],
+        ['広電 止めてる','広電 動いてる'],['広電 やめてる','広電 動いてる'],['広電 覚えてる？更新して','広電 動いてる'],
+        ['広電 ﾔﾒてる','広電 動いてる'],['広電 ヤメてる','広電 動いてる'],['JR予定聞いてる','JR動いてる'],
+        ['予定書いてる','予定入ってる'],['予定けしてる','予定入ってる'],['天気をくわえて','天気を教えて'],
+        ['予定捨ててる','予定入ってる'],['予定送ってる','予定入ってる'],['予定変えてる','予定入ってる'],
+        ['昨日の予定は？','今日の予定は？'],['JRは明日動いてる','JRは動いてる'],['今の予定は？','予定は？'],
+        ['キャンセル','明日の天気は？'],['なんでもない','天気は？'],['広電 覚えてる','広電\n動いてる'],
+        ['広電 覚えてる\n','広電 動いてる'],['広電 覚えてる','広電 動いてる\u2028'],
+        ['広電 覚えてる','広電 動いてる','広電\u200b動いてる'],['広電 覚えてる','広電 動いてる','タブ2を開いて'],
+        ['広電 覚えてる','広電 動いてる','メモを表示して'],['広電 覚えてる','広電 動いてる','広電を削除して'],
+        ['広電 動いてる','広電 遅れてる'],['明日 予定入ってない','明日の天気は？'],['山陽本線は遅れてない','JR動いてる'],
+        ['天気と予定を教えて','天気は？'],['','広電 動いてる'],['広電'+'あ'.repeat(600),'広電 動いてる']
+    ])check(recover(...texts)===null,'preserve first or decline recovery: '+texts.join(' / '));
+    const rows=[{rank:1,text:'広電 覚えてる'},{rank:2,text:'広電 動いてる'}];
+    check(!a.selectSkynetAlternative(a.parseSkynet('JR 覚えてる'),rows),'stale first candidate rejected');
+    check(!a.selectSkynetAlternative(a.parseSkynet(rows[0].text),[rows[0],{...rows[1],rank:3}]),'missing candidate cannot be skipped');
     const scoped=a.createContext({mono:()=>0});
     scoped.remember(a.parseSkynet('明日の最高気温は？'),()=>true,true);
     check(!scoped.describe()&&scoped.describe(true).includes('明日'),'context label follows the input mode');

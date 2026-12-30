@@ -398,6 +398,59 @@
         if(/^(?:週|来週|朝|午前|午後|昼|夕方|晩|夜)/u.test(topic))return fail('unsupported-time',n);
         return fail('unsupported',n);
     }
+    // A rejected command can also be "unsupported". Limit recovery to a
+    // short substitution after the same explicit subject and date. Never
+    // infer a missing subject or combine fragments from different results.
+    const otherTopic=new RegExp(alternatives([...subjects.keys(),...services]),'u');
+    const otherDate=/(?:現在|昨日|今日|明日|明後日|きのう|きょう|あした|あす|あさって|[昨今来毎先翌][週月年]|[朝昼夕夜晩時分曜]|午前|午後)/u;
+    const operationWords=/(?:更新|再取得|りふれっしゅ|表示|見せ|開い|開く|閉じ|たぶ|切替|切り替|移動|選択|実行|起動|終了|開始|停止)/u;
+    const editWords=/(?:削除|消し|消す|けし|捨て|追加|登録|作成|変更|変え|編集|設定|保存|書い|送信|送っ|送る|おくっ)/u;
+    const refusalWords=/(?:中断|中止|取り消|取消|とりけ|やめ|止め|きゃんせる|禁止|不要|無視|だめ|駄目|ない|無い|ません|なく|なけれ|するな|しな|何でも|なんでも)/u;
+    function recoveryFrame(parsed){
+        if(typeof parsed.normalized!=='string'||typeof parsed.raw!=='string'||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(parsed.raw))return null;
+        const {when,body}=readFrame(readBody(parsed.normalized),true);
+        const route=serviceName(body);
+        const topic=route?body.slice(0,body.length-route.rest.length):names.exec(body)?.[1]||/^(?:雨|傘)/u.exec(body)?.[0];
+        if(!topic)return null;
+        const rest=body.slice(topic.length);
+        if(!/^[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}ー]+$/u.test(rest))return null;
+        // Fold kana only for vetoes. No rewritten text goes to the parser or router.
+        const guard=rest.replace(/[ァ-ヶ]/gu,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
+        if(guard.includes('と')||otherDate.test(guard)||operationWords.test(guard)||editWords.test(guard)||refusalWords.test(guard))return null;
+        // An unrecognised imperative or another topic can hide a second command.
+        if(!parsed.ok&&(otherTopic.test(rest)||/(?:て|しろ|せよ|ください|下さい|くれ|する|やれ|なさい)(?:よ|ね)?$/u.test(guard)))return null;
+        return {topic,when,rest};
+    }
+    function closePredicate(a,b){
+        let start=0,end=0;
+        const shortest=Math.min(a.length,b.length);
+        while(start<shortest&&a[start]===b[start])start++;
+        while(start+end<shortest&&a.at(-1-end)===b.at(-1-end))end++;
+        const same=start+end;
+        return same>=2&&same<shortest&&Math.max(a.length,b.length)-same<=3;
+    }
+    function selectSkynetAlternative(first,rows){
+        if(first?.ok!==false||first.code!=='unsupported'||!Array.isArray(rows)||rows.length<2||rows.length>3||
+            rows[0]?.rank!==1||rows[0].text!==first.raw)return null;
+        const origin=recoveryFrame(first);
+        if(!origin)return null;
+        let choice=null;
+        for(let i=1;i<rows.length;i++){
+            const row=rows[i];
+            if(!row||row.rank!==i+1)return null;
+            const parsed=parseSkynet(row.text);
+            if(!parsed.ok&&parsed.code!=='unsupported')return null;
+            const frame=recoveryFrame(parsed);
+            if(!frame||frame.topic!==origin.topic||frame.when!==origin.when)return null;
+            if(!parsed.ok)continue;
+            if(parsed.schema!==1||!parsed.intent.endsWith('.query')||!closePredicate(origin.rest,frame.rest))return null;
+            // Compare the entire interpretation, not confidence or just the service name.
+            if(choice&&(choice.parsed.intent!==parsed.intent||choice.parsed.target!==parsed.target||
+                JSON.stringify(choice.parsed.params)!==JSON.stringify(parsed.params)))return null;
+            if(!choice)choice={rank:row.rank,parsed};
+        }
+        return choice;
+    }
     // Share the same topic and period constraints with individual questions.
     // Coordinated reads accept noun phrases only, with one explicit request.
     function classifyMultiple(core,requested,skynet){
@@ -678,5 +731,5 @@
         }
         return Object.freeze({clear,remember,resolve,describe:describeContext});
     }
-    window.IGuguruVoiceParser=Object.freeze({parse,parseSkynet,describe,createContext});
+    window.IGuguruVoiceParser=Object.freeze({parse,parseSkynet,selectSkynetAlternative,describe,createContext});
 })(window);

@@ -697,7 +697,10 @@ async function verifyWakeWorker(){
             document.dispatchEvent(new Event('visibilitychange'));
         });
         assert(!await released(),'background standby stays active');
-        for(const tab of [owner,other])await tab.locator('[data-voice-wake-diagnostics]').evaluate(el=>{el.checked=true;});
+        for(const tab of [owner,other]){
+            await tab.locator('[data-voice-wake-diagnostics]').evaluate(el=>{el.checked=true;});
+            await tab.locator('[data-voice-wake-recovery]').evaluate(el=>{el.checked=true;});
+        }
         // The same dictation path is used by the GPT Widget.
         await other.evaluate(()=>IGuguruVoiceEngine.start({mode:'dictation'}));
         await listening(other);
@@ -859,6 +862,8 @@ async function verifyWakeWorker(){
         await hf('skynet').locator('summary').click();
         const cue=hf('wake-cue'),timing=hf('wake-timing');
         const diagnostics=hf('wake-diagnostics'),candidates=hf('wake-candidates');
+        const recovery=hf('wake-recovery'),choice=hf('wake-choice');
+        assert(!await recovery.isChecked()&&await choice.isHidden());
         assert(!await diagnostics.isChecked()&&await candidates.isHidden());
         assert(await cue.isChecked());
         assert(await timing.isHidden());
@@ -962,6 +967,11 @@ async function verifyWakeWorker(){
             await resumed();
             return speech;
         };
+        const hiroden=[{transcript:'広電 動いてる',confidence:0}];
+        await hiddenQuestion();
+        assert.match(await skynetAnswer('広電 覚えてる',hiroden),/理解できません/,'diagnostics alone cannot select another candidate');
+        assert.equal(await handsFree.evaluate(()=>trafficReads),0);
+        assert.equal(await choice.textContent(),'');
         await hiddenQuestion();
         assert.match(await skynetAnswer('JRは何分遅れてる？'),/山陽本線.*遅延.*何分の遅れかは確認できません/);
         assert.match(await candidates.textContent(),/別タブ・1件.*信頼度 未提供/s);
@@ -982,21 +992,43 @@ async function verifyWakeWorker(){
         assert(!await handsFree.evaluate(()=>[localStorage,sessionStorage].some(x=>JSON.stringify(x).includes('<img src=x>'))));
         assert(await diagnostics.isChecked());
         await hf('skynet').locator('summary').click();
+        await recovery.check();
         await cue.uncheck();
         assert.equal(await handsFree.evaluate(()=>localStorage.getItem('iguguru.skynet.cue.v1.2')),'off');
         assert.equal(await handsFree.evaluate(()=>localStorage.getItem('iguguru.voice.settings.v1.2')),null);
         await handsFree.locator('#voiceAssistantModal .btn-close').click();
         await handsFree.waitForFunction(()=>voicePanelPhase==='hidden');
         assert.equal((await candidates.textContent()).trim(),'','closing the panel clears private text');
-        const foregroundQuestion=async (text,others)=>{
+        const beforeRecovery=await handsFree.evaluate(()=>trafficReads);
+        await hiddenQuestion();
+        assert.match(await skynetAnswer('JR 覚えてる',[{transcript:'JR 泳いでる'},{transcript:'JR 動いてる',confidence:0}]),/山陽本線.*遅延/);
+        assert.match(await choice.textContent(),/別タブ・第3候補/);
+        assert.equal(await hf('result').inputValue(),'','background never overwrites the draft');
+        assert.equal(await handsFree.evaluate(()=>trafficReads),beforeRecovery+1);
+        await hiddenQuestion();
+        assert.match(await skynetAnswer('JR 覚えてる',[{transcript:'JR 動いてる'},{transcript:'JR 遅れてる'}]),/理解できません/);
+        assert.equal(await handsFree.evaluate(()=>trafficReads),beforeRecovery+1,'ambiguous metrics never trigger a lookup');
+        assert.equal(await choice.textContent(),'');
+        await showAgain();
+        const foregroundListen=async()=>{
             await handsFree.evaluate(()=>window.hit());
             await handsFree.waitForFunction(()=>speechSynthesis.speaking);
             await handsFree.evaluate(()=>{speechSynthesis.speaking=false;utterance.onend();});
             await listening(handsFree);
             assert.equal(await handsFree.evaluate(()=>rec.maxAlternatives),3);
+        };
+        const foregroundQuestion=async (text,others)=>{
+            await foregroundListen();
             return skynetAnswer(text,others);
         };
+        // Only JR is registered here. A lookup failure must not be retried against another service.
+        assert.match(await foregroundQuestion('広電 覚えてる',hiroden),/指定した路線は登録されていません/);
+        assert.equal(await hf('result').inputValue(),'広電 動いてる');
+        assert.match(await choice.textContent(),/このタブ・第2候補/);
+        assert.match(await candidates.textContent(),/第1候補.*広電 覚えてる.*第2候補.* 0%.*広電 動いてる/s);
+        assert.equal(await handsFree.evaluate(()=>trafficReads),beforeRecovery+2);
         const high=await foregroundQuestion('明日の最高気温は何度？',[{transcript:'キャンセル',confidence:1}]);
+        assert.equal(await choice.textContent(),'');
         assert.equal(await hf('result').inputValue(),'明日の最高気温は何度？');
         assert.match(await candidates.textContent(),/このタブ・2件.*第2候補.*100%.*キャンセル/s);
         assert.match(high,/明日.*最高気温.*18度/);
@@ -1007,11 +1039,29 @@ async function verifyWakeWorker(){
         const counts=()=>handsFree.evaluate(()=>[weatherReads,trafficReads,widgetRefreshes.length]);
         const initialCounts=await counts();
         assert.match(await foregroundQuestion('天気を更新しないで',[{transcript:'今日の天気は？',confidence:1}]),/操作は行っていません/);
+        assert.match(await foregroundQuestion('JR 覚えてる',[{transcript:'JR 動いてる'},{transcript:'天気を更新して'}]),/理解できません/);
+        assert.equal(await hf('result').inputValue(),'JR 覚えてる');
         assert.deepEqual(await counts(),initialCounts);
         assert(!await hf('consent').isChecked());
         if(!await diagnostics.isVisible())await hf('skynet').locator('summary').click();
         await diagnostics.uncheck();
         assert(await candidates.isHidden()&&!(await candidates.textContent()).trim());
+        assert.match(await foregroundQuestion('JR 覚えてる',[{transcript:'JR 動いてる'}]),/山陽本線.*遅延/);
+        assert.match(await choice.textContent(),/第2候補/);
+        assert(await candidates.isHidden()&&!(await candidates.textContent()).trim(),'recovery alone does not reveal alternatives');
+        const beforePause=await counts();
+        await foregroundListen();
+        await handsFree.evaluate(()=>{
+            rec.onresult({results:[Object.assign([{transcript:'JR 覚えてる'},{transcript:'JR 動いてる'}],{isFinal:true})]});
+            rec.onend();
+            const toggle=document.querySelector('[data-voice-wake-recovery]');
+            if(document.querySelector('[data-voice-countdown]').hidden)throw Error('recovery bypassed the review delay');
+            toggle.click();
+        });
+        assert(!await recovery.isChecked()&&await hf('countdown').isHidden(),'opting out cancels a recovered countdown');
+        await resumed();
+        assert.deepEqual(await counts(),beforePause);
+        assert.equal(await choice.textContent(),'');
         await handsFree.locator('#voiceAssistantModal .btn-close').click();
         await handsFree.waitForFunction(()=>voicePanelPhase==='hidden');
         await hiddenQuestion();
@@ -1021,10 +1071,12 @@ async function verifyWakeWorker(){
         assert.match(await timing.textContent(),/受付音オフ/);
         await showAgain();
         await diagnostics.evaluate(el=>{el.checked=true;});
+        await recovery.evaluate(el=>{el.checked=true;});
         await hf('standby-quick').click();
         await handsFree.waitForFunction(()=>IGuguruVoiceAudio.state().state==='IDLE');
         assert(!await opt.isChecked());
         assert(!await diagnostics.isChecked());
+        assert(!await recovery.isChecked());
         assert.equal(await handsFree.evaluate(()=>tracks.at(-1).readyState),'ended');
         await handsFree.close();
     }

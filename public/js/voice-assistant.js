@@ -50,8 +50,9 @@
     const wakeQuietMs=100;
     const wakeCue=get('wake-cue'),wakeTiming=get('wake-timing');
     const diagnostics=get('wake-diagnostics'),candidates=get('wake-candidates');
-    let diagnosticTurn=0;
-    function clearCandidates(){
+    const recovery=get('wake-recovery'),choiceNote=get('wake-choice');
+    let diagnosticTurn=0,recoveryTurn=0;
+    function clearDisplay(){
         diagnosticTurn++;
         if(!candidates)return;
         candidates.hidden=true;
@@ -59,12 +60,39 @@
         candidates.querySelector('div').replaceChildren();
         candidates.querySelector('summary').textContent='';
     }
+    function clearCandidates(){
+        clearDisplay();
+        recoveryTurn++;
+        if(choiceNote){choiceNote.hidden=true;choiceNote.textContent='';}
+    }
     function resetDiagnostics(){
         if(diagnostics)diagnostics.checked=false;
+        if(recovery)recovery.checked=false;
         clearCandidates();
     }
     resetDiagnostics();
-    diagnostics?.addEventListener('change',clearCandidates);
+    diagnostics?.addEventListener('change',clearDisplay);
+    if(recovery&&choiceNote&&parser?.selectSkynetAlternative){
+        recovery.disabled=false;
+        recovery.addEventListener('change',()=>{
+            if(countdown?.recoveredTurn!=null)pauseCountdown();
+            clearCandidates();
+        });
+    }
+    const recoveryActive=turn=>turn===recoveryTurn&&recovery?.checked===true;
+    function recoverQuestion(first,offer,background){
+        if(!offer||!recoveryActive(offer.turn)||first?.code!=='unsupported')return null;
+        const choice=parser?.selectSkynetAlternative?.(first,offer.rows);
+        if(!choice||!readOnly(choice.parsed))return null;
+        // Never substitute a date inherited from the previous foreground answer.
+        if(!background){
+            const resolved=dialogue?.resolve(choice.parsed.raw,true);
+            if(!resolved?.parsed.ok||resolved.expanded)return null;
+        }
+        choiceNote.textContent=(background?'別タブ':'このタブ')+'・第'+choice.rank+'候補を照会に採用しました。';
+        choiceNote.hidden=false;
+        return choice.parsed;
+    }
     function showCandidates(where,segments){
         if(!segments.length)return;
         const list=candidates.querySelector('div');
@@ -125,15 +153,20 @@
             wakeTiming.textContent=where+'・返事終了から'+event+'まで '+total+' ms（待機 '+wait+' ms、起動 '+(total-wait)+' ms）'+note;
             wakeTiming.hidden=false;
         }
-        // Only a real detector turn may opt in. Keep this display outside the command callbacks.
-        const diagnostic={};
-        if((callbacks.standbySignal||skynetTurn())&&diagnostics?.checked&&candidates){
-            const turn=diagnosticTurn;
-            diagnostic.onSkynetAlternatives=({transcript,segments})=>{
-                if(turn===diagnosticTurn&&diagnostics.checked&&live()&&!cancelPhrase(transcript))showCandidates(where,segments);
+        // Only an armed detector may request alternatives. Keep the engine's first result intact.
+        const options={},turn=recoveryTurn,displayTurn=diagnosticTurn;
+        const display=diagnostics?.checked&&candidates;
+        const recover=recoveryActive(turn)&&!recovery.disabled;
+        let offer=null;
+        if((callbacks.standbySignal||skynetTurn())&&(display||recover)){
+            options.onSkynetAlternatives=({transcript,segments})=>{
+                if(!live()||cancelPhrase(transcript))return;
+                if(display&&displayTurn===diagnosticTurn&&diagnostics.checked)showCandidates(where,segments);
+                if(recover&&recoveryActive(turn)&&segments.length===1&&segments[0].length>1)
+                    offer={turn,rows:segments[0]};
             };
         }
-        return {...callbacks,...diagnostic,
+        return {...callbacks,...options,
             onState(next){
                 if(next.state==='LISTENING'&&live())timing(performance.now(),'認識開始','・音声取得の通知なし');
                 callbacks.onState?.(next);
@@ -146,7 +179,9 @@
             },
             onComplete(done){
                 disconnect?.();
-                callbacks.onComplete(done);
+                const available=offer;
+                offer=null;
+                callbacks.onComplete(done,done.autoEligible&&available&&live()?available:null);
             }
         };
     }
@@ -245,9 +280,9 @@
                 const listen=text===undefined;
                 let id;
                 const abort=()=>{if(id!=null){if(listen)rec.abort(id);else synth.stop(id);}};
-                const onComplete=done=>{
+                const onComplete=(done,offer)=>{
                     signal.removeEventListener('abort',abort);
-                    resolve(done);
+                    resolve(offer?{...done,offer}:done);
                 };
                 signal.addEventListener('abort',abort,{once:true});
                 const options={standbySignal:signal,onComplete};
@@ -286,12 +321,14 @@
         }
         const text=heard.transcript.trim();
         if(cancelPhrase(text))return;
-        const parsed=parser?.parseSkynet(text);
+        const first=parser?.parseSkynet(text);
+        const recovered=recoverQuestion(first,heard.offer,true);
+        const parsed=recovered||first;
         if(!heard.autoEligible||!parsed?.ok)return say(questionFailure(parsed?.code));
         if(!readOnly(parsed))return say('別タブでは情報の照会だけできます。');
         const target=route.inspect(parsed,{skynet:true});
         if(!target.ok)return say(explainFailure(parsed,target.code));
-        if(!await wait(p.autoDelayMs)||!target.isCurrent())return;
+        if(!await wait(p.autoDelayMs)||!target.isCurrent()||(recovered&&!recoveryActive(heard.offer.turn)))return;
         const cancel=()=>route.cancel();
         signal.addEventListener('abort',cancel,{once:true});
         let reply;
@@ -405,6 +442,7 @@
             return countdown===c&&visible&&!document.hidden&&!composing&&!own&&!execution&&!packPending&&pendingVoice&&
                 prefs().enabled&&autoQuery()&&recognitionPreference()===c.mode&&c.mode!=='off'&&
                 (c.recognition==='local'||skynetTurn()||consent.checked)&&command===c.command&&confirmedTarget===c.target&&
+                (c.recoveredTurn==null||recoveryActive(c.recoveredTurn))&&
                 result.value===c.raw&&readOnly(command)&&confirmedTarget?.ok&&confirmedTarget.isCurrent()&&
                 (!contextGuard||contextGuard())&&audio?.state().state==='IDLE'&&router?.state().state==='IDLE';
         }catch(ignore){return false;}
@@ -428,13 +466,13 @@
         if(countdownText.textContent!==seconds)countdownText.textContent=seconds;
         c.timer=window.setTimeout(()=>tickCountdown(c),Math.min(50,left));
     }
-    function armCountdown(recognition){
+    function armCountdown(recognition,recoveredTurn){
         cancelCountdown();
         const delay=prefs().autoDelayMs;
         if(![1000,2000,3000,5000,10000].includes(delay))return;
         if(document.activeElement===result){notice='入力確認中・手動実行待ち';return;}
         const c={timer:null,delay,mono:window.performance.now(),wall:Date.now(),mode:recognitionPreference(),recognition,
-            command,target:confirmedTarget,raw:result.value};
+            command,target:confirmedTarget,raw:result.value,recoveredTurn};
         countdown=c;tickCountdown(c);refresh();
     }
     function pauseCountdown(){
@@ -552,7 +590,7 @@
             begin('feedback','standard',explainFailure(command,reply.ok?'stale':reply.reason||reply.code));
         }else if(voice&&reply.ok&&readOnly(command)&&(skynetTurn()||(prefs().autoSpeak===true&&!speak.disabled)))begin('answer');
     }
-    function confirmInput(submit=false,recognition='standard'){
+    function confirmInput(submit=false,recognition='standard',offer=null){
         cancelCountdown();pendingVoice=false;
         if(!visible||own||execution||document.hidden||!input||composing)return;
         if(audio&&audio.state().state!=='IDLE')return;
@@ -561,7 +599,13 @@
         clearAnswer();
         const detected=skynetTurn()&&submit!==false;
         const resolution=dialogue?.resolve(result.value,detected);
-        const parsed=resolution?.parsed||(detected?parser?.parseSkynet(result.value):parser?.parse(result.value));
+        const first=resolution?.parsed||(detected?parser?.parseSkynet(result.value):parser?.parse(result.value));
+        const recovered=detected&&submit==='auto'&&recoverQuestion(first,offer,false);
+        const parsed=recovered||first;
+        if(recovered){
+            replaceInput(parsed.raw);
+            retryableWakeText=result.value;
+        }
         contextGuard=resolution?.expanded?resolution.isCurrent:null;
         command=parsed?.ok?parsed:null;
         skynetQuery=detected&&readOnly(parsed);
@@ -581,7 +625,7 @@
             if(submit===true){void executeCommand('voice');return;}
             if(submit==='auto'){
                 pendingVoice=true;notice='聞き取り完了・実行待ち';
-                armCountdown(recognition);refresh();
+                armCountdown(recognition,recovered?offer.turn:null);refresh();
             }
         }
     }
@@ -691,7 +735,7 @@
                 if(next.sessionId!==null)operation.id=next.sessionId;
                 refresh();
             },
-            onComplete(done){
+            onComplete(done,offer){
                 if(own!==operation||operation.id!==done.sessionId||!visible)return;
                 own=null;interim.textContent='';
                 if(done.outcome==='success'){
@@ -703,7 +747,7 @@
                         replaceInput(done.transcript);
                         if(wake)retryableWakeText=result.value;
                         if(operation.submit===true&&!document.hidden){confirmInput(true);return;}
-                        if(operation.auto&&done.autoEligible===true&&autoQuery()&&!document.hidden){confirmInput('auto',recognition);return;}
+                        if(operation.auto&&done.autoEligible===true&&autoQuery()&&!document.hidden){confirmInput('auto',recognition,offer);return;}
                         confirmInput();
                         pendingVoice=!!(command&&confirmedTarget?.ok);
                         if(pendingVoice)notice='聞き取り完了・実行待ち';
