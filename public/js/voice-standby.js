@@ -4,9 +4,10 @@
     let channel;
     try{channel=new BroadcastChannel('iguguru.skynet.control');}catch(ignore){return;}
     // Logout can originate on a non-dashboard page. No audio or identity on the channel.
-    let invalid=false,current=null;
+    let invalid=false,current=null,profiles=null;
     function invalidate(){
         invalid=true;
+        profiles?.clear();
         if(current)stop('認証状態が変わりました。ページを再読み込みしてください。');
     }
     function logout(){invalidate();channel.postMessage('logout');}
@@ -31,11 +32,15 @@
     const lifetime=Number(panel.dataset.standbySeconds)*1000;
     const expiryNotice='待機期限に達しました。ページを再読み込みしてください。';
     const remaining=()=>lifetime-Math.max(performance.now(),Date.now()-performance.timeOrigin);
+    const validSize=file=>file?.size>0&&file.size<=262144;
+    function updateArm(){
+        arm.disabled=!!current||invalid||!!profiles?.writing()||!(profile.files.length||profiles?.saved());
+    }
     function show(message,paused=false){
         const listening=!!current?.detector;
         if(setup&&!profile.disabled){
             configuration.hidden=!!current;
-            arm.disabled=!!current||!profile.files.length;
+            updateArm();
         }
         start.hidden=!!current;
         cancel.hidden=quick.hidden=!current;
@@ -75,11 +80,13 @@
             }
             s.release?.();
         }
+        profiles?.selection();
         show(message);
     }
     function live(s){
         if(current!==s)return false;
         if(invalid||!(remaining()>0)||!panel.isConnected){stop(expiryNotice);return false;}
+        if(s.fromStore&&!profiles?.saved()){stop('保存済みの本人用JSONを確認できないため待機を停止しました。');return false;}
         return true;
     }
     function pause(){
@@ -248,7 +255,7 @@
     }
     async function begin(file,detector){
         if(invalid||!(remaining()>0)){stop(expiryNotice);return;}
-        const s={detector,serial:0,hits:0,visibilitySince:0,ready:!file,background:!!file&&background.checked,
+        const s={detector,serial:0,hits:0,visibilitySince:0,ready:!file,fromStore:!!file&&file===profiles?.saved(),background:!!file&&background.checked,
             speedCorrection:!!file&&speed?.checked===true};
         current=s;
         show('マイク待機の開始を確認しています。');
@@ -270,6 +277,172 @@
             });
         }catch(ignore){if(current===s)stop('この環境ではマイク待機を開始できません。');}
     }
+    // Store the exact file contents only. Never persist a file handle, its
+    // name, microphone consent, the speed option or the background grant.
+    function profileRecord(key,operation,file,signal){
+        return new Promise((resolve,reject)=>{
+            const open=window.indexedDB.open('iguguru.skynet.profiles',1);
+            let tx,closed=false;
+            const cancel=()=>{
+                closed=true;
+                try{tx?.abort();}catch(ignore){}
+                reject();
+            };
+            signal.addEventListener('abort',cancel,{once:true});
+            open.onblocked=open.onerror=cancel;
+            open.onupgradeneeded=()=>{
+                if(closed){open.transaction.abort();return;}
+                open.result.createObjectStore('profiles');
+            };
+            open.onsuccess=()=>{
+                const db=open.result;
+                try{
+                    if(closed)return;
+                    tx=db.transaction('profiles',operation==='load'?'readonly':'readwrite');
+                    const store=tx.objectStore('profiles');
+                    const request=operation==='load'?store.get(key):operation==='save'?store.put(file,key):store.delete(key);
+                    tx.onabort=()=>reject();
+                    tx.oncomplete=()=>resolve(request.result);
+                }catch(ignore){cancel();}
+                finally{db.close();}
+            };
+        });
+    }
+    function inspectProfile(file,signal){
+        return new Promise((resolve,reject)=>{
+            if(!(file instanceof Blob)||!validSize(file)){reject('invalid');return;}
+            const worker=new Worker(asset('voice-wake-worker.js'));
+            const finish=data=>{
+                worker.terminate();
+                if(data?.kind==='profile'&&Number.isInteger(data.calls)&&Number.isInteger(data.others)){
+                    resolve('呼びかけ'+data.calls+'件・別の言葉'+data.others+'件');
+                }else reject(data?.kind);
+            };
+            signal.addEventListener('abort',()=>finish(),{once:true});
+            worker.onerror=worker.onmessageerror=()=>finish();
+            worker.onmessage=event=>finish(event.data);
+            try{worker.postMessage({kind:'inspect',file});}catch(ignore){finish();}
+        });
+    }
+    function bindProfiles(){
+        const box=get('storage'),save=get('save'),forget=get('forget'),state=get('stored');
+        const choose=get('change'),picker=get('file'),privacy=get('privacy');
+        const owner=modal.dataset.voiceOwner;
+        if(!box||!save||!forget||!state||!choose||!picker||!privacy||!/^[1-9]\d{0,19}$/.test(owner))return null;
+        const key=JSON.stringify([new URL('../',script.src).pathname,owner]);
+        const active=()=>!invalid&&remaining()>0&&panel.isConnected&&modal.dataset.voiceOwner===owner&&
+            document.getElementById('main-content')?.dataset.dashboardUserId===owner;
+        let saved=null,exists=false,pending=null,notice='',changes;
+        const writing=()=>!!pending&&pending.operation!=='load';
+        function paint(){
+            const selected=!!profile.files.length,usingSaved=!!saved&&!selected;
+            profile.disabled=writing();
+            picker.hidden=privacy.hidden=save.hidden=usingSaved;
+            save.disabled=!!pending||!active()||!selected;
+            save.textContent=exists?'保存分を置き換える':'このブラウザーに保存';
+            choose.hidden=!saved;
+            choose.textContent=selected?'保存分に戻す':'別のJSONを選択';
+            forget.hidden=!exists||!!(selected&&saved);
+            forget.disabled=choose.disabled=!!pending||!active();
+            state.textContent=notice;
+            if(saved&&!pending){
+                const detail=document.createElement('span');
+                detail.className='d-block fw-normal';
+                detail.textContent=selected?'開始時は選択したファイルを優先します。':saved.counts;
+                state.append(detail);
+            }
+            updateArm();
+        }
+        function clear(){
+            pending?.abort();
+            pending=null;saved=null;exists=false;notice='';
+            profile.value='';
+            paint();
+        }
+        async function change(operation){
+            if(!active()||writing())return;
+            pending?.abort();
+            const task=new AbortController(),signal=task.signal;
+            task.operation=operation;
+            pending=task;
+            const valid=()=>pending===task&&!signal.aborted&&active();
+            const timeout=setTimeout(()=>task.abort(),15000);
+            if(operation==='load')saved=null;
+            notice=operation==='delete'?'削除中です。':'本人用JSONを確認しています。';
+            paint();
+            try{
+                if(operation==='delete'){
+                    await profileRecord(key,operation,null,signal);
+                    if(!valid())return;
+                    saved=null;exists=false;profile.value='';
+                    notice='このブラウザーの保存分を削除しました。';
+                }else{
+                    let file;
+                    if(operation==='load'){
+                        file=await profileRecord(key,operation,null,signal);
+                        if(!valid())return;
+                        exists=file!==undefined;
+                        if(!exists){notice='保存済みの本人用JSONはありません。';return;}
+                    }else{
+                        const selected=profile.files[0];
+                        if(!validSize(selected)){notice='256KB以内の本人用JSONを選んでください。';return;}
+                        file=new Blob([await selected.arrayBuffer()],{type:'application/json'});
+                        if(!valid())return;
+                    }
+                    const counts=await inspectProfile(file,signal);
+                    if(!valid())return;
+                    if(operation==='save'){
+                        await profileRecord(key,operation,file,signal);
+                        if(!valid())return;
+                        profile.value='';
+                    }
+                    saved={file,counts};exists=true;
+                    notice=operation==='save'?'本人用JSONを保存しました。':'本人用JSONを自動で読み込みました。';
+                }
+                if(operation!=='load')changes.postMessage('changed');
+            }catch(reason){
+                if(pending!==task)return;
+                if(reason==='invalid')notice=operation==='save'?'本人用JSONの内容が不正です。保存していません。':'保存分を読み込めません。本人用JSONを選び直してください。';
+                else notice=operation==='delete'?'削除を確認できませんでした。':'端末内の保存機能を利用できません。ファイルを選択して開始できます。';
+            }finally{
+                clearTimeout(timeout);
+                if(pending===task){pending=null;paint();}
+            }
+        }
+        // Other accounts and other installations on this origin have separate records.
+        // Notify only matching tabs and never transfer the profile over the channel.
+        try{changes=new BroadcastChannel('iguguru.skynet.profiles.'+key);}catch(ignore){return null;}
+        changes.onmessage=({data})=>{
+            if(data!=='changed'||!active())return;
+            if(current?.fromStore)stop('別のタブで保存分が変更されたため待機を停止しました。');
+            // A late inspection from this tab must not resurrect a deleted record.
+            pending?.abort();
+            pending=null;saved=null;exists=false;notice='';
+            if(setup.open)void change('load');
+            else paint();
+        };
+        const restore=()=>{if(setup.open&&!current)void change('load');};
+        setup.addEventListener('toggle',restore);
+        window.addEventListener('pageshow',event=>{if(event.persisted)restore();});
+        document.addEventListener('resume',restore);
+        function selection(){
+            if(saved&&!pending)notice='本人用JSON（保存済み）';
+            paint();
+        }
+        for(const button of [save,forget,choose])button.addEventListener('click',event=>{
+            if(!event.isTrusted||current||pending||!active()||document.hidden||!setup.open||!modal.classList.contains('show'))return;
+            if(button===choose){
+                if(profile.files.length){profile.value='';selection();}
+                else profile.click();
+                return;
+            }
+            if(button===forget&&(!exists||!window.confirm('このブラウザーに保存した本人用JSONを削除しますか？ 元のファイルは残ります。')))return;
+            void change(button===save?'save':'delete');
+        });
+        box.hidden=false;
+        restore();
+        return {saved:()=>active()?saved?.file:null,writing,clear,selection};
+    }
     function bind(prefs,detector){
         // A preview may be installed over older cached voice scripts.
         if(!window.IGuguruVoiceEngine?.standbyReady||!window.IGuguruVoiceSynthesis?.standbyReady){
@@ -282,21 +455,22 @@
         if(speed){speed.checked=false;speed.disabled=false;}
         profile.disabled=start.disabled=false;
         setup.hidden=false;
-        profile.addEventListener('change',()=>show(''));
+        profiles=bindProfiles();
+        profile.addEventListener('change',()=>{profiles?.selection();show('');});
         show('');
         for(const button of [start,arm])button.addEventListener('click',event=>{
-            if(!event.isTrusted||current||document.hidden||!modal.classList.contains('show'))return;
+            if(!event.isTrusted||current||profiles?.writing()||document.hidden||!modal.classList.contains('show'))return;
             const settings=prefs();
             if(!settings.enabled||settings.recognitionMode==='off'){
                 show('「通常の音声設定」で共通音声操作と音声認識を有効にして保存してください。');return;
             }
-            const file=button===arm?profile.files[0]:null;
+            const file=button===arm?(profile.files[0]||profiles?.saved()):null;
             if(button===arm&&!file)return;
             if(file){
                 if(!window.AudioContext||!window.AudioWorkletNode||!window.Worker){
                     show('呼びかけ判定を利用できません。更新後に再読み込みしてください。');return;
                 }
-                if(!file.size||file.size>262144){show('256KB以内の本人用JSONを選んでください。');return;}
+                if(!validSize(file)){show('256KB以内の本人用JSONを選んでください。');return;}
                 const reason=detector.unavailable();
                 if(reason){show(reason);return;}
             }
@@ -308,8 +482,9 @@
         if(current&&(!event.key||event.key==='iguguru.voice.settings.v1.'+modal.dataset.voiceOwner))
             stop('別のタブで音声設定が変更されたため待機を停止しました。');
     });
-    window.addEventListener('pagehide',()=>stop());
-    document.addEventListener('freeze',()=>stop());
+    function suspend(){profiles?.clear();stop();}
+    window.addEventListener('pagehide',suspend);
+    document.addEventListener('freeze',suspend);
     document.addEventListener('visibilitychange',()=>{
         if(current&&live(current))current.visibilitySince=performance.timeOrigin+performance.now();
     });

@@ -786,10 +786,16 @@ function processHop({pcm,seq:no,endFrame}){
   return matched;
 }
 self.onmessage=async({data})=>{
-  if(data.kind==='init'){
+  if(data.kind==='init'||data.kind==='inspect'){
     try{
       const {clips,extra}=read42(await data.file.text());
       if(clips.length!==SIZE)invalid();
+      // Validate the same profile without starting a detector or returning features.
+      if(data.kind==='inspect'){
+        const positive=extra.filter(c=>c.target).length;
+        postMessage({kind:'profile',calls:Q+positive,others:Q+extra.length-positive});
+        return;
+      }
       bank=createBank(clips,extra);
       bank.speedCorrection=data.speedCorrection===true;
     }catch(ignore){postMessage({kind:'invalid'});return;}

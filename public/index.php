@@ -555,9 +555,21 @@ $standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER[
             </div>
             <p class="form-text mt-1 mb-2" id="voiceWakeDiagnosticsHint">直近の質問を区間ごとに最大3候補まで表示します。表示だけをオンにした場合は第1候補だけを使います。候補は保存せず、画面を閉じると消えます。</p>
             <div data-voice-standby-configuration>
-              <label class="form-label fw-semibold" for="voiceStandbyProfile">本人用JSONを選択</label>
-              <input class="form-control" type="file" id="voiceStandbyProfile" data-voice-standby-profile accept=".json,application/json" autocomplete="off" aria-describedby="voiceProfileHint" disabled>
-              <p class="form-text mt-1 mb-2" id="voiceProfileHint">Mic Standby P4.1〜4.3・P4.5系の private-profile を使います。呼びかけを14件登録したファイルもそのまま使えます。待機音声とJSONは端末内で処理し、保存・送信しません。</p>
+              <div data-voice-standby-file>
+                <label class="form-label fw-semibold" for="voiceStandbyProfile">本人用JSONを選択</label>
+                <input class="form-control" type="file" id="voiceStandbyProfile" data-voice-standby-profile accept=".json,application/json" autocomplete="off" aria-describedby="voiceProfileHint voiceProfileState" disabled>
+                <p class="form-text mt-1 mb-2" id="voiceProfileHint">Mic Standby P4.1〜4.3・P4.5系の private-profile を使います。保存せずに開始することもできます。</p>
+              </div>
+              <div class="mb-2" data-voice-standby-storage hidden>
+                <p class="small fw-semibold mb-1" id="voiceProfileState" data-voice-standby-stored role="status"></p>
+                <div class="d-flex flex-wrap gap-2">
+                  <button type="button" class="btn btn-sm btn-outline-primary" data-voice-standby-save disabled>このブラウザーに保存</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-voice-standby-change hidden>別のJSONを選択</button>
+                  <button type="button" class="btn btn-sm btn-outline-danger" data-voice-standby-forget hidden>保存分を削除</button>
+                </div>
+                <p class="form-text mt-1 mb-2" data-voice-standby-privacy>保存すると声の特徴データがログアウト後もこのブラウザーに残り、次回から同じアカウントで自動的に読み込みます。共有端末では保存をお控えください。</p>
+              </div>
+              <p class="form-text mt-1 mb-2">マイクは開始時に起動します。待機中の音声は保存せず、待機音声と本人用JSONは外部に送信しません。</p>
               <div class="form-check">
                 <input type="checkbox" class="form-check-input" id="voiceStandbySpeed" data-voice-standby-speed autocomplete="off" aria-describedby="voiceStandbySpeedHint" disabled>
                 <label class="form-check-label fw-semibold" for="voiceStandbySpeed">ゆっくりした呼びかけを補正する</label>

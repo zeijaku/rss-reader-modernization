@@ -114,9 +114,125 @@ async function verifyWakeWorker(){
     await init(makeProfile(720,[...extras,[585,1.24,false]]),true);
     assert.equal(events.pop().kind,'ready');
     assert(!await hit(585,1.24),'respect a registered confusable even with correction on');
+    return {full,profile};
+}
+// Real browser storage, profile parser and locks. No human recording or microphone.
+async function verifyStoredProfiles(context,{full,profile},errors){
+    const field=(tab,name)=>tab.locator('[data-voice-standby-'+name+']');
+    const notice=(tab,part)=>field(tab,'stored').filter({hasText:part}).waitFor({state:'visible',timeout:7000});
+    async function open(tab){
+        await tab.locator('[data-voice-open]:visible').click();
+        await tab.waitForFunction(()=>voicePanelPhase==='shown');
+        await tab.locator('[data-voice-skynet] summary').click();
+    }
+    async function visit(other=false,blocked=false){
+        const tab=await context.newPage();
+        tab.on('pageerror',e=>errors.push(e.message));
+        if(other)await tab.route('https://voice.test/?standby=1',route=>route.fulfill({contentType:'text/html',
+            body:html(themes[0],'0',true).replace('data-voice-owner="2"','data-voice-owner="3"').replace('data-dashboard-user-id="2"','data-dashboard-user-id="3"')}));
+        await tab.addInitScript(deny=>{
+            if(deny)Object.defineProperty(window,'indexedDB',{get(){throw Error('storage disabled');}});
+            window.tracks=[];
+            Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
+                const track=Object.assign(new EventTarget(),{readyState:'live',stop(){this.readyState='ended';}});
+                tracks.push(track);
+                return {getTracks:()=>[track],getAudioTracks:()=>[track]};
+            }});
+            window.AudioContext=class{
+                sampleRate=48000;audioWorklet={addModule:async()=>{}};
+                async resume(){} async close(){}
+                createMediaStreamSource(){return {connect:n=>n,disconnect(){}};}
+            };
+            window.AudioWorkletNode=class{port={postMessage(){}};connect(){} disconnect(){}};
+        },blocked);
+        await tab.goto('https://voice.test/?standby=1');
+        await open(tab);
+        return tab;
+    }
+    const select=(tab,data)=>field(tab,'profile').setInputFiles({name:'private-fixture.json',mimeType:'application/json',buffer:Buffer.from(data)});
+    const save=async(tab,data)=>{await select(tab,data);await field(tab,'save').click();};
+    const owner=await visit();
+    await notice(owner,'保存済みの本人用JSONはありません');
+    assert(await field(owner,'arm').isDisabled());
+    await save(owner,full);
+    await notice(owner,'保存しました。呼びかけ14件・別の言葉6件');
+    assert(await field(owner,'arm').isEnabled());
+    assert.equal(await owner.evaluate(()=>tracks.length),0);
+    const stored=await owner.evaluate(async()=>{
+        const db=await new Promise(resolve=>{const r=indexedDB.open('iguguru.skynet.profiles');r.onsuccess=()=>resolve(r.result);});
+        const request=db.transaction('profiles').objectStore('profiles').getAll();
+        const records=await new Promise(resolve=>{request.onsuccess=()=>resolve(request.result);});
+        db.close();
+        return [records.length,records[0].name,await records[0].text(),JSON.stringify([localStorage,sessionStorage]).includes('modelSha256')];
+    });
+    assert.deepEqual(stored,[1,undefined,full,false],'exact bytes without filename or Web Storage copy');
+    assert(await field(owner,'profile').isHidden());
+    const [chooser]=await Promise.all([owner.waitForEvent('filechooser'),field(owner,'change').click()]);
+    await chooser.setFiles({name:'results.json',mimeType:'application/json',buffer:Buffer.from('{"schema":"mic-standby/results/4.5.2"}')});
+    await field(owner,'save').click();
+    await notice(owner,'保存していません');
+    await field(owner,'change').click();
+    assert(await field(owner,'arm').isEnabled()&&await field(owner,'profile').isHidden());
+    await save(owner,'x'.repeat(262145));
+    await notice(owner,'256KB');
+    await owner.reload();await open(owner);
+    await notice(owner,'自動で読み込みました。呼びかけ14件');
+    assert.equal(await field(owner,'profile').evaluate(input=>input.files.length),0);
+    assert(!await field(owner,'background').isChecked()&&!await field(owner,'speed').isChecked());
+    assert.equal(await owner.evaluate(()=>tracks.length),0,'no automatic microphone');
+    const other=await visit(true);
+    await notice(other,'保存済みの本人用JSONはありません');
+    assert(await field(other,'arm').isDisabled());
+    await other.close();
+    const second=await visit();
+    await notice(second,'自動で読み込みました。呼びかけ14件');
+    await field(owner,'arm').evaluate(el=>el.click());
+    assert(await field(owner,'stop').isHidden(),'programmatic click cannot grant standby');
+    await field(owner,'arm').click();
+    await owner.waitForFunction(()=>tracks.length===1);
+    await field(second,'arm').click();
+    await field(second,'status').filter({hasText:'別のタブ'}).waitFor();
+    assert.equal(await second.evaluate(()=>tracks.length),0);
+    await field(owner,'stop').click();
+    assert(await field(owner,'arm').isEnabled(),'saved profile remains available after stop');
+    await save(second,profile);
+    await notice(second,'保存しました。呼びかけ6件');
+    await notice(owner,'自動で読み込みました。呼びかけ6件');
+    await field(owner,'arm').click();
+    await owner.waitForFunction(()=>tracks.length===2);
+    second.once('dialog',dialog=>dialog.accept());
+    await field(second,'forget').click();
+    await notice(second,'削除しました');
+    await notice(owner,'保存済みの本人用JSONはありません');
+    assert(await owner.evaluate(()=>tracks.every(t=>t.readyState==='ended')),'deletion revokes running saved detector');
+    await second.close();
+    await owner.reload();await open(owner);await notice(owner,'保存済みの本人用JSONはありません');
+    assert(await field(owner,'arm').isDisabled());
+    await save(owner,full);await notice(owner,'保存しました。呼びかけ14件');
+    await owner.evaluate(async()=>{
+        const db=await new Promise(resolve=>{const r=indexedDB.open('iguguru.skynet.profiles');r.onsuccess=()=>resolve(r.result);});
+        const tx=db.transaction('profiles','readwrite'),store=tx.objectStore('profiles'),keys=store.getAllKeys();
+        keys.onsuccess=()=>store.put(new Blob(['{}']),keys.result[0]);
+        await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=reject;});
+        db.close();
+    });
+    await owner.reload();await open(owner);await notice(owner,'保存分を読み込めません');
+    assert(await field(owner,'arm').isDisabled()&&await field(owner,'forget').isEnabled(),'invalid saved data cannot arm');
+    owner.once('dialog',dialog=>dialog.accept());
+    await field(owner,'forget').click();await notice(owner,'削除しました');
+    await owner.close();
+    const fallback=await visit(false,true);
+    await notice(fallback,'保存機能を利用できません');
+    await select(fallback,full);
+    await field(fallback,'arm').click();
+    await fallback.waitForFunction(()=>tracks.length===1);
+    await field(fallback,'stop').click();
+    assert(await field(fallback,'arm').isDisabled(),'manual profile cleared at stop');
+    await fallback.close();
+    console.log('PASS: Skynet local profile validation, restore, account isolation, replacement, deletion and manual fallback');
 }
 (async()=>{
- await verifyWakeWorker();
+ const profiles=await verifyWakeWorker();
  const browser=await chromium.launch({executablePath:process.env.GAME_TEST_CHROME||chromium.executablePath(),headless:true,args:['--no-sandbox']});
  const failures=[];
  try{
@@ -218,6 +334,7 @@ async function verifyWakeWorker(){
      if(!fs.existsSync(f)||!fs.statSync(f).isFile()){requests.push(u.pathname);return route.fulfill({status:404});}
      return route.fulfill({path:f,contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':undefined});
     });
+    if(theme===themes[0]&&width===320)await verifyStoredProfiles(context,profiles,errors);
     await page.goto('https://voice.test/');
     const trigger=page.locator('[data-voice-open]:visible'),modal=page.locator('#voiceAssistantModal'),get=n=>modal.locator('[data-voice-'+n+']');
     async function waitModal(phase){
