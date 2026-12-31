@@ -4,11 +4,12 @@
     let channel;
     try{channel=new BroadcastChannel('iguguru.skynet.control');}catch(ignore){return;}
     // Logout can originate on a non-dashboard page. No audio or identity on the channel.
-    let invalid=false,current=null,profiles=null;
+    let invalid=false,current=null,profiles=null,restoreOptions=null;
     function invalidate(){
         invalid=true;
         profiles?.clear();
         if(current)stop('認証状態が変わりました。ページを再読み込みしてください。');
+        else restoreOptions?.();
     }
     function logout(){invalidate();channel.postMessage('logout');}
     document.addEventListener('submit',event=>{
@@ -33,6 +34,10 @@
     const expiryNotice='待機期限に達しました。ページを再読み込みしてください。';
     const remaining=()=>lifetime-Math.max(performance.now(),Date.now()-performance.timeOrigin);
     const validSize=file=>file?.size>0&&file.size<=262144;
+    const owner=modal.dataset.voiceOwner;
+    const scope=/^[1-9]\d{0,19}$/.test(owner)?JSON.stringify([new URL('../',script.src).pathname,owner]):null;
+    const active=()=>!!scope&&!invalid&&remaining()>0&&panel.isConnected&&modal.dataset.voiceOwner===owner&&
+        document.getElementById('main-content')?.dataset.dashboardUserId===owner;
     function updateArm(){
         arm.disabled=!!current||invalid||!!profiles?.writing()||!(profile.files.length||profiles?.saved());
     }
@@ -66,8 +71,6 @@
         const s=current;
         current=null;
         if(profile)profile.value='';
-        if(background)background.checked=false;
-        if(speed)speed.checked=false;
         if(s){
             s.turn?.controller.abort();
             clearTimeout(s.expiry);
@@ -80,6 +83,7 @@
             }
             s.release?.();
         }
+        restoreOptions?.();
         profiles?.selection();
         show(message);
     }
@@ -277,8 +281,54 @@
             });
         }catch(ignore){if(current===s)stop('この環境ではマイク待機を開始できません。');}
     }
-    // Store the exact file contents only. Never persist a file handle, its
-    // name, microphone consent, the speed option or the background grant.
+    // Only store checkbox choices. A trusted Start click still grants each session.
+    function bindOptions(){
+        const note=get('options'),hint=note?.textContent,label=get('background-label');
+        const choices=[
+            {input:background,key:'iguguru.skynet.background.v1.'+scope,flag:'background'},
+            {input:speed,key:'iguguru.skynet.speed.v1.'+scope,flag:'speedCorrection'}
+        ].filter(choice=>choice.input);
+        function paint(failed){
+            if(label)label.hidden=!background.checked;
+            if(note){
+                note.hidden=!active();
+                note.textContent=failed?'設定の保存先を利用できません。次回はチェック状態を確認してください。':hint;
+            }
+        }
+        function restore(){
+            if(current)return;
+            let failed=false;
+            for(const {input,key} of choices){
+                input.checked=false;
+                try{if(active())input.checked=window.localStorage.getItem(key)==='on';}
+                catch(ignore){failed=true;}
+            }
+            paint(failed);
+        }
+        for(const {input,key} of choices)input.addEventListener('click',event=>{
+            if(!event.isTrusted||current||!active()||document.hidden||!setup.open||!modal.classList.contains('show')){
+                event.preventDefault();return;
+            }
+            try{
+                if(input.checked)window.localStorage.setItem(key,'on');
+                else window.localStorage.removeItem(key);
+                paint(false);
+            }catch(ignore){paint(true);}
+        });
+        window.addEventListener('storage',event=>{
+            const choice=choices.find(item=>item.key===event.key);
+            if(!choice&&event.key!==null)return;
+            // Never expand an active grant from another tab. Honour revocation immediately.
+            if(choice&&current?.[choice.flag]&&event.newValue!=='on'){
+                stop('別のタブでスカイネットの設定がオフになったため待機を停止しました。');
+            }else restore();
+        });
+        window.addEventListener('pageshow',event=>{if(event.persisted)restore();});
+        document.addEventListener('resume',restore);
+        restore();
+        return restore;
+    }
+    // IndexedDB holds the exact file bytes, without filenames, choices or grants.
     function profileRecord(key,operation,file,signal){
         return new Promise((resolve,reject)=>{
             const open=window.indexedDB.open('iguguru.skynet.profiles',1);
@@ -327,11 +377,8 @@
     function bindProfiles(){
         const box=get('storage'),save=get('save'),forget=get('forget'),state=get('stored');
         const choose=get('change'),picker=get('file'),privacy=get('privacy');
-        const owner=modal.dataset.voiceOwner;
-        if(!box||!save||!forget||!state||!choose||!picker||!privacy||!/^[1-9]\d{0,19}$/.test(owner))return null;
-        const key=JSON.stringify([new URL('../',script.src).pathname,owner]);
-        const active=()=>!invalid&&remaining()>0&&panel.isConnected&&modal.dataset.voiceOwner===owner&&
-            document.getElementById('main-content')?.dataset.dashboardUserId===owner;
+        const key=scope;
+        if(!box||!save||!forget||!state||!choose||!picker||!privacy||!key)return null;
         let saved=null,exists=false,pending=null,notice='',changes;
         const writing=()=>!!pending&&pending.operation!=='load';
         function paint(){
@@ -451,8 +498,8 @@
         if(!setup||!profile||!arm||!background||!detector?.sessionConsent||!detector.background||!window.IGuguruVoiceAudio?.allowed){
             show('音声機能を更新するため、ページを再読み込みしてください。');return;
         }
-        background.checked=false;
-        if(speed){speed.checked=false;speed.disabled=false;}
+        if(speed)speed.disabled=false;
+        restoreOptions=bindOptions();
         profile.disabled=start.disabled=false;
         setup.hidden=false;
         profiles=bindProfiles();

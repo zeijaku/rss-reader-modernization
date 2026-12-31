@@ -151,9 +151,17 @@ async function verifyStoredProfiles(context,{full,profile},errors){
     }
     const select=(tab,data)=>field(tab,'profile').setInputFiles({name:'private-fixture.json',mimeType:'application/json',buffer:Buffer.from(data)});
     const save=async(tab,data)=>{await select(tab,data);await field(tab,'save').click();};
+    const options=async tab=>[await field(tab,'speed').isChecked(),await field(tab,'background').isChecked()];
+    const backgroundKey='iguguru.skynet.background.v1.["/","2"]';
     const owner=await visit();
     await notice(owner,'保存済みの本人用JSONはありません');
     assert(await field(owner,'arm').isDisabled());
+    assert.deepEqual(await options(owner),[false,false]);
+    await field(owner,'background').evaluate(el=>el.click());
+    await field(owner,'speed').press('Space');
+    await owner.reload();await open(owner);await notice(owner,'保存済みの本人用JSONはありません');
+    assert.deepEqual(await options(owner),[true,false],'trusted choice persists without a profile');
+    await field(owner,'background').check();
     await save(owner,full);
     await notice(owner,'保存しました。呼びかけ14件・別の言葉6件');
     assert(await field(owner,'arm').isEnabled());
@@ -178,11 +186,14 @@ async function verifyStoredProfiles(context,{full,profile},errors){
     await owner.reload();await open(owner);
     await notice(owner,'自動で読み込みました。呼びかけ14件');
     assert.equal(await field(owner,'profile').evaluate(input=>input.files.length),0);
-    assert(!await field(owner,'background').isChecked()&&!await field(owner,'speed').isChecked());
+    assert.deepEqual(await options(owner),[true,true]);
+    assert(await field(owner,'background-label').isVisible());
+    assert.equal(await owner.evaluate(()=>localStorage.getItem('iguguru.voice.settings.v1.2')),null);
     assert.equal(await owner.evaluate(()=>tracks.length),0,'no automatic microphone');
     const other=await visit(true);
     await notice(other,'保存済みの本人用JSONはありません');
     assert(await field(other,'arm').isDisabled());
+    assert.deepEqual(await options(other),[false,false],'preferences are account scoped');
     await other.close();
     const second=await visit();
     await notice(second,'自動で読み込みました。呼びかけ14件');
@@ -195,11 +206,25 @@ async function verifyStoredProfiles(context,{full,profile},errors){
     assert.equal(await second.evaluate(()=>tracks.length),0);
     await field(owner,'stop').click();
     assert(await field(owner,'arm').isEnabled(),'saved profile remains available after stop');
+    assert.deepEqual(await options(owner),[true,true]);
+    await field(owner,'arm').click();
+    await owner.waitForFunction(()=>tracks.length===2);
+    await field(second,'background').uncheck();
+    await field(owner,'status').filter({hasText:'オフになった'}).waitFor();
+    assert(await owner.evaluate(()=>tracks.every(t=>t.readyState==='ended')));
+    assert.deepEqual(await options(owner),[true,false],'revoking background leaves speed enabled');
     await save(second,profile);
     await notice(second,'保存しました。呼びかけ6件');
     await notice(owner,'自動で読み込みました。呼びかけ6件');
     await field(owner,'arm').click();
-    await owner.waitForFunction(()=>tracks.length===2);
+    await owner.waitForFunction(()=>tracks.length===3);
+    await owner.evaluate(key=>window.addEventListener('storage',event=>{
+        if(event.key===key)window.backgroundUpdate=event.newValue;
+    }),backgroundKey);
+    await field(second,'background').check();
+    await owner.waitForFunction(()=>window.backgroundUpdate==='on');
+    assert.deepEqual(await options(owner),[true,false],'another tab cannot expand running consent');
+    assert.doesNotMatch(await field(owner,'status').textContent(),/別タブでも応答/);
     second.once('dialog',dialog=>dialog.accept());
     await field(second,'forget').click();
     await notice(second,'削除しました');
@@ -208,6 +233,8 @@ async function verifyStoredProfiles(context,{full,profile},errors){
     await second.close();
     await owner.reload();await open(owner);await notice(owner,'保存済みの本人用JSONはありません');
     assert(await field(owner,'arm').isDisabled());
+    assert.deepEqual(await options(owner),[true,true],'forgetting the profile leaves both choices intact');
+    await field(owner,'speed').uncheck();
     await save(owner,full);await notice(owner,'保存しました。呼びかけ14件');
     await owner.evaluate(async()=>{
         const db=await new Promise(resolve=>{const r=indexedDB.open('iguguru.skynet.profiles');r.onsuccess=()=>resolve(r.result);});
@@ -218,18 +245,38 @@ async function verifyStoredProfiles(context,{full,profile},errors){
     });
     await owner.reload();await open(owner);await notice(owner,'保存分を読み込めません');
     assert(await field(owner,'arm').isDisabled()&&await field(owner,'forget').isEnabled(),'invalid saved data cannot arm');
+    assert.deepEqual(await options(owner),[false,true]);
     owner.once('dialog',dialog=>dialog.accept());
     await field(owner,'forget').click();await notice(owner,'削除しました');
     await owner.close();
     const fallback=await visit(false,true);
     await notice(fallback,'保存機能を利用できません');
+    assert.deepEqual(await options(fallback),[false,true],'preferences do not require IndexedDB');
+    await fallback.evaluate(key=>localStorage.setItem(key,'invalid'),backgroundKey);
+    await fallback.reload();await open(fallback);await notice(fallback,'保存機能を利用できません');
+    assert.deepEqual(await options(fallback),[false,false],'invalid data cannot enable background');
+    await fallback.evaluate(key=>localStorage.removeItem(key),backgroundKey);
+    // Losing storage after settings loaded must not prevent manual operation.
+    const blockStorage=()=>{Object.defineProperty(window,'localStorage',{get(){throw Error('blocked');}});};
+    await fallback.evaluate(blockStorage);
+    await field(fallback,'speed').check();
+    assert.match(await field(fallback,'options').textContent(),/保存先を利用できません/);
     await select(fallback,full);
     await field(fallback,'arm').click();
     await fallback.waitForFunction(()=>tracks.length===1);
     await field(fallback,'stop').click();
     assert(await field(fallback,'arm').isDisabled(),'manual profile cleared at stop');
+    assert.deepEqual(await options(fallback),[false,false]);
+    // With storage blocked at startup normal voice settings default to recognition off.
+    await fallback.addInitScript(blockStorage);
+    await fallback.reload();await open(fallback);await notice(fallback,'保存機能を利用できません');
+    assert.deepEqual(await options(fallback),[false,false]);
+    await select(fallback,full);
+    await field(fallback,'arm').click();
+    assert.match(await field(fallback,'status').textContent(),/通常の音声設定/);
+    assert.equal(await fallback.evaluate(()=>tracks.length),0);
     await fallback.close();
-    console.log('PASS: Skynet local profile validation, restore, account isolation, replacement, deletion and manual fallback');
+    console.log('PASS: Skynet independent options, local profile validation, restore, isolation, revocation, deletion and manual fallback');
 }
 (async()=>{
  const profiles=await verifyWakeWorker();
@@ -1080,8 +1127,7 @@ async function verifyStoredProfiles(context,{full,profile},errors){
         await hf('standby-arm').click();
         await handsFree.waitForFunction(()=>document.querySelector('[data-voice-standby-status]').textContent.includes('更新ファイル'));
         assert.equal(await handsFree.evaluate(()=>{window.oldWorker=false;return tracks.length;}),previousTracks);
-        assert(!await speed.isChecked());
-        await speed.check();
+        assert(await speed.isChecked(),'worker rejection keeps the preference without starting capture');
         await loadProfile();
         assert.equal(await handsFree.evaluate(()=>window.requestedSpeed),true);
         assert.match(await hf('standby-status').textContent(),/速度補正オン/);
@@ -1089,8 +1135,7 @@ async function verifyStoredProfiles(context,{full,profile},errors){
         assert.equal(await handsFree.evaluate(()=>speechSynthesis.speaking),false);
         await showAgain();
         await hf('standby-stop').click();
-        assert(!await speed.isChecked());
-        await speed.check();
+        assert(await speed.isChecked());
         await opt.check();
         await diagnostics.check();
         await loadProfile();
@@ -1248,8 +1293,8 @@ async function verifyStoredProfiles(context,{full,profile},errors){
         await recovery.evaluate(el=>{el.checked=true;});
         await hf('standby-quick').click();
         await handsFree.waitForFunction(()=>IGuguruVoiceAudio.state().state==='IDLE');
-        assert(!await opt.isChecked());
-        assert(!await speed.isChecked());
+        assert(await opt.isChecked());
+        assert(await speed.isChecked());
         assert(!await diagnostics.isChecked());
         assert(!await recovery.isChecked());
         assert.equal(await handsFree.evaluate(()=>tracks.at(-1).readyState),'ended');

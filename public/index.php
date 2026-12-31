@@ -580,9 +580,10 @@ $standbySeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER[
                 <label class="form-check-label fw-semibold" for="voiceStandbyBackground">別タブで作業中も音声で応答する</label>
               </div>
               <p class="form-text mt-1 mb-2" id="voiceBackgroundNote">オンにすると、このページが非表示の間も質問を聞き取り、予定や未読の件数などを声に出します。オフなら別タブでは検出のみです。</p>
+              <p class="form-text mt-1 mb-2" data-voice-standby-options role="status" hidden>速度補正と別タブ応答の設定は、本人用JSONと別に、このブラウザーに自動保存します。</p>
               <p id="voiceStandbyNote" class="small mb-2">待機中はマイクを使用し、呼びかけ後に質問を自動で処理して回答を読み上げます。誤検出でも質問音声や読み上げる文字が外部の音声サービスに送信される場合があります。</p>
               <div class="voice-assistant-controls">
-                <button type="button" class="btn btn-primary w-100" data-voice-standby-arm aria-describedby="voiceStandbyNote" disabled>同意して呼びかけ待機を開始</button>
+                <button type="button" class="btn btn-primary w-100" data-voice-standby-arm aria-describedby="voiceStandbyNote" disabled>同意して呼びかけ待機を開始<span class="text-nowrap" data-voice-standby-background-label hidden>（別タブ応答あり）</span></button>
               </div>
               <p class="form-text mt-1 mb-1">同意は停止・再読み込みまで有効です。通常の音声設定は変わりません。</p>
             </div>
