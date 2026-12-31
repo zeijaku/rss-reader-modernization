@@ -12,17 +12,18 @@ const modal = execFileSync(process.env.PHP_BINARY || 'php', ['-r',
 const template = fs.readFileSync(path.join(root, 'public/index.php'), 'utf8');
 const menu = template.match(/<div id="articleActionsMenu"[\s\S]*?\n<\/div>/)[0].replace(/<\?php.*?\?>/g, '');
 const scripts = ['jquery-3.7.1.min', 'bootstrap.bundle-5.3.8.min', 'dashboard-core',
-    'dashboard-article-menu-position', 'dashboard-article-menu', 'article-openai'];
+    'dashboard-article-menu-position', 'dashboard-article-menu', 'dashboard-article-reader', 'article-openai'];
 const html = `<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
     <meta name="csrf-token" content="fixture"><link rel="stylesheet" href="/css/bootstrap-5.3.8.min.css">
     <link rel="stylesheet" href="/css/dashboard.css">
-    ${menu}${modal}<div class="search-feed-card feed-card"><div data-feed-item-index="0">
+    ${menu}${modal}<div class="search-feed-card feed-card"><div class="feed-card-inner feed-item-row" data-feed-item-index="0">
     <button type="button" class="article-actions-trigger" data-article-url="https://example.test/article"
         data-article-title="記事タイトル">記事メニュー</button></div></div>
     ${scripts.map(name => '<script src="/js/' + name + '.js"></script>').join('')}`;
 
 async function verify(browser, width) {
-    const context = await browser.newContext({viewport: {width, height: 800}});
+    const context = await browser.newContext({viewport: {width, height: 800},
+        reducedMotion: width === 320 ? 'reduce' : 'no-preference'});
     try {
         const page = await context.newPage();
         let sent = 0;
@@ -55,9 +56,28 @@ async function verify(browser, width) {
         await page.goto('https://article-gpt.test/');
         await page.evaluate(() => {
             const trigger = jQuery('.article-actions-trigger');
-            trigger.closest('.feed-card').data('feed-render-items', [{summary: 'RSSの概要テスト'}]);
+            trigger.closest('.feed-card').data('feed-render-items', [{
+                summary: 'RSSの概要テスト', item_identity: 'm1i:v1:' + 'a'.repeat(64),
+                reader_source: {search_widget_id: 7, common_source_key: 'b'.repeat(64)}
+            }]);
             window.IGuguruDashboardArticleMenu.openArticleActionsMenu(trigger, false);
         });
+        // A one-article card is shorter than the six actions including Reader and GPT.
+        const actions = page.getByRole('menuitem');
+        assert.equal(await actions.count(), 6);
+        assert(await actions.first().evaluate(item => document.activeElement === item),
+            'the first item receives focus even with reduced motion');
+        const box = await page.getByRole('menu').boundingBox();
+        const card = await page.locator('.feed-card').boundingBox();
+        assert(box.y >= card.y && box.y + box.height <= card.y + card.height, 'menu fits the short card');
+        assert(await actions.evaluateAll(items => items.every(item => item.getBoundingClientRect().height >= 44)));
+        await actions.last().focus();
+        assert(await actions.last().evaluate(item => {
+            const bounds = item.getBoundingClientRect();
+            const menu = item.closest('[role="menu"]');
+            return menu.scrollTop > 0 && item.contains(document.elementFromPoint(
+                bounds.left + bounds.width / 2, bounds.top + bounds.height / 2));
+        }), 'last action is reachable by scrolling inside the menu');
         await page.getByRole('menuitem', {name: '記事をGPTに聞く'}).click();
         const dialog = page.getByRole('dialog', {name: '記事をGPTに聞く'});
         await dialog.getByText('記事タイトル').waitFor();

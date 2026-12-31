@@ -533,6 +533,8 @@
     width: 208px;
     padding: 4px;
     flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
     border: 1px solid rgba(var(--bs-body-color-rgb, 33, 37, 41), 0.18);
     border-radius: 6px;
     background: var(--bs-body-bg, #ffffff);
@@ -545,6 +547,7 @@
 
 .article-actions-item {
     display: flex;
+    flex-shrink: 0;
     width: 100%;
     min-height: 44px;
     padding: 8px 10px;
@@ -582,6 +585,7 @@
 }
 
 .article-actions-separator {
+    flex-shrink: 0;
     height: 1px;
     margin: 4px 6px;
     background: rgba(var(--bs-body-color-rgb, 33, 37, 41), 0.12);
@@ -1734,6 +1738,12 @@ select:focus,
         transition-duration: 0.01ms !important;
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
+    }
+
+    /* The menu is measured while hidden and its first action is focused immediately. */
+    .article-actions-menu,
+    .article-actions-item {
+        transition-property: none;
     }
 
     .dashboard-swipe-indicator {

@@ -15,11 +15,20 @@
         var viewportWidth = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
         var viewportHeight = Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0);
         var availableWidth = Math.max(168, Math.floor(cardRect.width - 8));
+        var cardTop = Math.max(4, Math.ceil(cardRect.top));
+        var cardBottom = Math.min(viewportHeight - 4, Math.floor(cardRect.bottom));
+        // A short Stock row or a partly visible card may not fit two 44px actions
+        // plus the menu padding and borders. In that case use the viewport.
+        if (cardBottom - cardTop < 2 * 44 + 10) {
+            cardTop = 4;
+            cardBottom = viewportHeight - 4;
+        }
         $menu
             .css({
                 left: '0px',
                 top: '0px',
                 maxWidth: Math.min(224, availableWidth) + 'px',
+                maxHeight: (cardBottom - cardTop) + 'px',
                 visibility: 'hidden'
             })
             .prop('hidden', false);
@@ -28,8 +37,6 @@
         var menuHeight = $menu.outerHeight();
         var cardLeft = Math.max(4, cardRect.left + 4);
         var cardRight = Math.min(viewportWidth - 4, cardRect.right - 4);
-        var cardTop = Math.max(4, cardRect.top);
-        var cardBottom = Math.min(viewportHeight - 4, cardRect.bottom);
         var left = triggerRect.right + 4;
         var top = triggerRect.top;
 
