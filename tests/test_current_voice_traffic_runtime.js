@@ -27,6 +27,8 @@ async function tests(load){
     check(ask('JRは何分遅れてる？').speechText.includes('何分の遅れかは確認できません'),'rail has no delay minutes');
     check(!ask('JRは何分遅れてる？',fixture([{...rail,max_delay_minutes:12,sources:{...rail.sources,...bus.sources}}])).speechText.includes('12分'),'rail cannot inherit bus telemetry');
     check(ask('広電バスは何分遅れてる？').speechText.includes('最大2分')&&!ask('広電バスは何分遅れてる？').speechText.includes('市内線'),'positive bus minutes');
+    check(ask('広電バスは動いてる？',fixture([bus]),91000).reason==='traffic-expired','expired bus observation');
+    check(ask('広電バスは動いてる？',fixture([{...bus,status:'unknown',data_status:'error',refresh_failed_or_limited:true}])).reason==='traffic-fetch','bus fetch error');
     check(ask('広電、止まってないですか？').speechText.includes('運転見合わせ'),'negative suspension query');
     check(ask('広電は動いてる？',fixture()).reason==='route-missing','no bus fallback');
     check(ask('JRは遅れてない？',fixture([rail]),901000).reason==='stale','expired');
@@ -71,6 +73,96 @@ async function tests(load){
     w.IGuguruTrafficRead={read:async()=>{reads++;return null;},isCurrent:()=>false};
     check(!(await api.query({intent:'traffic.query',target:'traffic',params:p},ctx)).ok&&reads===1,'missing bridge result');
     check(!(await api.query({intent:'traffic.query',target:'traffic',params:p},{...ctx,isCurrent:()=>false})).ok&&reads===1,'no read stale context');
+    return count;
+}
+async function publicationTests(){
+    let count=0,ms=0,reads=0,current=true;
+    const check=(ok,message)=>{if(!ok)throw Error(message);count++;};
+    const t=1796551200,signal={},window={performance:{now:()=>ms},setTimeout,clearTimeout,
+        IGuguruVoiceStandby:{allows:s=>s===signal}};
+    const start=utility.indexOf('/* V1.58.0-D14: Traffic card.'),close='}(jQuery, window, document));';
+    const router=fs.readFileSync(path.join(__dirname,'../public/js/voice-router.js'),'utf8');
+    vm.runInNewContext(utility.slice(start,utility.indexOf(close,start)+close.length)+source+router,
+        {window,jQuery(){},document:{},Intl,Date:class extends Date{static now(){return t*1000+ms;}}});
+    const api=window.IGuguruVoiceTraffic,parse=window.IGuguruVoiceParser.parseSkynet;
+    function fixture(){
+        const routes=[['jr_west','sanyo_hiroshima','山陽本線（広島地区）'],['hiroden_tram','city','市内線'],['hiroden_tram','miyajima','宮島線']]
+            .map(([provider_id,route_id,label])=>({provider_id,agency_id:provider_id,route_id,label,status:'unknown',data_status:'error',
+                rail_report:{status:'not_listed',current_verified:false,retrieved_at:t-12,bulletin_updated_at:null,
+                    ...(provider_id==='hiroden_tram'?{scope:'all_trams',bulletin_updated_at:t-100,basis:'bus_only'}:{})}}));
+        const providers=['jr_west','hiroden_tram'].map(provider_id=>({provider_id,sources:{rail_status:{state:'missing_timestamp'}},
+            cache:{rail_status:{state:'hit',cached_at:t-12}}}));
+        providers[0].cache.rail_master={state:'hit',cached_at:t-46800};
+        const voice={schema:1,evaluated_at:t,locale:'ja-JP',timezone:'Asia/Tokyo',routes:routes.map(({rail_report,...r})=>({...r,
+            route_name:r.label,provider_name:r.provider_id==='jr_west'?'JR西日本':'広島電鉄 電車',valid_until:null,
+            sources:{rail_status:{state:'missing_timestamp',cache_state:'hit'}},max_delay_minutes:12}))};
+        return {started:{wall:t*1000,mono:0},cfg:{routes:structuredClone(routes)},data:{evaluated_at:t,voice,routes,providers}};
+    }
+    const jr='JRは動いてる？',tram='広電は動いてる？',all='電車は遅れてない？';
+    let snap=fixture();
+    const ask=(raw,age=0,skynet=true)=>api.format(snap,parse(raw).params,t*1000+age,age,skynet);
+    check(!ask(jr,0,false).ok&&!ask(tram,0,false).ok,'ordinary voice still requires observation');
+    check(ask(jr).speechText.includes('山陽本線（広島地区）に異常報告はありません')&&!ask(jr).text.includes('宮島線'),'JR only');
+    check(ask(tram).speechText.includes('広電の市内線と宮島線に異常報告はありません')&&ask(tram).text.includes('バスの案内のみ'),'bus-only basis, tram routes only');
+    check(ask(all).speechText.includes('3路線')&&ask(all).speechText.includes('保証ではありません'),'aggregate qualified');
+    check(ask('広電バスは動いてる？').reason==='route-missing','no tram to bus fallback');
+    check(ask('広電は何分遅れてる？').speechText.includes('何分の遅れかは確認できません')&&!ask('広電は何分遅れてる？').speechText.includes('12分'),'no invented minutes');
+    check(ask(all,888000).speechValidForMs===1000&&ask(all,889000).reason==='traffic-expired','900s inclusive, 901s expired');
+    const neutral=snap.data.routes.map(r=>r.rail_report);
+    delete neutral[1].basis;delete neutral[2].basis;
+    check(ask(tram).ok&&!ask(tram).text.includes('バスの案内'),'explicit no-notice page');
+    neutral[1].bulletin_updated_at=t-86400;neutral[2].bulletin_updated_at=t-86400;
+    check(ask(tram).reason==='traffic-aged'&&!ask(tram).text.includes('異常報告はありません'),'old bulletin cannot be presented as clear');
+    snap=fixture();
+    check(!api.format(snap,parse(all).params,t*1000,889000,true).ok&&!ask(all,-1).ok,'monotonic expiry and rollback');
+    for(const [status,word] of Object.entries({suspended:'見合わせ',delayed:'遅延',partial_cancellation:'一部運休',cancellation_reported:'運休の報告',recovery_reported:'再開'})){
+        snap.data.routes[0].rail_report.status=status;
+        check(ask(jr).speechText.includes(word)&&!ask(jr).speechText.includes('異常報告はありません'),'published '+status);
+    }
+    snap=fixture();
+    const section=snap.data.routes[1].rail_report;
+    delete section.basis;
+    Object.assign(section,{status:'delayed',scope:'section'});
+    delete snap.data.routes[2].rail_report;
+    check(ask(all).speechText.includes('一部区間で遅延')&&ask(all).speechText.includes('判断できません')&&!ask(all).speechText.includes('3路線に異常'),'partial scope and missing report');
+    section.bulletin_updated_at=t-86398;
+    check(ask(tram).speechValidForMs===2000&&!ask(tram,2000).ok&&!ask(tram,2000).text.includes('遅延が報告'),'24h boundary');
+    for(const edit of [
+        d=>{d.providers.push(d.providers[1]);},d=>{d.routes[1].route_id='other';},d=>{d.routes[1].rail_report.scope='section';},
+        d=>{d.routes[1].rail_report.basis='unknown';},d=>{d.routes[1].rail_report.current_verified=true;},
+        d=>{d.routes[1].rail_report.bulletin_updated_at=t;},d=>{d.routes[1].rail_report.retrieved_at--;},
+        d=>{d.voice.routes[1].sources.rail_status.state='fetch_failed';},d=>{d.providers[1].cache.rail_status.state='busy';},
+    ]){
+        snap=fixture();delete snap.data.routes[2].rail_report;edit(snap.data);
+        check(!ask(tram).ok&&!ask(tram).text.includes('異常報告はありません'),'reject inconsistent publication '+edit);
+    }
+    snap=fixture();
+    snap.data.providers[0].cache.rail_master.state='refresh_failed';
+    check(ask(jr).reason==='traffic-fetch'&&ask(all).speechText.includes('取得できませんでした'),'failed JR mapping alongside usable tram');
+    snap=fixture();
+    const card={isConnected:true,dataset:{dashboardWidgetId:'17',dashboardWidgetType:'traffic',dashboardWidgetLocation:'0'}};
+    const main={isConnected:true,dataset:{dashboardUserId:'2',dashboardCurrentTab:'0',dashboardTabCount:'4'},querySelectorAll:()=>[card]};
+    const document={hidden:true,querySelectorAll:()=>[main]};
+    window.IGuguruTrafficRead={...window.IGuguruTrafficRead,read:async(c,s)=>{reads++;return c===card&&s===signal?snap:null;},
+        isCurrent:(c,s,token)=>current&&s===snap&&c===card&&token===signal};
+    const voice=window.IGuguruVoiceRouter,route=voice.create({owner:'2',document,standbySignal:signal,adapters:{'traffic.query:traffic':api.query}});
+    const execute=raw=>route.execute(parse(raw),{confirmed:true,automatic:true,skynet:true});
+    const both='JRと広電は遅れてる？';
+    const answer=await execute(both);
+    check(answer.ok&&answer.speechCheck()&&reads===1&&answer.speechText.includes('宮島線')&&answer.speechText.includes('山陽本線'),'hidden read shares one snapshot');
+    current=false;check(!answer.speechCheck(),'invalidated before speech');current=true;
+    ms=889000;check(!answer.speechCheck()&&(await execute(both)).reason==='traffic-expired','expired before speech and both providers expired');
+    ms=0;
+    const provider=snap.data.providers[1];
+    provider.cache.rail_status.state='backoff';
+    provider.sources.rail_status={state:'fetch_failed',failure_kind:'parse'};
+    for(const [kind,state,word] of [['parse','backoff','読み取れません'],['fetch','backoff','再取得'],['fetch','refresh_failed','取得できません']]){
+        provider.sources.rail_status.failure_kind=kind;provider.cache.rail_status.state=state;
+        const bad=await execute(tram);
+        check(!bad.ok&&!bad.speechText&&voice.explainFailure(parse(tram),bad.reason).includes(word)&&!bad.text.includes('異常報告はありません'),'safe failure '+kind+state);
+    }
+    check((await execute(both)).code==='partial'&&ask(all).speechText.includes('取得できませんでした'),'failed tram never counted as clear');
+    ms=889000;check((await execute(both)).reason==='traffic-mixed','fetch failure and expired route');
     return count;
 }
 async function bridgeTests(source){
@@ -126,4 +218,8 @@ async function bridgeTests(source){
 const utility=fs.readFileSync(path.join(__dirname,'../public/js/utility-widgets.js'),'utf8');
 const begin=utility.indexOf('    var AUTO_MS = 120000, MANUAL_MS = 30000, RESUME_MS = 60000;'),end=utility.indexOf('    function reconcile() {',begin);
 if(begin<0||end<0)throw Error('bridge anchors');
-(async()=>{const n=await tests(window=>vm.runInNewContext(source,{window,Intl,Date}));console.log('PASS: Voice traffic adapter ('+n+' assertions)');const b=await bridgeTests(utility.slice(begin,end));console.log('PASS: Voice traffic shared lifecycle ('+b+' assertions)');})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{
+    const n=await tests(window=>vm.runInNewContext(source,{window,Intl,Date}));console.log('PASS: Voice traffic adapter ('+n+' assertions)');
+    const b=await bridgeTests(utility.slice(begin,end));console.log('PASS: Voice traffic shared lifecycle ('+b+' assertions)');
+    const p=await publicationTests();console.log('PASS: Skynet official rail publications ('+p+' assertions)');
+})().catch(e=>{console.error(e);process.exitCode=1;});

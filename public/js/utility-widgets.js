@@ -2415,28 +2415,11 @@
             var state = !usable || !own(statuses,r.status) || !own(dataStates,ds) ? statuses.unknown : statuses[r.status];
             if (r.status === 'no_abnormal_reports' && (ds !== 'fresh' || !p || !p.sources || !pairs.every(function(pair){return p.sources[pair[0]] && p.sources[pair[0]].state==='fresh';}))) { state = statuses.unknown; }
             if (ds === 'not_provided') { state = ['自動取得未対応','secondary']; }
-            // Published rail reports are not observations of current service.
-            // They expire with retrieval age independently of source freshness.
-            var report=rail && r.rail_report, publicationLeft=0, failure=tramFailure(p);
-            var published=report && !failure && report.current_verified===false && r.status==='unknown'
-                && ((saved.provider_id==='jr_west' && ['partial_cancellation','cancellation_reported','delayed','suspended','not_listed','recovery_reported'].includes(report.status) && report.bulletin_updated_at===null)
-                    || (saved.provider_id==='hiroden_tram' && (report.status==='delayed'
-                        || (report.status==='not_listed' && report.scope==='all_trams'
-                            && (!own(report,'basis') || report.basis==='bus_only')))
-                        && Number.isSafeInteger(report.bulletin_updated_at) && report.bulletin_updated_at>0 && report.bulletin_updated_at<=report.retrieved_at))
-                && Number.isSafeInteger(report.retrieved_at) && report.retrieved_at>0 && report.retrieved_at<=data.evaluated_at
-                && p.cache && p.cache.rail_status && ['hit','refreshed'].includes(p.cache.rail_status.state)
-                && report.retrieved_at===p.cache.rail_status.cached_at;
-            if(published){publicationLeft=(901-(data.evaluated_at-report.retrieved_at))*1000-elapsed;}
-            // A classified official publication is itself the Widget's result.
-            // Do not require a separate observation timestamp or current verification.
-            var publicationUsable=!!(published && publicationLeft>0);
-            var bulletinAge=publicationUsable && report.bulletin_updated_at!==null
-                ?(data.evaluated_at-report.bulletin_updated_at)*1000+elapsed:null;
-            var oldBulletin=bulletinAge!==null && bulletinAge>=86400000;
+            var report=r.rail_report, publication=railPublication(p,r,data.evaluated_at,elapsed);
+            var published=publication.published, publicationUsable=publication.usable;
+            var oldBulletin=publication.oldBulletin, failure=publication.failure;
             if(publicationUsable){
-                next=Math.min(next,publicationLeft);
-                if(bulletinAge!==null && !oldBulletin){next=Math.min(next,86400000-bulletinAge);}
+                next=Math.min(next,publication.left);
                 state=oldBulletin?['情報経過','secondary']:railPublicationBadges[report.status];
             }else if(failure){
                 state=[failure,'secondary'];
@@ -2687,6 +2670,32 @@
         if(s.voiceSettle){s.voiceSettle(null);s.voiceSettle=null;s.voiceTask=null;}
         if(req && typeof req.abort==='function'){req.abort();}
     }
+    function railPublication(p,r,evaluated,elapsed) {
+        // Published rail reports are not observations of current service.
+        // They expire with retrieval age independently of source freshness.
+        var report=railSource(p) && r.rail_report, publicationLeft=null, failure=tramFailure(p);
+        var cache=railSource(p) && p.cache && p.cache.rail_status;
+        if(cache && ['hit','refreshed'].includes(cache.state) && Number.isSafeInteger(cache.cached_at) && cache.cached_at>0 && cache.cached_at<=evaluated){
+            publicationLeft=(901-(evaluated-cache.cached_at))*1000-elapsed;
+        }
+        var published=report && !failure && report.current_verified===false && r.status==='unknown'
+            && ((p.provider_id==='jr_west' && ['partial_cancellation','cancellation_reported','delayed','suspended','not_listed','recovery_reported'].includes(report.status) && report.bulletin_updated_at===null)
+                || (p.provider_id==='hiroden_tram' && (report.status==='delayed'
+                    || (report.status==='not_listed' && report.scope==='all_trams'
+                        && (!own(report,'basis') || report.basis==='bus_only')))
+                    && Number.isSafeInteger(report.bulletin_updated_at) && report.bulletin_updated_at>0 && report.bulletin_updated_at<=report.retrieved_at))
+            && publicationLeft!==null && report.retrieved_at===cache.cached_at;
+        // A classified official publication is itself the Widget's result.
+        // Do not require a separate observation timestamp or current verification.
+        var publicationUsable=!!(published && publicationLeft>0);
+        var bulletinAge=publicationUsable && report.bulletin_updated_at!==null
+            ?(evaluated-report.bulletin_updated_at)*1000+elapsed:null;
+        var oldBulletin=bulletinAge!==null && bulletinAge>=86400000;
+        var left=publicationUsable?publicationLeft:0;
+        if(bulletinAge!==null && !oldBulletin){left=Math.min(left,86400000-bulletinAge);}
+        return {published:!!published,usable:publicationUsable,expired:publicationLeft!==null && publicationLeft<=0,
+            oldBulletin:oldBulletin,left:left,failure:failure};
+    }
     // Voice joins the normal card lifecycle; no independent requests or
     // cancellation, no bypass of the completion-based refresh cadence.
     function voiceCurrent(card,snapshot,signal){
@@ -2695,6 +2704,7 @@
     }
     window.IGuguruTrafficRead=Object.freeze({
         isCurrent:voiceCurrent,
+        railPublication:railPublication,
         read:function(card,signal){
             var s=activeCards.get(card);
             if(!s||!card.isConnected)return Promise.resolve(null);

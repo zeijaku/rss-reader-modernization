@@ -37,9 +37,22 @@
         'route-missing':'指定した路線は登録されていません。',
         'route-ambiguous':'同じ名前の登録路線が複数あります。',
         'not-provided':'この路線の自動運行情報は提供されていません。公式情報をご確認ください。',
+        'traffic-fetch':'運行情報を取得できませんでした。公式情報をご確認ください。',
+        'traffic-parse':'公式ページから運行情報を読み取れませんでした。',
+        'traffic-backoff':'運行情報の取得に失敗し、再取得を制限しています。',
+        'traffic-expired':'運行情報の有効期限が切れています。最新の公式情報をご確認ください。',
+        'traffic-aged':'公式掲載から24時間以上経過しているため、現在の状況は確認できません。',
+        'traffic-unknown':'公式掲載から対象路線の運行状況を判断できませんでした。',
+        'traffic-mixed':'取得できなかった路線と、情報が期限切れの路線があります。公式情報をご確認ください。',
         'rain-incomplete':'降水の予報が足りず、判断できません。',
         'time-missing':'開始時刻を確認できない予定があるため、次の予定を特定できません。'
     });
+    function trafficFailure(results){
+        const codes=new Set(results.map(r=>r.reason));
+        if(codes.size===1)return results[0].reason||'stale';
+        if(codes.has('traffic-expired')&&(codes.has('traffic-fetch')||codes.has('traffic-backoff')))return 'traffic-mixed';
+        return 'stale';
+    }
     function explainFailure(command,code){
         const label=({weather:'天気',traffic:'運行情報',disaster:'防災情報',calendar:'予定',task:'タスク',mail:'未読メール',feed:'新着記事',stock:'保存記事',multiple:'ご指定の情報'})[command?.target]||'情報';
         if(own(reasons,code))return reasons[code];
@@ -257,6 +270,8 @@
                         response.speechText=speech;
                         response.speechValidForMs=Math.max(0,Math.floor(Math.min(...good.map(remaining))));
                         response.speechCheck=()=>samePlan(plan)&&good.every(fresh);
+                    }else if(plan.ctx.skynet&&plan.entries.every(e=>e.verified.target==='traffic')){
+                        response.reason=trafficFailure(results);
                     }
                     finish(s,response,true);
                 }).catch(()=>finish(s,reply(false,expired(s)?'timeout':'adapter-failed'),true));
@@ -332,5 +347,5 @@
         }
         return Object.freeze({inspect,execute,cancel,state});
     }
-    window.IGuguruVoiceRouter=Object.freeze({create,explainFailure});
+    window.IGuguruVoiceRouter=Object.freeze({create,explainFailure,trafficFailure});
 })(window);
