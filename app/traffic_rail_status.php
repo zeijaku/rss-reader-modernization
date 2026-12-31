@@ -145,6 +145,9 @@ function traffic_rail_candidate_snapshot(string $provider, array $selections, ar
                 'bulletin_updated_at'=>$stamp,'current_verified'=>false];
             if ($provider === 'hiroden_tram') {
                 $route['rail_report']['scope'] = $report['publication_scope'];
+                if ($label === 'not_listed' && ($report['publication_basis'] ?? null) === 'bus_only') {
+                    $route['rail_report']['basis'] = 'bus_only';
+                }
             }
         }
     }

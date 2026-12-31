@@ -81,6 +81,45 @@ foreach ([
     rail_reject(static fn()=>traffic_rail_validate_candidate_body('html',$sample),'incomplete or conflicting no-notice markup '.$i);
 }
 rail_check(traffic_rail_hiroden_candidates($none.$html)['no_notice_at']===null,'bulletins override no-notice text');
+$buses = require __DIR__.'/fixtures/traffic_hiroden_bus.php';
+$busStamp = (new DateTimeImmutable('2026-12-06 18:03:00+09:00'))->getTimestamp();
+traffic_rail_validate_candidate_body('html',$buses,$busStamp);
+rail_check(traffic_rail_hiroden_candidates($buses)['bus_only_at']===$busStamp,'matched bus index and details use latest bulletin');
+$airportOnly = preg_replace('/(<!-- ZENIKI (INDEX|LIST) START -->).*?(<!-- ZENIKI \2 ENDED -->)/s','$1$3',$buses);
+rail_check($airportOnly!==$buses && traffic_rail_hiroden_candidates($airportOnly)['bus_only_at']===$busStamp-60,
+    'dedicated bus group without all-area announcements');
+rail_reject(static fn()=>traffic_rail_validate_candidate_body('html',$buses,$busStamp-1),'future bus publication rejected');
+foreach ([
+    'no index marker'=>['<!-- DENSHA INDEX START -->',''],
+    'no detail marker'=>['<!-- DENSHA LIST ENDED -->',''],
+    'unknown page'=>['現在の運行情報','過去の運行情報'],
+    'tram index'=>['<!-- DENSHA INDEX ENDED -->','<div>新規</div><!-- DENSHA INDEX ENDED -->'],
+    'tram details'=>['<!-- DENSHA LIST ENDED -->','未対応<!-- DENSHA LIST ENDED -->'],
+    'unknown group'=>['SHINAI','OTHER'],
+    'unknown heading'=>['西部方面への高速バス','北部の各路線'],
+    'bus keyword alone'=>['西部方面への高速バス','バスとその他の路線'],
+    'mixed modes'=>['西部方面への高速バス','電車・高速バス'],
+    'tram in detail'=>['遅れの可能性','宮島線は運休'],
+    'ambiguous regional'=>['https://www.hiroden.co.jp/bus/delay.html','https://example.org/bus/delay.html'],
+    'bus category not verified'=>['HDic-bus','HDic-trainbus'],
+    'wrong reference'=>['href="#101"','href="#108"'],
+    'absent category badge'=>['situation2','none'],
+    'duplicate reference'=>['102','101'],
+    'hidden item'=>['id="103"','id="103" hidden'],
+    'unknown row'=>['事由','記載'],
+    'invalid date'=>['18:02','25:02'],
+    'contradictory normal'=>['<section',$none.'<section'],
+    'extra table'=>['</body>','<table></table></body>'],
+    'incomplete'=>['</html>',''],
+] as $case=>[$from,$to]) {
+    $changed = str_replace($from,$to,$buses);
+    rail_check($changed!==$buses && traffic_rail_hiroden_candidates($changed)['bus_only_at']===null,'reject bus-only claim: '.$case);
+}
+$mismatch = preg_replace('/18:02/','18:09',$buses,1);
+rail_check(traffic_rail_hiroden_candidates($mismatch)['bus_only_at']===null,'mismatched index timestamp');
+$mismatch = preg_replace('/リムジンバス/','高速バス',$buses,1);
+rail_check(traffic_rail_hiroden_candidates($mismatch)['bus_only_at']===null,'mismatched bus titles');
+rail_check(traffic_rail_hiroden_candidates($buses.$html)['bus_only_at']===null,'additional tram report excludes bus-only evidence');
 rail_reject(static fn()=>traffic_rail_hiroden_candidates('<!ENTITY a SYSTEM "file:///etc/passwd"><p>x</p>'),
     'entity declaration rejected');
 echo "PASS: rail candidate source contract (synthetic only)\n";

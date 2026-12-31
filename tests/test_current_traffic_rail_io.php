@@ -124,6 +124,21 @@ try {
         rail_io_check($limited['state']==='backoff' && !isset($limited['failure_kind']) && $tramCalls===8,
             'legacy or unknown reason keeps backoff without exposing arbitrary data');
     }
+    $busPage = require __DIR__.'/fixtures/traffic_hiroden_bus.php';
+    $reply = array_replace($normal,['body'=>$busPage]);
+    $now+=899;
+    rail_io_check($read()['state']==='backoff' && $tramCalls===8,'new bus-only format cannot bypass a previous retry gate');
+    $now++;
+    rail_io_check($read()['state']==='refreshed' && $tramCalls===9,'matched bus page accepted when retry becomes due');
+    $now+=899;
+    rail_io_check($read()['state']==='hit' && $tramCalls===9,'shared 15-minute tram gate on bus-only publication');
+    $now++;
+    $reply['body']=str_replace('DENSHA INDEX START','OTHER INDEX START',$busPage);
+    $broken=$read();
+    rail_io_check($tramCalls===10 && $broken['state']==='refresh_failed' && $broken['failure_kind']==='parse'
+        && $broken['retry_at']===$now+900 && $broken['body']===$busPage,'broken index triggers parse backoff at 900 seconds');
+    $now+=899;
+    rail_io_check($read()['state']==='backoff' && $tramCalls===10,'broken page does not cause a retry loop');
 } finally {
     foreach (glob($dir.'/*') ?: [] as $file) { unlink($file); }
     if (is_dir($dir)) { rmdir($dir); }

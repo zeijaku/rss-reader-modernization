@@ -181,6 +181,120 @@ function traffic_rail_hiroden_no_notice(DOMXPath $xp, string $visible, string $b
     return $stamp > 0 ? $stamp : null;
 }
 
+/**
+ * Both the index and the detail list must be complete. An empty DENSHA block
+ * alone says nothing about the mixed ZENIKI (all areas) announcements.
+ */
+function traffic_rail_hiroden_groups(DOMNodeList $nodes, string $part): ?array
+{
+    $groups = [];
+    $open = null;
+    foreach ($nodes as $node) {
+        if ($node instanceof DOMText && trim($node->nodeValue) === '') { continue; }
+        if ($node instanceof DOMComment) {
+            $marker = trim($node->nodeValue);
+            if ($marker === '/.johoTable') { continue; }
+            if ($part === 'LIST' && !$groups && in_array($marker,['ALL INFO START','ALL INFO ENDED'],true)) { continue; }
+            if (!preg_match('/\A([A-Z]+) '.$part.' (START|ENDED)\z/',$marker,$m)) { return null; }
+            if ($m[2] === 'START' && $open === null && !isset($groups[$m[1]])) {
+                $open = $m[1];
+                $groups[$open] = [];
+            } elseif ($m[2] === 'ENDED' && $open === $m[1]) {
+                $open = null;
+            } else { return null; }
+            continue;
+        }
+        if (!$node instanceof DOMElement) { return null; }
+        if ($part === 'LIST' && !$groups && $node->tagName === 'h4' && $node->getAttribute('class') === 'tb2') { continue; }
+        if ($open === null || $open === 'DENSHA') { return null; }
+        $groups[$open][] = $node;
+    }
+    return $open === null && array_keys($groups) === ['ZENIKI','DENSHA','SHINAI','KOUSOKU','KUKOU'] ? $groups : null;
+}
+
+/** Require matching dated headings and a complete, bus-specific detail table. */
+function traffic_rail_hiroden_bus_header(DOMXPath $xp, DOMElement $table, bool $detail, bool $mixedArea): ?array
+{
+    if ($table->tagName !== 'table' || $table->getAttribute('class') !== 'johoTable'
+        || $xp->evaluate('boolean((ancestor-or-self::* | .//*)[@hidden or @aria-hidden="true" or @style or self::template or self::noscript or self::script])',$table)
+        || preg_match('/電車|列車|鉄道|市内線|宮島線|軌道|代行|振替/u',preg_replace('/\s+/u','',$table->textContent))) { return null; }
+    $rows = $xp->query('./tr | ./tbody/tr',$table);
+    if ($rows->length !== ($detail ? 4 : 1)) { return null; }
+    $first = $rows->item(0);
+    $cells = $xp->query('./*',$first);
+    if ($cells->length !== 2 || !$xp->evaluate('boolean(./th[@class="date"] and ./td[@class="rosen"])',$first)) { return null; }
+    $date = traffic_rail_html_cell_text($cells->item(0)) ?? '';
+    if (!preg_match('/\A(\d{4}\/\d{1,2}\/\d{1,2} \d{1,2}:\d{2}) 更新\z/u',$date,$m)) { return null; }
+    $stamp = traffic_rail_hiroden_timestamp($m[1]);
+    $titles = $xp->query('.//p',$cells->item(1));
+    $badges = $xp->query('.//span[contains(concat(" ",normalize-space(@class)," ")," situation2 ")]',$cells->item(1));
+    if ($stamp <= 0 || $titles->length !== 1 || $badges->length !== 1) { return null; }
+    $name = traffic_rail_html_cell_text($titles->item(0));
+    $badge = traffic_rail_html_cell_text($badges->item(0));
+    if (!$name || !$badge || !in_array(traffic_rail_html_cell_text($cells->item(1)),[$badge.$name,$badge.' '.$name],true)) { return null; }
+    if ($detail) {
+        foreach (['区間','事由','詳細・備考'] as $i=>$field) {
+            $row = $rows->item($i+1);
+            if ($xp->query('./*',$row)->length !== 2 || !$xp->evaluate('boolean(./th[normalize-space(.)="'.$field.'"] and ./td)',$row)) { return null; }
+        }
+        if ($mixedArea && !preg_match('/(?:高速バス|空港連絡バス|リムジンバス)\z/u',$name)) {
+            // A regional heading and generic traffic congestion are not mode-specific.
+            if (!str_ends_with($name,'エリアの各路線')
+                || !$xp->evaluate('boolean(./td/a[@href="https://kuruken.jp/"] and ./td/a[@href="https://www.hiroden.co.jp/bus/delay.html"])',$rows->item(3))) { return null; }
+        }
+    }
+    return ['stamp'=>$stamp,'title'=>$name,'badge'=>$badge];
+}
+
+/** Return the newest bus publication time only if every entry is accounted for. */
+function traffic_rail_hiroden_bus_only_at(DOMXPath $xp, int $tableCount, string $body): ?int
+{
+    if ($tableCount < 2 || $tableCount % 2 || $xp->query('//table')->length !== $tableCount
+        || !preg_match('/<!--\s*NO INFO START\s*-->\s*<!--\s*NO INFO ENDED\s*-->/',$body)
+        || !preg_match('/<\/html\s*>\s*\z/i',$body)
+        || $xp->evaluate('boolean(//p[contains(@class,"unkou-normal")])')) { return null; }
+    $sections = $xp->query('//section[@id="mdtp"]');
+    if ($sections->length !== 1) { return null; }
+    $section = $sections->item(0);
+    if (!$xp->evaluate('boolean(preceding-sibling::h2[1][@id="present" and normalize-space(.)="現在の運行情報"])',$section)) { return null; }
+    $index = traffic_rail_hiroden_groups($section->childNodes,'INDEX');
+    $detail = traffic_rail_hiroden_groups($xp->query('following-sibling::node()',$section),'LIST');
+    if ($index === null || $detail === null) { return null; }
+    $seen = [];
+    $latest = 0;
+    foreach ($index as $area=>$blocks) {
+        $list = $detail[$area];
+        if (!$blocks && !$list) { continue; }
+        if (count($blocks) !== 1 || $blocks[0]->tagName !== 'div' || count($list) < 2) { return null; }
+        $group = $blocks[0];
+        $heading = array_shift($list);
+        $icon = $area === 'ZENIKI' ? 'HDic-trainbus' : 'HDic-bus';
+        $label = $xp->query('./h3',$group);
+        if ($label->length !== 1 || $heading->tagName !== 'h2' || $group->getAttribute('id') === ''
+            || $heading->getAttribute('id') !== $group->getAttribute('id').'2'
+            || trim($label->item(0)->textContent) !== trim($heading->textContent)
+            || ($area === 'ZENIKI' ? trim($heading->textContent) !== '全域' : !str_contains($heading->textContent,'バス'))
+            || $xp->evaluate('boolean(./*[not(self::h3 or self::a or self::table)] | ./text()[normalize-space()])',$group)) { return null; }
+        foreach ([$label->item(0),$heading] as $title) {
+            if (!$xp->evaluate('boolean(./span[contains(concat(" ",normalize-space(@class)," ")," '.$icon.' ")])',$title)) { return null; }
+        }
+        $summaries = $xp->query('./table | ./a/table',$group);
+        if ($summaries->length !== count($list) || $xp->query('./a',$group)->length !== count($list)) { return null; }
+        foreach ($list as $i=>$table) {
+            $summary = $summaries->item($i);
+            // libxml may close the anchor immediately before the table.
+            $link = $xp->query('parent::a | preceding-sibling::*[1][self::a]',$summary)->item(0);
+            $id = $table->getAttribute('id');
+            if (!preg_match('/\A[0-9]{1,12}\z/',$id) || isset($seen[$id]) || $link?->getAttribute('href') !== '#'.$id) { return null; }
+            $seen[$id] = true;
+            $header = traffic_rail_hiroden_bus_header($xp,$table,true,$area === 'ZENIKI');
+            if ($header === null || $header !== traffic_rail_hiroden_bus_header($xp,$summary,false,$area === 'ZENIKI')) { return null; }
+            $latest = max($latest,$header['stamp']);
+        }
+    }
+    return count($seen)*2 === $tableCount ? $latest : null;
+}
+
 /** Parse structural bulletin cells separately from the explicit no-notice layout. */
 function traffic_rail_hiroden_candidates(string $body): array
 {
@@ -246,6 +360,7 @@ function traffic_rail_hiroden_candidates(string $body): array
     }
     return ['provider_id'=>'hiroden_tram','diagnostic_only'=>true,'status'=>'unknown',
         'mapping_verified'=>false,'notice_candidates'=>$reports,'bus_notice'=>$busNotice,
+        'bus_only_at'=>$reports === [] ? traffic_rail_hiroden_bus_only_at($xp,$tables->length,$body) : null,
         'no_notice_at'=>$tables->length === 0 ? traffic_rail_hiroden_no_notice($xp,$visible,$body) : null];
 }
 
@@ -255,8 +370,9 @@ function traffic_rail_validate_candidate_body(string $format, string $body, ?int
     if ($format === 'json') { traffic_rail_jr_lines($body); return; }
     if ($format === 'html') {
         $result = traffic_rail_hiroden_candidates($body);
-        if ($result['notice_candidates'] !== [] || $result['bus_notice']
-            || ($result['no_notice_at'] !== null && ($retrievedAt === null || $result['no_notice_at'] <= $retrievedAt))) { return; }
+        $stamp = $result['no_notice_at'] ?? $result['bus_only_at'];
+        if ($stamp !== null && ($retrievedAt === null || $stamp <= $retrievedAt)) { return; }
+        if ($stamp === null && ($result['notice_candidates'] !== [] || $result['bus_notice'])) { return; }
     }
     throw new RuntimeException('Unverified rail source shape.');
 }

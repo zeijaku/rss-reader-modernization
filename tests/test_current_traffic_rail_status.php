@@ -130,5 +130,25 @@ rail_status_check(!isset($s['routes'][0]['rail_report']) && $s['routes'][1]['rai
 $bus='<table><tr><th>遅延バス運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr></table>';
 traffic_rail_validate_candidate_body('html',$bus);
 $s=traffic_rail_candidate_snapshot('hiroden_tram',$both,array_replace($clear,['body'=>$bus]),$now);
-rail_status_check(array_column($s['routes'],'rail_report')===[],'bus-only page leaves both tram routes unknown');
+rail_status_check(array_column($s['routes'],'rail_report')===[],'isolated bus heading leaves both tram routes unknown');
+$busPage = require __DIR__.'/fixtures/traffic_hiroden_bus.php';
+$busEntry = array_replace($clear,['body'=>$busPage]);
+$s = traffic_rail_candidate_snapshot('hiroden_tram',$both,$busEntry,$now);
+$v = traffic_voice_snapshot($s);
+foreach ($s['routes'] as $i=>$row) {
+    rail_status_check($row['rail_report']===['status'=>'not_listed','retrieved_at'=>$now,
+        'bulletin_updated_at'=>$now-57*60,'current_verified'=>false,'scope'=>'all_trams','basis'=>'bus_only']
+        && $row['status']==='unknown' && $v['routes'][$i]['status']==='unknown',
+        'verified bus-only publication stays distinct from current service '.$row['route_id']);
+}
+foreach (['backoff','refresh_failed','cache_error','busy'] as $state) {
+    $s = traffic_rail_candidate_snapshot('hiroden_tram',$both,array_replace($busEntry,['state'=>$state]),$now);
+    rail_status_check(!array_column($s['routes'],'rail_report'),'bus-only history suppressed during '.$state);
+}
+$s = traffic_rail_candidate_snapshot('hiroden_tram',$both,$busEntry,$now+901);
+rail_status_check(!array_column($s['routes'],'rail_report'),'bus-only history expires');
+$busEntry['body'] = str_replace('<!-- DENSHA LIST ENDED -->',$part['body'].'<!-- DENSHA LIST ENDED -->',$busPage);
+$s = traffic_rail_candidate_snapshot('hiroden_tram',$both,$busEntry,$now);
+rail_status_check(!isset($s['routes'][0]['rail_report']) && $s['routes'][1]['rail_report']['status']==='delayed',
+    'bus notices never suppress an explicit tram delay or clear another route');
 echo "PASS: rail status and voice projection (synthetic only)\n";

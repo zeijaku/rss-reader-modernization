@@ -2421,7 +2421,8 @@
             var published=report && !failure && report.current_verified===false && r.status==='unknown'
                 && ((saved.provider_id==='jr_west' && ['partial_cancellation','cancellation_reported','delayed','suspended','not_listed','recovery_reported'].includes(report.status) && report.bulletin_updated_at===null)
                     || (saved.provider_id==='hiroden_tram' && (report.status==='delayed'
-                        || (report.status==='not_listed' && report.scope==='all_trams'))
+                        || (report.status==='not_listed' && report.scope==='all_trams'
+                            && (!own(report,'basis') || report.basis==='bus_only')))
                         && Number.isSafeInteger(report.bulletin_updated_at) && report.bulletin_updated_at>0 && report.bulletin_updated_at<=report.retrieved_at))
                 && Number.isSafeInteger(report.retrieved_at) && report.retrieved_at>0 && report.retrieved_at<=data.evaluated_at
                 && p.cache && p.cache.rail_status && ['hit','refreshed'].includes(p.cache.rail_status.state)
@@ -2458,8 +2459,13 @@
             if (publicationUsable) {
                 if(report.status==='not_listed'){
                     if(saved.provider_id==='hiroden_tram'){
-                        line($row,oldBulletin?'掲載時点ではお知らせはありませんでした。':'公式掲載：現在お知らせする情報はありません。');
-                        line($row,'掲載時刻：'+timestamp(report.bulletin_updated_at));
+                        if(report.basis==='bus_only'){
+                            line($row,oldBulletin?'取得した掲載はバスの案内のみでした。':'公式掲載はバスの案内のみです。電車の異常報告はありません。');
+                            line($row,'バスの最新掲載：'+timestamp(report.bulletin_updated_at));
+                        }else{
+                            line($row,oldBulletin?'掲載時点ではお知らせはありませんでした。':'公式掲載：現在お知らせする情報はありません。');
+                            line($row,'掲載時刻：'+timestamp(report.bulletin_updated_at));
+                        }
                         if(oldBulletin){line($row,'掲載から24時間以上経過');}
                     }else{
                         line($row,'公式JSON：対象路線の報告記載なし');
