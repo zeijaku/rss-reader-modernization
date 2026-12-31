@@ -352,6 +352,7 @@ $navbarScheme = $navbarBackground === 'light' ? 'light' : 'dark';
 
 <script type="application/json" id="rssHighlightKeywordData"><?php echo $feedKeywordJson; ?></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/jquery-3.7.1.min.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<script data-logout-only src="<?php echo htmlspecialchars(app_asset_url('js/voice-standby.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/bootstrap.bundle-5.3.8.min.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-core.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>

@@ -29,9 +29,33 @@ function themeFontImports(css){
 function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
-const standbyTag=execFileSync('php',['-r',
-    "require 'app/version.php';require 'app/asset.php';function app_html($v){return htmlspecialchars($v,ENT_QUOTES,'UTF-8');}eval('?>'.stream_get_contents(STDIN));"
-],{cwd:root,encoding:'utf8',input:index.split('\n').find(line=>line.includes("app_asset_url('js/voice-standby.js')"))});
+const standbyScript=source=>source.split('\n').find(line=>line.includes("app_asset_url('js/voice-standby.js')"));
+const renderFragment=input=>execFileSync('php',['-r',
+    "require 'app/version.php';require 'app/asset.php';function app_html($v){return htmlspecialchars($v,ENT_QUOTES,'UTF-8');}function app_csrf_token(){return 'fixture';}eval('?>'.stream_get_contents(STDIN));"
+],{cwd:root,encoding:'utf8',input});
+const standbyTag=renderFragment(standbyScript(index));
+// Use the actual drawer form and script tag in a second tab, with an offline logout endpoint.
+async function logoutFrom(context,name,errors){
+    const source=fs.readFileSync(path.join(root,'public',name+'.php'),'utf8');
+    const form=source.match(/<form [^>]*class="drawer-logout-form"[\s\S]*?<\/form>/)?.[0];
+    const script=standbyScript(source);
+    assert(form&&script,name+' needs the logout form and notification script');
+    if(name!=='index')assert.match(script,/data-logout-only/);
+    const tab=await context.newPage();
+    tab.on('pageerror',e=>errors.push(e.message));
+    try{
+        const url='https://voice.test/'+name+'.php',posts=[];
+        await tab.route(url,r=>r.fulfill({contentType:'text/html',body:renderFragment(form+script)}));
+        await tab.route('https://voice.test/logout.php',r=>{
+            posts.push([r.request().method(),r.request().postData()]);
+            return r.fulfill({contentType:'text/html',body:'signed out'});
+        });
+        await tab.goto(url);
+        assert.equal(await tab.evaluate(()=>!!window.IGuguruVoiceStandby),false);
+        await tab.locator('form.drawer-logout-form button').click();
+        assert.deepEqual(posts,[['POST','csrf_token=fixture']],name+' keeps the original logout request');
+    }finally{await tab.close();}
+}
 function html(theme,tab='0',standby=false){
     const scripts=['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-dashboard',...(standby?['jquery-3.7.1.min','voice-standby','voice-assistant']:['voice-assistant','jquery-3.7.1.min']),'dashboard-tab-swipe'].map(x=>x==='voice-standby'?standbyTag:'<script src="/js/'+x+'.js"></script>').join('');
     return ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+scripts+'</body></html>').replaceAll('data-dashboard-current-tab="0"','data-dashboard-current-tab="'+tab+'"').replaceAll('data-dashboard-widget-location="0"','data-dashboard-widget-location="'+tab+'"');
@@ -200,6 +224,16 @@ async function verifyStoredProfiles(context,{full,profile},errors){
     assert(await field(owner,'background-label').isVisible());
     assert.equal(await owner.evaluate(()=>localStorage.getItem('iguguru.voice.settings.v1.2')),null);
     assert.equal(await owner.evaluate(()=>tracks.length),0,'no automatic microphone');
+    await field(owner,'arm').click();
+    await owner.waitForFunction(()=>tracks.at(-1)?.readyState==='live');
+    await logoutFrom(context,'settings',errors);
+    await owner.waitForFunction(()=>tracks.at(-1).readyState==='ended');
+    assert(await field(owner,'arm').isDisabled());
+    assert(await field(owner,'start').isDisabled());
+    await owner.reload();await open(owner);
+    await notice(owner,'自動で読み込みました。呼びかけ14件・別の言葉6件');
+    assert.deepEqual(await options(owner),[true,true],'logout retains independent choices');
+    assert.equal(await owner.evaluate(()=>tracks.length),0,'restoring a profile never resumes standby');
     const other=await visit(true);
     await notice(other,'保存済みの本人用JSONはありません');
     assert(await field(other,'arm').isDisabled());
@@ -1042,9 +1076,7 @@ async function verifyStoredProfiles(context,{full,profile},errors){
         await owner.close();await other.close();
         // Simulate just the audio boundary. The worker's real classifier is
         // covered by verifyWakeWorker. Use a fresh tab-local preference store.
-        const handsFree=await makeTab(true);
-        const hf=name=>handsFree.locator('[data-voice-'+name+']');
-        await handsFree.evaluate(()=>{
+        const simulateDetector=tab=>tab.evaluate(()=>{
             window.cues=0;
             window.delays=[];
             const schedule=window.setTimeout.bind(window);
@@ -1077,6 +1109,9 @@ async function verifyStoredProfiles(context,{full,profile},errors){
                 terminate(){}
             };
         });
+        const handsFree=await makeTab(true);
+        const hf=name=>handsFree.locator('[data-voice-'+name+']');
+        await simulateDetector(handsFree);
         await hf('skynet').locator('summary').click();
         const speed=hf('standby-speed');
         assert(await speed.isEnabled()&&!await speed.isChecked());
@@ -1312,6 +1347,64 @@ async function verifyStoredProfiles(context,{full,profile},errors){
         assert(!await recovery.isChecked());
         assert.equal(await handsFree.evaluate(()=>tracks.at(-1).readyState),'ended');
         await handsFree.close();
+        if(width===320){
+            // A trial has a wake turn even when no standby session owns the mic.
+            const trialTab=await makeTab();
+            if(!await trialTab.locator('[data-voice-consent]').isChecked())await trialTab.locator('label[for="voiceAssistantConsent"]').click();
+            await trialTab.locator('[data-voice-wake-test]').click();
+            await trialTab.waitForFunction(()=>speechSynthesis.speaking);
+            await logoutFrom(context,'stock',errors);
+            await trialTab.waitForFunction(()=>!speechSynthesis.speaking&&IGuguruVoiceAudio.state().state==='IDLE');
+            assert(await trialTab.locator('[data-voice-wake-test]').isDisabled());
+            await trialTab.close();
+            // A logout notification must never cancel a different microphone owner.
+            for(const mode of ['command','dictation']){
+                const tab=await makeTab(true);
+                await tab.evaluate(mode=>IGuguruVoiceEngine.start({mode,continuous:false}),mode);
+                await listening(tab);
+                await logoutFrom(context,'settings',errors);
+                await tab.waitForFunction(()=>IGuguruVoiceStandby.loggedOut);
+                assert.equal(await tab.evaluate(()=>IGuguruVoiceEngine.state().state),'LISTENING',mode);
+                await tab.evaluate(()=>IGuguruVoiceEngine.abort());
+                await tab.close();
+            }
+            for(const [from,hidden,phase] of [
+                ['index',false,'greeting'],['file-library',false,'question'],['remote-files',true,'question'],
+                ['remote-editor',false,'answer'],['rss-management',true,'answer']
+            ]){
+                const tab=await makeTab(true);
+                await simulateDetector(tab);
+                await tab.locator('[data-voice-skynet] summary').click();
+                if(hidden)await tab.locator('[data-voice-standby-background]').check();
+                await tab.locator('[data-voice-standby-profile]').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+                await tab.locator('[data-voice-standby-arm]').click();
+                await tab.waitForFunction(()=>!!window.hit);
+                await tab.evaluate(background=>{
+                    if(background){
+                        Object.defineProperty(document,'hidden',{configurable:true,value:true});
+                        document.dispatchEvent(new Event('visibilitychange'));
+                    }
+                    window.hit();
+                },hidden);
+                await tab.waitForFunction(()=>speechSynthesis.speaking);
+                if(phase!=='greeting'){
+                    await tab.evaluate(()=>{speechSynthesis.speaking=false;utterance.onend();});
+                    await listening(tab);
+                }
+                if(phase==='answer'){
+                    await tab.evaluate(()=>rec.stop());
+                    await tab.waitForFunction(()=>speechSynthesis.speaking&&utterance.text.includes('最高気温'));
+                }
+                await logoutFrom(context,from,errors);
+                await tab.waitForFunction(()=>IGuguruVoiceStandby.loggedOut&&!speechSynthesis.speaking&&IGuguruVoiceAudio.state().state==='IDLE');
+                if(phase==='question')assert(await tab.evaluate(()=>lastAborted===rec),from+' aborts recognition');
+                await tab.evaluate(()=>hit());
+                assert(await tab.evaluate(()=>!speechSynthesis.speaking&&tracks.every(t=>t.readyState==='ended')));
+                assert(await tab.locator('[data-voice-standby-arm]').isDisabled());
+                await tab.close();
+            }
+            console.log('PASS: Skynet logout from all seven drawers during standby, trial, greeting, recognition and answer');
+        }
     }
     const beforeAuto=await page.evaluate(()=>window.weatherReads||0);
     await get('start').click();

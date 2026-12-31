@@ -4,17 +4,25 @@
     let channel;
     try{channel=new BroadcastChannel('iguguru.skynet.control');}catch(ignore){return;}
     // Logout can originate on a non-dashboard page. No audio or identity on the channel.
-    let invalid=false,current=null,profiles=null,restoreOptions=null;
+    let invalid=false,current=null,profiles=null,restoreOptions=null,onLogout=null;
     function invalidate(){
+        if(invalid)return;
         invalid=true;
         profiles?.clear();
         if(current)stop('認証状態が変わりました。ページを再読み込みしてください。');
         else restoreOptions?.();
+        // A button-initiated wake trial can run without an armed detector.
+        onLogout?.();
     }
-    function logout(){invalidate();channel.postMessage('logout');}
+    function logout(){
+        try{channel.postMessage('logout');}catch(ignore){}
+        invalidate();
+    }
     document.addEventListener('submit',event=>{
         if(event.target?.matches('form.drawer-logout-form'))logout();
     },true);
+    // Secondary pages only publish the logout. Leave their API and audio handling alone.
+    if(document.currentScript?.hasAttribute('data-logout-only'))return;
     window.jQuery?.(document).on('ajaxError.skynetStandby',(event,xhr,settings)=>{
         if([401,403].includes(xhr?.status)&&
            (settings?.url?.includes('api_v1.php')||settings?.url?.includes('calendar_recurrence_api.php')))logout();
@@ -491,6 +499,12 @@
         return {saved:()=>active()?saved?.file:null,writing,clear,selection};
     }
     function bind(prefs,detector){
+        onLogout=()=>{
+            profile.value='';
+            profile.disabled=arm.disabled=start.disabled=true;
+            detector.onLogout?.();
+        };
+        if(invalid){onLogout();return;}
         // A preview may be installed over older cached voice scripts.
         if(!window.IGuguruVoiceEngine?.standbyReady||!window.IGuguruVoiceSynthesis?.standbyReady){
             show('音声機能を更新するため、ページを再読み込みしてください。');return;
@@ -538,5 +552,5 @@
     function stopDetector(){
         if(current?.detector)stop('音声設定を変更したため待機を停止しました。');
     }
-    window.IGuguruVoiceStandby=Object.freeze({bind,foreground,stop,stopDetector,allows,hold});
+    window.IGuguruVoiceStandby=Object.freeze({bind,foreground,stop,stopDetector,allows,hold,get loggedOut(){return invalid;}});
 })(window,document);

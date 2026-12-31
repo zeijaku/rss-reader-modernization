@@ -191,6 +191,7 @@
         unavailable:()=>wakeUnavailable(true,true),
         detected:openForWake,
         background:backgroundQuestion,
+        onLogout:()=>{interruptWake();refreshWake();},
         cancel:()=>{resetDiagnostics();if(wake?.valid)interruptWake();}
     });
     // An unchanged wake transcript is replaceable even when parsing or lookup
@@ -211,6 +212,7 @@
     }
     const autoQuery=()=>skynetTurn()||prefs().autoSubmit===true;
     function wakeUnavailable(detected=false,preparing=false){
+        if(standby?.loggedOut)return '認証状態が変わりました。ページを再読み込みしてください。';
         if(!visible||document.hidden||!modal.isConnected||!wakeTest||(!detected&&!get('settings').open))return '画面を表示してください。';
         if(!window.navigator?.locks?.request)return 'この環境ではタブ間の重複起動を防げないため、試せません。';
         const p=prefs();
