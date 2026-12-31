@@ -51,6 +51,17 @@ function app_asset_url(string $path): string
 
     $url = './' . $path . '?v=' . rawurlencode($revision);
 
+    // The standby script passes its query string to both the Worker and AudioWorklet.
+    // Any of the three can change independently in a same-version update.
+    if ($path === 'js/voice-standby.js') {
+        $digests = [];
+        foreach (['voice-standby.js', 'voice-wake-worker.js', 'voice-wake-worklet.js'] as $name) {
+            $file = __DIR__ . '/../public/js/' . $name;
+            $digests[] = is_file($file) && is_readable($file) ? hash_file('sha256', $file) : 'missing';
+        }
+        $url .= '&skynet=' . substr(hash('sha256', implode(':', $digests)), 0, 16);
+    }
+
     // V1.26-D: Information Board assets are staged through memo-counter.js.
     // Give only that bootstrap chain its own cache key while APP_VERSION and
     // the rest of the immutable Dashboard assets remain on the formal release.

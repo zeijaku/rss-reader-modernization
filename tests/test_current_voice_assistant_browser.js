@@ -29,8 +29,12 @@ function themeFontImports(css){
 function expectedFontRequest(request,imports){
     return request.method()==='GET' && request.resourceType()==='stylesheet' && imports.has(fontKey(request.url()));
 }
+const standbyTag=execFileSync('php',['-r',
+    "require 'app/version.php';require 'app/asset.php';function app_html($v){return htmlspecialchars($v,ENT_QUOTES,'UTF-8');}eval('?>'.stream_get_contents(STDIN));"
+],{cwd:root,encoding:'utf8',input:index.split('\n').find(line=>line.includes("app_asset_url('js/voice-standby.js')"))});
 function html(theme,tab='0',standby=false){
-    return ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-dashboard',...(standby?['jquery-3.7.1.min','voice-standby','voice-assistant']:['voice-assistant','jquery-3.7.1.min']),'dashboard-tab-swipe'].map(x=>'<script src="/js/'+x+'.js"></script>') .join('')+'</body></html>').replaceAll('data-dashboard-current-tab="0"','data-dashboard-current-tab="'+tab+'"').replaceAll('data-dashboard-widget-location="0"','data-dashboard-widget-location="'+tab+'"');
+    const scripts=['bootstrap.bundle-5.3.8.min','voice-audio','voice-engine','voice-synthesis','voice-settings','voice-input','voice-parser','voice-router','voice-weather','voice-traffic','voice-disaster','voice-widgets','voice-dashboard',...(standby?['jquery-3.7.1.min','voice-standby','voice-assistant']:['voice-assistant','jquery-3.7.1.min']),'dashboard-tab-swipe'].map(x=>x==='voice-standby'?standbyTag:'<script src="/js/'+x+'.js"></script>').join('');
+    return ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+[theme,'all.css','dashboard.css','notification-center.css','voice-assistant.css'].map(x=>'<link rel="stylesheet" href="/css/'+x+'">').join('')+'</head><body>'+markup+'<main id="main-content" data-dashboard-user-id="2" data-dashboard-current-tab="0" data-dashboard-tab-count="4"><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="17" data-dashboard-widget-type="weather" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="18" data-dashboard-widget-type="traffic" data-dashboard-widget-location="0"></section><section class="dashboard-widget" style="min-height:80px" data-dashboard-widget-id="19" data-dashboard-widget-type="disaster" data-dashboard-widget-location="0"></section></main>'+scripts+'</body></html>').replaceAll('data-dashboard-current-tab="0"','data-dashboard-current-tab="'+tab+'"').replaceAll('data-dashboard-widget-location="0"','data-dashboard-widget-location="'+tab+'"');
 }
 // P5.2 uses synthetic chirps only. Exercise the real worker's file checks,
 // scoring, port replacement and buffer recycling without recording a user.
@@ -139,7 +143,7 @@ async function verifyStoredProfiles(context,{full,profile},errors){
                 return {getTracks:()=>[track],getAudioTracks:()=>[track]};
             }});
             window.AudioContext=class{
-                sampleRate=48000;audioWorklet={addModule:async()=>{}};
+                sampleRate=48000;audioWorklet={addModule:async url=>{window.workletURL=url;}};
                 async resume(){} async close(){}
                 createMediaStreamSource(){return {connect:n=>n,disconnect(){}};}
             };
@@ -154,6 +158,10 @@ async function verifyStoredProfiles(context,{full,profile},errors){
     const options=async tab=>[await field(tab,'speed').isChecked(),await field(tab,'background').isChecked()];
     const backgroundKey='iguguru.skynet.background.v1.["/","2"]';
     const owner=await visit();
+    const entry=new URL(await owner.locator('script[src*="voice-standby.js"]').getAttribute('src'),owner.url());
+    assert(entry.searchParams.get('v')&&entry.searchParams.get('skynet'));
+    const workerURLs=[];
+    owner.on('worker',worker=>workerURLs.push(worker.url()));
     await notice(owner,'保存済みの本人用JSONはありません');
     assert(await field(owner,'arm').isDisabled());
     assert.deepEqual(await options(owner),[false,false]);
@@ -164,6 +172,8 @@ async function verifyStoredProfiles(context,{full,profile},errors){
     await field(owner,'background').check();
     await save(owner,full);
     await notice(owner,'保存しました。呼びかけ14件・別の言葉6件');
+    const child=name=>new URL(name+entry.search,entry).href;
+    assert.deepEqual(workerURLs,[child('voice-wake-worker.js')],'profile inspection uses the versioned worker');
     assert(await field(owner,'arm').isEnabled());
     assert.equal(await owner.evaluate(()=>tracks.length),0);
     const stored=await owner.evaluate(async()=>{
@@ -199,8 +209,11 @@ async function verifyStoredProfiles(context,{full,profile},errors){
     await notice(second,'自動で読み込みました。呼びかけ14件');
     await field(owner,'arm').evaluate(el=>el.click());
     assert(await field(owner,'stop').isHidden(),'programmatic click cannot grant standby');
+    const inspections=workerURLs.length;
     await field(owner,'arm').click();
     await owner.waitForFunction(()=>tracks.length===1);
+    assert.deepEqual(workerURLs.slice(inspections),[child('voice-wake-worker.js')],'detection uses the same worker');
+    assert.equal(await owner.evaluate(()=>window.workletURL),child('voice-wake-worklet.js'));
     await field(second,'arm').click();
     await field(second,'status').filter({hasText:'別のタブ'}).waitFor();
     assert.equal(await second.evaluate(()=>tracks.length),0);
