@@ -1,17 +1,7 @@
 from pathlib import Path
-import shutil
+from browser_test_utils import chromium, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-try:
-    from playwright.sync_api import sync_playwright
-except Exception:
-    print('SKIP: Playwright Python package is unavailable.')
-    raise SystemExit(0)
-
-chromium = shutil.which('chromium') or shutil.which('chromium-browser') or shutil.which('google-chrome')
-if chromium is None:
-    print('SKIP: Chromium executable is unavailable.')
-    raise SystemExit(0)
 
 failures = []
 count = 0
@@ -130,8 +120,23 @@ with sync_playwright() as p:
     check(trigger_box is not None and 35 <= trigger_box['width'] <= 37 and trigger_box['height'] >= 43,
           'smartphone ellipsis uses the compact 36px by 44px operation area')
 
-    triggers.nth(0).click()
+    page.set_viewport_size({"width": 568, "height": 156})
+    menu_locator.wait_for(state='hidden')
+    triggers.nth(0).focus()
+    page.keyboard.press('ArrowDown')
+    page.keyboard.press('End')
+    check(menu_locator.evaluate('''menu => {
+      const rect = menu.getBoundingClientRect();
+      const last = menu.querySelector('.article-action-task');
+      const item = last.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight && menu.scrollTop > 0 &&
+        document.activeElement === last && item.top >= rect.top && item.bottom <= rect.bottom;
+    }'''), 'End reaches the last action within a short viewport')
+    page.keyboard.press('Home')
+    check(page.locator('.article-action-stock').evaluate('(e)=>e===document.activeElement && e.getBoundingClientRect().top >= 0'),
+          'Home scrolls back to the first action')
     page.set_viewport_size({"width": 1024, "height": 900})
+    menu_locator.wait_for(state='hidden')
     triggers.nth(0).click()
     pc_bounds = page.evaluate('''() => {
       const m=document.querySelector('#articleActionsMenu').getBoundingClientRect();
@@ -143,6 +148,7 @@ with sync_playwright() as p:
     check(pc_bounds['itemWidth'] >= 43 and pc_bounds['itemHeight'] >= 43,
           'PC menu items keep the 44px-class operation area')
     page.set_viewport_size({"width": 430, "height": 900})
+    menu_locator.wait_for(state='hidden')
 
     triggers.nth(1).click()
     check(triggers.nth(0).get_attribute('aria-expanded') == 'false' and triggers.nth(1).get_attribute('aria-expanded') == 'true',
