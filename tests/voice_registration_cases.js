@@ -167,15 +167,22 @@ module.exports=async function(browser,html,check){
                 }));
             }),name);
             await click('Test');
+            // Both conflicts display the same notice. Keep the lock until THIS
+            // attempt finishes, even if the previous notice is still visible.
+            await page.waitForFunction(()=>!document.getElementById('micTest').disabled&&
+                document.getElementById('micCapture').hidden);
             await waitText('Notice','別の音声機能');
             check(await page.evaluate(n=>{fixture.unlock();return fixture.calls===n;},count),
                 'busy '+name+' lock prevents microphone acquisition');
+            await page.waitForFunction(async key=>!(await navigator.locks.query()).held.some(lock=>lock.name===key),
+                'iguguru.skynet.'+name);
         }
         await page.evaluate(()=>{fixture.mode='hold';});
         await click('Test');
         await waitText('Cue','お話しください');
         await page.evaluate(()=>new BroadcastChannel('iguguru.skynet.control').postMessage('yield'));
-        await page.waitForFunction(()=>!fixture.tracks);
+        await page.waitForFunction(async()=>!fixture.tracks&&
+            !(await navigator.locks.query()).held.some(lock=>lock.name.startsWith('iguguru.skynet')));
         check(await mic('Capture').isHidden(),'foreground voice request preempts registration');
         await click('Test');
         await waitText('Cue','お話しください');
