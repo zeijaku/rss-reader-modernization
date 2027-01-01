@@ -80,16 +80,17 @@ def run() -> None:
         backend.mkdir()
         php_port, apache_port = free_port(), free_port()
         check(php_port != apache_port, "PHP and Apache ports differ")
-        # Only the two exact, already allowlisted PHP endpoints may be proxied.
+        # Only the three exact, already allowlisted PHP endpoints may be proxied.
         inject = (
             f"RewriteRule ^index\\.php$ http://127.0.0.1:{php_port}/index.php [P,L]\n"
+            f"RewriteRule ^settings\\.php$ http://127.0.0.1:{php_port}/settings.php [P,L]\n"
             f"RewriteRule ^file_content\\.php$ http://127.0.0.1:{php_port}/file_content.php [P,L]\n"
         )
         policy = (ROOT / "public/.htaccess").read_text(encoding="utf-8")
         marker = "RewriteCond %{REQUEST_FILENAME} -f [OR]"
         check(policy.count(marker) == 1, "temporary proxy injection has unique safe anchor")
         (public / ".htaccess").write_text(policy.replace(marker, inject + marker), encoding="utf-8")
-        for name in ("index.php", "file_content.php", "unknown.php", "unknown.phtml"):
+        for name in ("index.php", "settings.php", "file_content.php", "unknown.php", "unknown.phtml"):
             (public / name).write_text("FAKE_APACHE_FIXTURE", encoding="utf-8")
         # Denied requests render the normal ErrorDocument; its safe test marker
         # must differ from the unauthorized dummy resource's marker.
@@ -101,6 +102,7 @@ def run() -> None:
             ' header("Permissions-Policy: " . $policy);'
             ' echo "<!doctype html><title>safe-fixture</title>";', encoding="utf-8"
         )
+        shutil.copyfile(backend / "index.php", backend / "settings.php")
         (backend / "file_content.php").write_text(
             '<?php header("Content-Security-Policy: default-src \'none\'; sandbox");'
             ' header("Cross-Origin-Resource-Policy: same-origin");'
@@ -153,6 +155,10 @@ DocumentRoot "{public}"
             microphone_policy = [v for k, v in headers if k.lower() == "permissions-policy"]
             check(status == 200 and microphone_policy == [MICROPHONE_ALLOWED],
                   "The PHP dashboard opt-in reaches the browser as a single permissions policy")
+            for query, expected in [("", MICROPHONE_DENIED), ("?voice=1", MICROPHONE_ALLOWED)]:
+                status, headers, _ = request(apache_port, "/settings" + query)
+                check(status == 200 and [v for k, v in headers if k.lower() == "permissions-policy"] == [expected],
+                      "Settings microphone policy follows the PHP opt-in exactly" + query)
             status, headers, body = request(apache_port, "/file_content.php")
             csp = [v for k, v in headers if k.lower() == "content-security-policy"]
             check(status == 200 and body == b"SAFE_BINARY_FIXTURE", "allowlisted binary endpoint runs PHP")

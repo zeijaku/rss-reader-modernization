@@ -130,7 +130,7 @@ try {
     fs.copyFileSync(path.join(root, 'app/asset.php'), path.join(fixture, 'app/asset.php'));
     const urls = () => JSON.parse(execFileSync('php', ['-r',
         "const APP_ASSET_REVISION='fixture'; require 'app/asset.php'; " +
-        "echo json_encode(array_map('app_asset_url', ['js/voice-standby.js','js/voice-assistant.js','js/openai-widget.js']));"
+        "echo json_encode(array_map('app_asset_url', ['js/voice-standby.js','js/voice-assistant.js','js/openai-widget.js','js/voice-registration.js','css/voice-registration.css']));"
     ], {cwd: fixture, encoding: 'utf8'}));
     const write = (name, value) => {
         const file = path.join(dir, name);
@@ -148,6 +148,19 @@ try {
         check(urls()[0] !== entry, name + ' alone invalidates the standby chain');
         write(name, 'A');
     }
+    for (const name of ['voice-registration.js','voice-registration-worker.js']) write(name,'A');
+    fs.mkdirSync(path.join(fixture,'public/css'));
+    write('../css/voice-registration.css','A');
+    const registration = urls()[3], style = urls()[4];
+    for (const name of ['voice-registration.js','voice-registration-worker.js',...assets.slice(1)]) {
+        write(name,'B');
+        check(urls()[3] !== registration && (assets.includes(name) || urls()[0] === entry),
+            name + ' invalidates the appropriate registration assets');
+        write(name,'A');
+    }
+    write('../css/voice-registration.css','B');
+    check(urls()[4] !== style && urls()[3] === registration && urls()[0] === entry,
+        'Registration CSS is independently versioned');
     fs.unlinkSync(path.join(dir, 'voice-wake-worker.js'));
     check(urls()[0] !== entry, 'A partial installation cannot seed the completed cache key');
     write('voice-wake-worker.js', 'A');

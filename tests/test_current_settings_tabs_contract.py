@@ -8,7 +8,7 @@ c = (ROOT/'public/css/dashboard.css').read_text()
 checks = []
 def check(ok, label):
     checks.append(bool(ok)); print(('PASS' if ok else 'FAIL')+': '+label)
-for pane, tab in [('display','Display'),('tabs','Tabs'),('links','Links'),('highlight','Highlight')]:
+for pane, tab in [('display','Display'),('tabs','Tabs'),('links','Links'),('highlight','Highlight'),('voice','Voice')]:
     check(s.count('id="'+pane+'"')==1, 'unique stable settings anchor: '+pane)
     check(s.count('id="settings'+tab+'Tab"')==1 and 'aria-controls="'+pane+'"' in s, 'accessible tab/pane link: '+pane)
 for form in ['settingsForm','tabsForm','rssHighlightKeywordForm']:

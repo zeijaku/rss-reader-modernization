@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 
 app_session_start();
@@ -13,6 +14,9 @@ if ($currentUserId === null) {
     header('Location: ./', true, 302);
     exit;
 }
+
+header('Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=()');
+$registrationSeconds = max(0, auth_session_registry_expiry_timestamp((int) ($_SERVER['REQUEST_TIME'] ?? 0)) - time() - 1);
 
 $ui = user_ui_config($currentUserId);
 
@@ -61,6 +65,7 @@ $navbarScheme = $navbarBackground === 'light' ? 'light' : 'dark';
     <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/' . resolve_theme_stylesheet($ui['conf_style'] ?? null)), ENT_QUOTES, 'UTF-8'); ?>">
     <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/all.css'), ENT_QUOTES, 'UTF-8'); ?>">
     <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/dashboard.css'), ENT_QUOTES, 'UTF-8'); ?>">
+    <link rel="stylesheet" href="<?php echo htmlspecialchars(app_asset_url('css/voice-registration.css'), ENT_QUOTES, 'UTF-8'); ?>">
 </head>
 <body>
 <a class="skip-link" href="#main-content">本文へ移動</a>
@@ -111,6 +116,7 @@ $navbarScheme = $navbarBackground === 'light' ? 'light' : 'dark';
                 <button class="nav-link" id="settingsTabsTab" type="button" data-bs-toggle="tab" data-bs-target="#tabs" role="tab" aria-controls="tabs" aria-selected="false" tabindex="-1">タブ設定</button>
                 <button class="nav-link" id="settingsLinksTab" type="button" data-bs-toggle="tab" data-bs-target="#links" role="tab" aria-controls="links" aria-selected="false" tabindex="-1">ユーザーリンク</button>
                 <button class="nav-link" id="settingsHighlightTab" type="button" data-bs-toggle="tab" data-bs-target="#highlight" role="tab" aria-controls="highlight" aria-selected="false" tabindex="-1">RSS Highlight</button>
+                <button class="nav-link" id="settingsVoiceTab" type="button" data-bs-toggle="tab" data-bs-target="#voice" role="tab" aria-controls="voice" aria-selected="false" tabindex="-1">音声登録</button>
             </div>
             <div class="tab-content" id="settingsPageContent">
             <!-- Display and User Links keep one save boundary; other forms stay outside. -->
@@ -250,6 +256,10 @@ $navbarScheme = $navbarBackground === 'light' ? 'light' : 'dark';
                     </div>
                 </div>
             </section>
+
+            <section class="card mb-3 tab-pane" id="voice" role="tabpanel" aria-labelledby="settingsVoiceTab" tabindex="0" data-registration-seconds="<?php echo $registrationSeconds; ?>">
+                <?php require dirname(__DIR__) . '/app/view/voice_registration.php'; ?>
+            </section>
             </div>
         </div>
     </div>
@@ -352,6 +362,7 @@ $navbarScheme = $navbarBackground === 'light' ? 'light' : 'dark';
 
 <script type="application/json" id="rssHighlightKeywordData"><?php echo $feedKeywordJson; ?></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/jquery-3.7.1.min.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<script src="<?php echo htmlspecialchars(app_asset_url('js/voice-registration.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script data-logout-only src="<?php echo htmlspecialchars(app_asset_url('js/voice-standby.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/bootstrap.bundle-5.3.8.min.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(app_asset_url('js/dashboard-core.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>

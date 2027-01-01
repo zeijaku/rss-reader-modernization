@@ -51,15 +51,24 @@ function app_asset_url(string $path): string
 
     $url = './' . $path . '?v=' . rawurlencode($revision);
 
-    // The standby script passes its query string to both the Worker and AudioWorklet.
-    // Any of the three can change independently in a same-version update.
-    if ($path === 'js/voice-standby.js') {
+    // Each microphone entry point passes its own cache key to the shared
+    // detector and worklet. Settings-only edits must not evict dashboard assets.
+    if ($path === 'js/voice-standby.js' || $path === 'js/voice-registration.js' || $path === 'css/voice-registration.css') {
+        $standby = $path === 'js/voice-standby.js';
+        $files = [$path];
+        if ($path === 'js/voice-registration.js') {
+            $files[] = 'js/voice-registration-worker.js';
+        }
+        if (str_starts_with($path, 'js/')) {
+            $files[] = 'js/voice-wake-worker.js';
+            $files[] = 'js/voice-wake-worklet.js';
+        }
         $digests = [];
-        foreach (['voice-standby.js', 'voice-wake-worker.js', 'voice-wake-worklet.js'] as $name) {
-            $file = __DIR__ . '/../public/js/' . $name;
+        foreach ($files as $name) {
+            $file = __DIR__ . '/../public/' . $name;
             $digests[] = is_file($file) && is_readable($file) ? hash_file('sha256', $file) : 'missing';
         }
-        $url .= '&skynet=' . substr(hash('sha256', implode(':', $digests)), 0, 16);
+        $url .= ($standby ? '&skynet=' : '&mic=') . substr(hash('sha256', implode(':', $digests)), 0, 16);
     }
 
     // V1.26-D: Information Board assets are staged through memo-counter.js.

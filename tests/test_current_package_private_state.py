@@ -51,16 +51,18 @@ with tempfile.TemporaryDirectory(prefix='rss-package-private-') as tmp:
     disaster_runtime += ['app/jma_xml.php','app/jma_xml_cache.php','app/api/disaster.php','app/data/disaster_jma_regions.json','app/data/disaster_jma_seismic_regions.json','app/data/disaster_jma_prefectures.json','public/js/disaster-status.js','public/js/disaster-widget.js']
     disaster_tests = ['tests/test_current_disaster_http.py','tests/fixtures/disaster_http_seed.php','tests/test_current_disaster_voice.php']
     # Voice assets and integration entry points must survive both package modes.
-    voice_runtime = ['public/css/voice-assistant.css', 'public/index.php', 'public/.htaccess',
+    voice_runtime = ['public/css/voice-registration.css', 'public/settings.php', 'app/view/voice_registration.php',
+                     'public/css/voice-assistant.css', 'public/index.php', 'public/.htaccess',
                      'app/view/widget_openai_card.php', 'public/js/dashboard-tab-swipe.js',
                      'public/js/disaster-status.js', 'public/js/openai-widget.js', 'public/js/utility-widgets.js']
     voice_runtime += ['public/js/voice-' + name + '.js' for name in
                       ('assistant', 'audio', 'dashboard', 'disaster', 'engine', 'input',
+                       'standby', 'wake-worker', 'wake-worklet', 'registration', 'registration-worker',
                        'parser', 'router', 'settings', 'synthesis', 'traffic', 'weather', 'widgets')]
     voice_tests = ['tests/test_current_voice_' + name + '_runtime.js' for name in
                    ('audio', 'dashboard', 'disaster', 'engine', 'input', 'parser',
                     'router', 'settings', 'synthesis', 'traffic', 'weather', 'widgets')]
-    voice_tests += ['tests/test_current_voice_assistant_browser.js']
+    voice_tests += ['tests/test_current_voice_assistant_browser.js', 'tests/voice_registration_cases.js']
     for kind in ('runtime', 'complete'):
         complete = kind == 'complete'
         builder = root / 'tools' / ('build_complete_package.py' if complete else 'build_release_package.py')

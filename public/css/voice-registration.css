@@ -1,0 +1,40 @@
+/* Keep the five native Settings tabs and editor usable with every dashboard theme. */
+@media (min-width: 576px) {
+    #settingsPageTabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (max-width: 575.98px) {
+    #settingsVoiceTab { grid-column: 1 / -1; }
+}
+#voice :is(.mic-summary, .mic-actions, .mic-capture):not([hidden]) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+#voice :is(.mic-summary, .mic-capture) { justify-content: space-between; }
+#voice .mic-grid { display: grid; gap: 1rem; }
+@media (min-width: 768px) {
+    #voice .mic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+#voice .mic-step {
+    min-width: 0;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+    padding: clamp(.75rem, 2vw, 1.25rem);
+}
+#voice .mic-prompt, #micNotice {
+    border-radius: var(--bs-border-radius);
+    background: var(--bs-tertiary-bg);
+    padding: .75rem;
+}
+#micNotice { border-inline-start: .25rem solid var(--bs-primary); }
+#micNotice.mic-warning { border-color: var(--bs-warning); }
+#voice .mic-capture {
+    padding: .75rem;
+    border: 2px solid var(--bs-primary);
+    border-radius: var(--bs-border-radius);
+    background: var(--bs-body-bg);
+}
+#micProgress { flex: 1; min-width: 4rem; max-width: 100%; }
+#voice .btn { min-height: 44px; white-space: normal; }
+#micResults, #micVerdict { font-variant-numeric: tabular-nums; }

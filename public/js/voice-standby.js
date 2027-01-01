@@ -21,8 +21,31 @@
     document.addEventListener('submit',event=>{
         if(event.target?.matches('form.drawer-logout-form'))logout();
     },true);
-    // Secondary pages only publish the logout. Leave their API and audio handling alone.
-    if(document.currentScript?.hasAttribute('data-logout-only'))return;
+    function profileScope(script,owner){
+        return /^[1-9]\d{0,19}$/.test(owner)?JSON.stringify([new URL('../',script.src).pathname,owner]):null;
+    }
+    // Secondary pages never install the dashboard assistant. Only Settings
+    // has a registration panel, sharing logout, scope and the same Blob store.
+    if(document.currentScript?.hasAttribute('data-logout-only')){
+        const pane=document.getElementById('voice');
+        const owner=document.getElementById('main-content')?.dataset.dashboardUserId;
+        const key=profileScope(document.currentScript,owner);
+        if(pane?.hasAttribute('data-registration-seconds')&&key&&window.IGuguruVoiceRegistration){
+            const registration=window.IGuguruVoiceRegistration(pane,owner,key,
+                (operation,file,signal)=>profileRecord(key,operation,file,signal));
+            if(registration){
+                onLogout=registration.clear;
+                channel.onmessage=({data})=>{
+                    if(data==='logout')invalidate();
+                    if(data==='yield')registration.stop();
+                };
+                window.jQuery?.(document).on('ajaxError.skynetRegistration',(event,xhr,settings)=>{
+                    if([401,403].includes(xhr?.status)&&settings?.url?.includes('api_v1.php'))logout();
+                });
+            }
+        }
+        return;
+    }
     window.jQuery?.(document).on('ajaxError.skynetStandby',(event,xhr,settings)=>{
         if([401,403].includes(xhr?.status)&&
            (settings?.url?.includes('api_v1.php')||settings?.url?.includes('calendar_recurrence_api.php')))logout();
@@ -43,7 +66,7 @@
     const remaining=()=>lifetime-Math.max(performance.now(),Date.now()-performance.timeOrigin);
     const validSize=file=>file?.size>0&&file.size<=262144;
     const owner=modal.dataset.voiceOwner;
-    const scope=/^[1-9]\d{0,19}$/.test(owner)?JSON.stringify([new URL('../',script.src).pathname,owner]):null;
+    const scope=profileScope(script,owner);
     const active=()=>!!scope&&!invalid&&remaining()>0&&panel.isConnected&&modal.dataset.voiceOwner===owner&&
         document.getElementById('main-content')?.dataset.dashboardUserId===owner;
     function updateArm(){
