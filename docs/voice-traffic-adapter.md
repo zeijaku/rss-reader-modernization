@@ -7,3 +7,7 @@ The adapter validates ordered provider/agency/route identity, route count, schem
 Speech is explicit and consent-gated. The optional internal router speechValidForMs and speechCheck limit playback to 60 seconds or the earlier source deadline, revalidate snapshot identity and current summary before playback, and never trigger I/O. Failure responses have no speech. Long summaries omit entire rows and direct users to the screen. No raw command sent to the API or provider, no automatic spoken alerts, no external notice text interpreted as commands. Actual live provider and hardware validation remains pending.
 
 The ordinary Traffic browser regression also verifies pending-read sharing, snapshot reuse and waiter settlement on hide/detach. Runtime fixtures additionally cover settings-generation replacement and cooldown.
+
+## 1.62.0 wake answers
+
+[Skynet](voice-standby.md) uses the registered routes and the same Traffic snapshot. A verified bus-only Hiroden listing may support “no tram incidents reported” within the existing validity window. An unrecognized page cannot establish this. Rail refresh and retry limits remain 15 minutes. The assistant can speak a short failure reason for retrieval errors, parse errors, retry limits, expired or indeterminate data. This feedback does not authorize playback of expired route reports.
