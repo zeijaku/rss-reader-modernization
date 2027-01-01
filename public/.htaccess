@@ -9,13 +9,13 @@ DirectoryIndex index.php
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
     Header always set X-Frame-Options "SAMEORIGIN"
-    # The authenticated numeric Dashboard tabs set the microphone policy.
-    <FilesMatch "^(?!index\.php$).+">
+    # Only the authenticated Dashboard and Settings can opt into microphone use.
+    <FilesMatch "^(?!(?:index|settings)\.php$).+">
         Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
     </FilesMatch>
-    <Files "index.php">
+    <FilesMatch "^(?:index|settings)\.php$">
         Header always setifempty Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" "expr=-z resp('Permissions-Policy')"
-    </Files>
+    </FilesMatch>
     Header always set Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
     # D5: observation only; do not enforce until inline code/styles and origins are reviewed.
     # No report-uri/report-to: do not transmit page URLs or violation data to a collector.
