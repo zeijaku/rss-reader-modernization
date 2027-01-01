@@ -10,16 +10,16 @@ function validate(d){
     const word=v=>typeof v==='string'&&v.length>0&&v.length<=100&&!/[\x00-\x20\x7f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/u.test(v)&&v===v.normalize('NFKC').toLowerCase();
     const words=v=>Array.isArray(v)&&v.length>0&&v.length<=128&&v.every(word)&&new Set(v).size===v.length;
     const targets=['weather','traffic','disaster'];
-    if(!keys(d,['schema','periods','fillers','widgetAliases','queryAliases','metricAliases','queryParticles','queryExpressions','actions','routeAliases','labels'])||d.schema!==1)
+    if(!keys(d,['schema','periods','fillers','widgetAliases','queryAliases','metricAliases','queryParticles','queryExpressions','actions','routeAliases','labels','readPrefixes','trafficMetrics'])||d.schema!==1)
         throw Error('invalid dictionary schema');
-    for(const [name,expected] of [['periods',['today','tomorrow','now']],['widgetAliases',targets],['queryAliases',[...targets,'calendar','task','mail','feed','stock']],['metricAliases',['temperature','precipitation']],['actions',['refresh','show']]]){
+    for(const [name,expected] of [['periods',['today','tomorrow','now']],['widgetAliases',targets],['queryAliases',[...targets,'calendar','task','mail','feed','stock']],['metricAliases',['temperature','precipitation']],['trafficMetrics',['delay','suspension']],['actions',['refresh','show']]]){
         if(!keys(d[name],expected)||!Object.values(d[name]).every(words))throw Error('invalid '+name);
         const all=Object.values(d[name]).flat();
         if(new Set(all).size!==all.length)throw Error('ambiguous '+name);
     }
-    const queryVocabulary=[...Object.values(d.queryAliases).flat(),...Object.values(d.metricAliases).flat()];
+    const queryVocabulary=[...Object.values(d.queryAliases).flat(),...Object.values(d.metricAliases).flat(),...Object.values(d.trafficMetrics).flat(),...Object.keys(d.routeAliases||{})];
     if(new Set(queryVocabulary).size!==queryVocabulary.length)throw Error('ambiguous query vocabulary');
-    for(const name of ['fillers','queryParticles','queryExpressions'])if(!words(d[name]))throw Error('invalid '+name);
+    for(const name of ['fillers','readPrefixes','queryParticles','queryExpressions'])if(!words(d[name]))throw Error('invalid '+name);
     if(!keys(d.labels,[...targets,'calendar','task','mail','feed','stock','memo'])||!Object.values(d.labels).every(word))throw Error('invalid labels');
     if(!d.routeAliases||typeof d.routeAliases!=='object'||Array.isArray(d.routeAliases)||Object.keys(d.routeAliases).length<1||Object.keys(d.routeAliases).length>128||!Object.entries(d.routeAliases).every(([k,v])=>word(k)&&word(v)&&!['__proto__','constructor','prototype'].includes(k)))throw Error('invalid route aliases');
     return d;

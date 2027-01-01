@@ -140,9 +140,21 @@ final class TrafficFeedCache
             && $s['retry_at'] >= 0 && $s['retry_at'] <= $now + 86400 ? $s : null;
     }
 
-    private function saveState(string $path, int $at): bool
+    private function saveState(string $path, int $at, ?string $failure = null): bool
     {
-        return $this->atomic($path, json_encode(['schema'=>1,'retry_at'=>$at], JSON_THROW_ON_ERROR));
+        $state = ['schema'=>1,'retry_at'=>$at];
+        if ($failure !== null) { $state['failure_kind'] = $failure; }
+        return $this->atomic($path, json_encode($state, JSON_THROW_ON_ERROR));
+    }
+
+    /** Old state files and in-progress reservations have no failure reason. */
+    private function backoff(string $provider, ?array $entry, array $state): array
+    {
+        $result = $this->result('backoff',$entry,$state['retry_at']);
+        if ($provider === 'hiroden_tram' && in_array($state['failure_kind'] ?? null,['fetch','parse'],true)) {
+            $result['failure_kind'] = $state['failure_kind'];
+        }
+        return $result;
     }
 
     private function validate(string $body, string $provider, string $kind, ?TrafficGtfsCatalog $catalog, int $now): ?int
@@ -208,7 +220,7 @@ final class TrafficFeedCache
         $entry = $this->read($path, $provider, $kind, $now, $policy);
         $state = $this->state($statePath, $now);
         if ($state === null) { return $this->result('cache_error', $entry); }
-        if ($state['retry_at'] > $now) { return $this->result('backoff', $entry, $state['retry_at']); }
+        if ($state['retry_at'] > $now) { return $this->backoff($provider,$entry,$state); }
         if ($entry !== null && $now - $entry['cached_at'] < $policy[0]) { return $this->result('hit', $entry); }
         $lock = $this->lock($base.'.lock');
         if ($lock === null) { return $this->result('busy', $entry); }
@@ -218,20 +230,29 @@ final class TrafficFeedCache
             $entry = $this->read($path, $provider, $kind, $now, $policy);
             $state = $this->state($statePath, $now);
             if ($state === null) { return $this->result('cache_error', $entry); }
-            if ($state['retry_at'] > $now) { return $this->result('backoff', $entry, $state['retry_at']); }
+            if ($state['retry_at'] > $now) { return $this->backoff($provider,$entry,$state); }
             if ($entry !== null && $now - $entry['cached_at'] < $policy[0]) { return $this->result('hit', $entry); }
             $previousStamp = $entry['observed_at'] ?? null;
             unset($entry); // Do not retain a second large ZIP/body during fetch and validation.
             if (!$this->saveState($statePath, $now + $retryMin)) { return $this->result('cache_error', $this->read($path,$provider,$kind,$now,$policy)); }
             $response = [];
+            $tram = $provider === 'hiroden_tram' && $railFormat === 'html';
+            $failure = $tram ? 'fetch' : null;
             try {
                 $response = ($this->fetch)($provider, $kind);
                 $now = $this->now();
-                if (($response['ok'] ?? false) !== true || !is_string($response['body'] ?? null)) { throw new RuntimeException('Feed unavailable.'); }
+                if (($response['ok'] ?? false) !== true || !is_string($response['body'] ?? null)) {
+                    if ($tram && in_array($response['error_code'] ?? null,['invalid_body','invalid_content_type'],true)) {
+                        $failure = 'parse';
+                    }
+                    throw new RuntimeException('Feed unavailable.');
+                }
                 $body = $response['body'];
                 if ($railFormat !== null) {
                     if (strlen($body) > $policy[2]) { throw new RuntimeException('Invalid cache body size.'); }
-                    traffic_rail_validate_candidate_body($railFormat,$body);
+                    $failure = $tram ? 'parse' : null;
+                    traffic_rail_validate_candidate_body($railFormat,$body,$now);
+                    $failure = null;
                     // Retrieval time is NOT source observation time.
                     $observed = null;
                 } else {
@@ -247,8 +268,10 @@ final class TrafficFeedCache
                 $delay = in_array($response['status'] ?? null, [429,503], true) ? feed_retry_after_seconds($response['retry_after'] ?? null,$now,86400) : null;
                 $retry = $now + max($retryMin,$delay ?? 0);
                 unset($body,$response);
-                $saved = $this->saveState($statePath,$retry);
-                return $this->result($saved ? 'refresh_failed' : 'cache_error',$this->read($path,$provider,$kind,$now,$policy),$retry);
+                $saved = $this->saveState($statePath,$retry,$failure);
+                $result = $this->result($saved ? 'refresh_failed' : 'cache_error',$this->read($path,$provider,$kind,$now,$policy),$retry);
+                if ($saved && $failure !== null) { $result['failure_kind'] = $failure; }
+                return $result;
             }
         } finally { $lock->release(); }
     }

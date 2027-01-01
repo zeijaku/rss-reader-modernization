@@ -794,8 +794,8 @@
 
     // Use the same card read and server cache. Never force refresh for a query.
     window.IGuguruWeatherRead = Object.freeze({
-        isCurrent: function (card, forecast) {
-            if (!card || !card.isConnected || document.hidden || !forecast || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return false;
+        isCurrent: function (card, forecast, signal) {
+            if (!card || !card.isConnected || (document.hidden && !window.IGuguruVoiceStandby?.allows?.(signal)) || !forecast || !card.matches('.weather-card[data-dashboard-widget-type="weather"]')) return false;
             var $card=$(card);
             return $card.data('weather-read-pending')!==true && $card.data('weather-reload-after-read')!==true &&
                 $card.data('weather-last-forecast')===forecast;
@@ -2372,6 +2372,13 @@
     function railSource(p) {
         return p && (p.provider_id === 'jr_west' || p.provider_id === 'hiroden_tram') && p.sources && own(p.sources,'rail_status');
     }
+    function tramFailure(p) {
+        var source=p && p.provider_id==='hiroden_tram' && p.sources && p.sources.rail_status;
+        if(!source || source.state!=='fetch_failed'){return null;}
+        if(source.failure_kind==='parse'){return '解析エラー';}
+        if(source.failure_kind==='fetch'){return '取得エラー';}
+        return null;
+    }
     function sourcePairs(p) {
         return railSource(p) ? [['rail_status',900]] : [['trip_updates',90],['alerts',600]];
     }
@@ -2408,27 +2415,14 @@
             var state = !usable || !own(statuses,r.status) || !own(dataStates,ds) ? statuses.unknown : statuses[r.status];
             if (r.status === 'no_abnormal_reports' && (ds !== 'fresh' || !p || !p.sources || !pairs.every(function(pair){return p.sources[pair[0]] && p.sources[pair[0]].state==='fresh';}))) { state = statuses.unknown; }
             if (ds === 'not_provided') { state = ['自動取得未対応','secondary']; }
-            // Published rail reports are not observations of current service.
-            // They expire with retrieval age independently of source freshness.
-            var report=rail && r.rail_report, publicationLeft=0;
-            var published=report && report.current_verified===false && r.status==='unknown'
-                && ((saved.provider_id==='jr_west' && ['partial_cancellation','cancellation_reported','delayed','suspended','not_listed','recovery_reported'].includes(report.status) && report.bulletin_updated_at===null)
-                    || (saved.provider_id==='hiroden_tram' && report.status==='delayed'
-                        && Number.isSafeInteger(report.bulletin_updated_at) && report.bulletin_updated_at>0 && report.bulletin_updated_at<=report.retrieved_at))
-                && Number.isSafeInteger(report.retrieved_at) && report.retrieved_at>0 && report.retrieved_at<=data.evaluated_at
-                && p.cache && p.cache.rail_status && ['hit','refreshed'].includes(p.cache.rail_status.state)
-                && report.retrieved_at===p.cache.rail_status.cached_at;
-            if(published){publicationLeft=(901-(data.evaluated_at-report.retrieved_at))*1000-elapsed;}
-            // A classified official publication is itself the Widget's result.
-            // Do not require a separate observation timestamp or current verification.
-            var publicationUsable=!!(published && publicationLeft>0);
-            var bulletinAge=publicationUsable && report.bulletin_updated_at!==null
-                ?(data.evaluated_at-report.bulletin_updated_at)*1000+elapsed:null;
-            var oldBulletin=bulletinAge!==null && bulletinAge>=86400000;
+            var report=r.rail_report, publication=railPublication(p,r,data.evaluated_at,elapsed);
+            var published=publication.published, publicationUsable=publication.usable;
+            var oldBulletin=publication.oldBulletin, failure=publication.failure;
             if(publicationUsable){
-                next=Math.min(next,publicationLeft);
-                if(bulletinAge!==null && !oldBulletin){next=Math.min(next,86400000-bulletinAge);}
+                next=Math.min(next,publication.left);
                 state=oldBulletin?['情報経過','secondary']:railPublicationBadges[report.status];
+            }else if(failure){
+                state=[failure,'secondary'];
             }
             var routeKey=key(saved),tones={danger:'warning',warning:'attention',info:'info',success:'ok',secondary:'unknown'};
             var $route=$('<details>').addClass('traffic-route monitor-row').attr('data-route-index',i).prop('open',opened.has(routeKey));
@@ -2437,7 +2431,7 @@
             $heading.append($('<span>').addClass('monitor-name').text(r.label || saved.label || saved.route_id));
             $heading.append($('<span>').addClass('badge monitor-chip '+(oldBulletin?'monitor-unknown':'text-bg-'+state[1])).text(state[0]));
             if(publicationUsable)$('<span>').addClass('small text-muted').text('公式掲載').appendTo($heading);
-            else if(ds!=='fresh'&&state!==statuses.unknown&&ds!=='not_provided')$('<span>').addClass('monitor-chip monitor-unknown').text('一部情報').appendTo($heading);
+            else if(!failure&&ds!=='fresh'&&state!==statuses.unknown&&ds!=='not_provided')$('<span>').addClass('monitor-chip monitor-unknown').text('一部情報').appendTo($heading);
             if(usable&&!rail&&Number.isSafeInteger(r.max_delay_seconds)&&r.max_delay_seconds>0)$('<span>').addClass('small').text(Math.ceil(r.max_delay_seconds/60)+'分').appendTo($heading);
             $route.on('toggle',function(){if(this.open)opened.add(routeKey);else opened.delete(routeKey);$card.data('traffic-open-keys',opened);});
             var $row=$('<div>').addClass('monitor-detail').appendTo($route);
@@ -2447,7 +2441,18 @@
             if (!compact) { line($row,saved.provider_name || saved.provider_id); if(r.agency_name && r.agency_name !== saved.provider_name){line($row,String(r.agency_name));} }
             if (publicationUsable) {
                 if(report.status==='not_listed'){
-                    line($row,'公式JSON：対象路線の報告記載なし');
+                    if(saved.provider_id==='hiroden_tram'){
+                        if(report.basis==='bus_only'){
+                            line($row,oldBulletin?'取得した掲載はバスの案内のみでした。':'公式掲載はバスの案内のみです。電車の異常報告はありません。');
+                            line($row,'バスの最新掲載：'+timestamp(report.bulletin_updated_at));
+                        }else{
+                            line($row,oldBulletin?'掲載時点ではお知らせはありませんでした。':'公式掲載：現在お知らせする情報はありません。');
+                            line($row,'掲載時刻：'+timestamp(report.bulletin_updated_at));
+                        }
+                        if(oldBulletin){line($row,'掲載から24時間以上経過');}
+                    }else{
+                        line($row,'公式JSON：対象路線の報告記載なし');
+                    }
                     line($row,'平常運行の保証ではありません');
                 }else{
                     line($row,'公式掲載：'+railPublicationBadges[report.status][0], 'small text-break');
@@ -2459,6 +2464,8 @@
                     line($row,'公式掲載情報に基づく判定');
                     if(report.status==='recovery_reported'){line($row,'平常運行の保証ではありません');}
                 }
+            }else if(failure){
+                line($row,failure==='解析エラー'?'広電の公式ページから運行情報を読み取れませんでした。':'広電の公式ページを取得できませんでした。');
             }else{
                 line($row,published?'掲載情報の取得期限切れ':
                     rail && ds==='error' && p.sources.rail_status.state==='missing_timestamp'
@@ -2513,6 +2520,13 @@
                 var c=p.cache && p.cache[k], s=p.sources && p.sources[k], name=(k==='static'||k==='rail_master')?'路線情報':(k==='trip_updates'||k==='rail_status')?'運行情報':'お知らせ';
                 if (c && own(cacheStates,c.state)) { parts.push(name+'：'+cacheStates[c.state]); }
                 if (rail && cfg.display.show_updated_at && c && Number.isSafeInteger(c.cached_at) && c.cached_at>0) { parts.push(name+' 取得：'+timestamp(c.cached_at)); }
+                if (k==='rail_status' && id==='hiroden_tram') {
+                    if (cfg.display.show_updated_at && c && Number.isSafeInteger(c.retry_at) && c.retry_at>data.evaluated_at) {
+                        parts.push('再取得可能：'+timestamp(c.retry_at));
+                    }
+                    var failure=tramFailure(p);
+                    if (failure) { parts.push(name+'：'+failure); return; }
+                }
                 // Retrieval timestamp is sufficient for official publications.
                 // Do not describe an absent observation timestamp as a failed fetch.
                 if (s && !(rail && k==='rail_status' && s.state==='missing_timestamp')) { parts.push(name+'：'+(freshRemaining({sources:{[k]:s}},data.evaluated_at,elapsed,sourcePairs(p).filter(function(pair){return pair[0]===k;}))<=0?'期限切れ':own(sourceStates,s.state)?sourceStates[s.state]:'不明')+(cfg.display.show_updated_at?'（観測 '+timestamp(s.observed_at)+'）':'')); }
@@ -2656,17 +2670,49 @@
         if(s.voiceSettle){s.voiceSettle(null);s.voiceSettle=null;s.voiceTask=null;}
         if(req && typeof req.abort==='function'){req.abort();}
     }
+    function railPublication(p,r,evaluated,elapsed) {
+        // Published rail reports are not observations of current service.
+        // They expire with retrieval age independently of source freshness.
+        var report=railSource(p) && r.rail_report, publicationLeft=null, failure=tramFailure(p);
+        var cache=railSource(p) && p.cache && p.cache.rail_status;
+        if(cache && ['hit','refreshed'].includes(cache.state) && Number.isSafeInteger(cache.cached_at) && cache.cached_at>0 && cache.cached_at<=evaluated){
+            publicationLeft=(901-(evaluated-cache.cached_at))*1000-elapsed;
+        }
+        var published=report && !failure && report.current_verified===false && r.status==='unknown'
+            && ((p.provider_id==='jr_west' && ['partial_cancellation','cancellation_reported','delayed','suspended','not_listed','recovery_reported'].includes(report.status) && report.bulletin_updated_at===null)
+                || (p.provider_id==='hiroden_tram' && (report.status==='delayed'
+                    || (report.status==='not_listed' && report.scope==='all_trams'
+                        && (!own(report,'basis') || report.basis==='bus_only')))
+                    && Number.isSafeInteger(report.bulletin_updated_at) && report.bulletin_updated_at>0 && report.bulletin_updated_at<=report.retrieved_at))
+            && publicationLeft!==null && report.retrieved_at===cache.cached_at;
+        // A classified official publication is itself the Widget's result.
+        // Do not require a separate observation timestamp or current verification.
+        var publicationUsable=!!(published && publicationLeft>0);
+        var bulletinAge=publicationUsable && report.bulletin_updated_at!==null
+            ?(evaluated-report.bulletin_updated_at)*1000+elapsed:null;
+        var oldBulletin=bulletinAge!==null && bulletinAge>=86400000;
+        var left=publicationUsable?publicationLeft:0;
+        if(bulletinAge!==null && !oldBulletin){left=Math.min(left,86400000-bulletinAge);}
+        return {published:!!published,usable:publicationUsable,expired:publicationLeft!==null && publicationLeft<=0,
+            oldBulletin:oldBulletin,left:left,failure:failure};
+    }
     // Voice joins the normal card lifecycle; no independent requests or
     // cancellation, no bypass of the completion-based refresh cadence.
-    function voiceCurrent(card,snapshot){
-        return !!(visible()&&card?.isConnected&&activeCards.has(card)&&snapshot&&
+    function voiceCurrent(card,snapshot,signal){
+        return !!((visible()||(!suspended&&window.IGuguruVoiceStandby?.allows?.(signal)))&&card?.isConnected&&activeCards.has(card)&&snapshot&&
             $(card).data('traffic-snapshot')===snapshot&&snapshot.raw===$(card).attr('data-traffic-config'));
     }
     window.IGuguruTrafficRead=Object.freeze({
         isCurrent:voiceCurrent,
-        read:function(card){
+        railPublication:railPublication,
+        read:function(card,signal){
             var s=activeCards.get(card);
-            if(!s||!visible()||!card.isConnected)return Promise.resolve(null);
+            if(!s||!card.isConnected)return Promise.resolve(null);
+            if(!visible()){
+                // Never restart hidden widget polling or bypass its cooldown.
+                var cached=$(card).data('traffic-snapshot');
+                return Promise.resolve(!s.request&&voiceCurrent(card,cached,signal)?cached:null);
+            }
             var $card=$(card);
             if(s.request)return s.voiceTask||Promise.resolve(null);
             var snapshot=$card.data('traffic-snapshot');

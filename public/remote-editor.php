@@ -235,6 +235,7 @@ if (!is_string($initialJson)) {
 
 <script type="application/json" id="remoteEditorInitialState"><?php echo $initialJson; ?></script>
 <script src="<?php echo app_html(app_asset_url('js/jquery-3.7.1.min.js')); ?>"></script>
+<script data-logout-only src="<?php echo app_html(app_asset_url('js/voice-standby.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/bootstrap.bundle-5.3.8.min.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/drawer-categories.js')); ?>"></script>
 <script src="<?php echo app_html(app_asset_url('js/remote-editor.js')); ?>"></script>

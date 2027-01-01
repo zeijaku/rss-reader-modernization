@@ -1547,13 +1547,13 @@
 
     // Voice only reuses the authenticated range endpoint; no view change or holiday refresh.
     window.IGuguruVoiceCalendarRead=Object.freeze({
-        async read(card,start,end){
-            if(!card?.isConnected||document.hidden||card.dataset.dashboardWidgetType!=='calendar'||!/^\d+$/.test(card.dataset.dashboardWidgetId)||
+        async read(card,start,end,signal){
+            if(!card?.isConnected||(document.hidden&&!window.IGuguruVoiceStandby?.allows?.(signal))||card.dataset.dashboardWidgetType!=='calendar'||!/^\d+$/.test(card.dataset.dashboardWidgetId)||
                 !/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end))return null;
             const $card=$(card),module=window.iGuguruCalendarSources;
             if(typeof module?.filterCardData!=='function')return null;
             const response=await calendarRequest({action:'calendar.range.list',widget_id:card.dataset.dashboardWidgetId,calendar_range_start:start,calendar_range_end:end});
-            if(!card.isConnected||document.hidden||response?.ok!==true||!Array.isArray(response.data?.events)||!Array.isArray(response.data?.sources))return null;
+            if(!card.isConnected||(document.hidden&&!window.IGuguruVoiceStandby?.allows?.(signal))||response?.ok!==true||!Array.isArray(response.data?.events)||!Array.isArray(response.data?.sources))return null;
             const visible=module.filterCardData($card,response.data);
             if(!Array.isArray(visible?.events)||visible.events.length>10000)return null;
             // Keep the original range and freshness signature intact for the visual calendar.
@@ -1563,8 +1563,8 @@
                     ? {...event,title:'【仮予定】'+event.title} : event);
             return {data:{...visible,events},raw:response.data,signature:JSON.stringify(visible.events),revision:$card.data('calendar-range-signature')};
         },
-        isCurrent(card,snapshot){
-            if(!card?.isConnected||document.hidden||!snapshot||typeof window.iGuguruCalendarSources?.filterCardData!=='function')return false;
+        isCurrent(card,snapshot,signal){
+            if(!card?.isConnected||(document.hidden&&!window.IGuguruVoiceStandby?.allows?.(signal))||!snapshot||typeof window.iGuguruCalendarSources?.filterCardData!=='function')return false;
             const $card=$(card);
             return $card.data('calendar-range-signature')===snapshot.revision&&JSON.stringify(window.iGuguruCalendarSources.filterCardData($card,snapshot.raw).events)===snapshot.signature;
         }

@@ -27,6 +27,27 @@ async function tests(load){
         check((await automaticRouter.execute(parser.parse(raw),{confirmed:true,automatic:true})).code==='confirmation-required','router denies automatic '+raw);
     }
     check(automaticCalls===0,'no mutating adapter invoked automatically');
+    const sky={skynet:true,confirmed:true,automatic:true};
+    for(const raw of ['天気を更新して','天気を表示して','タブ2を開いて','メモを表示して']){
+        const action=parser.parseSkynet(raw);
+        check(automaticRouter.inspect(action,sky).code==='confirmation-required','detector preview is read only');
+        check((await automaticRouter.execute(action,{...sky,automatic:false})).code==='confirmation-required','detector cannot grant manual '+raw);
+    }
+    const precise=parser.parseSkynet('明日の最高気温は？');
+    check(automaticRouter.inspect(precise,sky).isCurrent()&&!automaticRouter.inspect(precise).ok,'reparse in original scope');
+    check(!(await automaticRouter.execute({...precise,params:{...precise.params,metric:'low'}},sky)).ok,'reject forged metric');
+    const compound=parser.parseSkynet('明日の最高気温と最低気温は？');
+    check(automaticRouter.inspect(compound,sky).ok&&!automaticRouter.inspect(compound).ok,'compound scope');
+    compound.params.queries[1].params.metric='high';
+    check(!(await automaticRouter.execute(compound,sky)).ok&&automaticCalls===0,'reject forged subquery');
+    const feedback=create({
+        'weather.query:weather':(req,ctx)=>({ok:true,text:'Weather',speechText:ctx.skynet?'予報です。':'通常です。'}),
+        'traffic.query:traffic':()=>({ok:false,reason:'route-missing',text:'PRIVATE',speechText:'PRIVATE'})
+    });
+    const partial=await feedback.execute(parser.parseSkynet('天気とJRの運行状況は？'),sky);
+    check(partial.code==='partial'&&partial.speechCheck()&&partial.speechText.includes('予報です。')&&partial.speechText.includes('登録されていません')&&!partial.speechText.includes('PRIVATE'),'scoped compound failure');
+    check((await feedback.execute(command,{confirmed:true})).speechText==='通常です。','same lease returns to ordinary route');
+    check(!api.explainFailure(precise,'PRIVATE').includes('PRIVATE')&&api.explainFailure(precise,'widget-ambiguous').includes('複数'),'fixed failure vocabulary');
     check((await automaticRouter.execute(command,{confirmed:true,automatic:true})).ok&&automaticCalls===1,'automatic read accepted');
     check((await automaticRouter.execute(parser.parse('天気と運行情報を教えて'),{confirmed:true,automatic:true})).ok&&automaticCalls===3,'automatic compound read accepted');
     check((await automaticRouter.execute(parser.parse('天気を更新して'),{confirmed:true})).ok&&automaticCalls===4,'manual refresh retained');

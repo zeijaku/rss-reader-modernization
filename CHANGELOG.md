@@ -1,3 +1,12 @@
+## 1.62.0 - 2027-01-01
+
+- Add opt-in Skynet wake-word detection on the Dashboard. Process standby audio locally, acknowledge a match, signal when to speak, read the answer and resume standby. Allow read-only queries while another tab is visible with separate consent.
+- Support optional on-device profile storage and independent speed and background preferences. Keep microphone activation manual, prevent duplicate standby across tabs and stop active turns on logout. Standby itself never renews the session.
+- Extend Japanese question parsing and spoken feedback. Optional recognition alternatives are limited to matching read-only questions. Keep confirmation for actions and preserve GPT dictation.
+- Use Traffic's registered-route status for JR West and Hiroden tram answers. Distinguish confirmed bus-only notices from missing, expired or unreadable tram data. Preserve the 15-minute rail interval and retry limits.
+- Keep the article menu usable on short cards and small screens. Refresh the standby worker and worklet cache keys together.
+- Update the mail Runtime to egulias/email-validator 4.0.7 and nesbot/carbon 3.17.0. Application and asset revision are 1.62.0. No new migration beyond 040 or required configuration changes since 1.61.0.
+
 ## 1.61.0 - 2026-12-26
 
 - Add confirmed, tentative and cancelled states to local events and individual occurrences. Migration 040 keeps existing events confirmed and existing overrides inheriting their series status. Preserve reminder history and support ICS status round trips.

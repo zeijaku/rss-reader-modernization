@@ -147,16 +147,26 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '24'
-      - name: Run focused transfer browser checks
+      - name: Set up Python for Dashboard browser checks
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Run focused browser checks
+        env:
+          RSS_REQUIRE_BROWSER_TESTS: '1'
         run: |
           test_dir="$RUNNER_TEMP/rss-calendar-browser"
           npm install --prefix "$test_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          python -m pip install --disable-pip-version-check "playwright==1.56.0"
           export CODEX_PRIMARY_RUNTIME_NODE_MODULES="$test_dir/node_modules"
           if command -v google-chrome >/dev/null 2>&1; then
             export GAME_TEST_CHROME="$(command -v google-chrome)"
           else
             "$test_dir/node_modules/.bin/playwright" install --with-deps chromium
+            export GAME_TEST_CHROME="$(node -p 'require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES + "/playwright").chromium.executablePath()')"
           fi
+          python tests/test_v12d_article_actions_browser.py
+          python tests/test_v113c_settings_browser.py
           node tests/test_current_calendar_transfer_browser.js
           node tests/test_current_memo_markdown_browser.js
           node tests/test_current_memo_editor_browser.js

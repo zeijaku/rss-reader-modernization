@@ -1,20 +1,13 @@
 from pathlib import Path
-import shutil
+from browser_test_utils import chromium, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-try:
-    from playwright.sync_api import sync_playwright
-except Exception:
-    print('SKIP: Playwright Python package is unavailable.')
-    raise SystemExit(0)
-
-chromium = shutil.which('chromium') or shutil.which('chromium-browser') or shutil.which('google-chrome')
-if chromium is None:
-    print('SKIP: Chromium executable is unavailable.')
-    raise SystemExit(0)
 
 failures=[]
+checks=0
 def check(cond,msg):
+    global checks
+    checks += 1
     print(('PASS' if cond else 'FAIL')+': '+msg)
     if not cond:
         failures.append(msg)
@@ -41,6 +34,8 @@ html=f'''<!doctype html><html lang="ja"><head><meta name="csrf-token" content="{
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=chromium,headless=True,args=['--no-sandbox'])
     page=browser.new_page(locale='ja-JP',timezone_id='Asia/Tokyo')
+    errors=[]
+    page.on('pageerror', lambda error: errors.append(str(error)))
     page.set_content(html)
     page.add_script_tag(path=str(ROOT/'public/js/jquery-3.7.1.min.js'))
     page.evaluate('''() => {
@@ -54,11 +49,12 @@ with sync_playwright() as p:
         window.__requests.push(req); return chain;
       };
     }''')
+    # Load the same core dependency as public/settings.php before the form handlers.
+    page.add_script_tag(path=str(ROOT/'public/js/dashboard-core.js'))
     page.add_script_tag(path=str(ROOT/'public/js/dashboard.js'))
-    page.wait_for_timeout(80)
+    page.wait_for_function("jQuery('body').data('iguguru-dashboard-initialized') === true")
 
     page.locator('#settingsForm').evaluate('(f)=>f.requestSubmit()')
-    page.wait_for_timeout(20)
     check(page.evaluate('window.__requests.length')==1,'Display Settings submit sends one API request')
     req=page.evaluate('window.__requests[0].options')
     check(req['data']['action']=='settings.update','Display Settings uses settings.update')
@@ -68,41 +64,35 @@ with sync_playwright() as p:
     check(req['data']['conf_style_navlink_icon1']=='search','Display Settings sends selected Navbar icon')
     check(page.locator('#settingsForm button').is_disabled(),'Display Settings blocks duplicate submit while pending')
     page.evaluate("window.__requests[0].reject({status:500,responseJSON:{error:{message:'test'}}},'error')")
-    page.wait_for_timeout(20)
     check(not page.locator('#settingsForm button').is_disabled(),'Display Settings button is restored after request')
 
     page.locator('#tabsForm').evaluate('(f)=>f.requestSubmit()')
-    page.wait_for_timeout(20)
     req=page.evaluate('window.__requests[1].options')
     check(req['data']['action']=='tabs.update','Tab form uses tabs.update')
     check([req['data'][f'conf_style_tabname{i}'] for i in range(1,5)]==['Base','Maint','IT','Observe'],'Tab form sends all four names')
     check(req['data']['csrf_token']==csrf,'Tab form uses current CSRF token')
     page.evaluate("window.__requests[1].reject({status:500,responseJSON:{error:{message:'test'}}},'error')")
-    page.wait_for_timeout(20)
 
     page.fill('#rssHighlightKeywordInput','OpenAI')
     page.locator('#rssHighlightKeywordForm').evaluate('(f)=>f.requestSubmit()')
-    page.wait_for_timeout(20)
     req=page.evaluate('window.__requests[2].options')
     check(req['data']['action']=='feed.keyword.create' and req['data']['keyword_value']=='OpenAI','Highlight add uses feed.keyword.create with entered keyword')
     check(req['data']['csrf_token']==csrf,'Highlight add uses current CSRF token')
     page.evaluate("window.__requests[2].resolve({ok:true,data:{keyword:{keyword_id:8,keyword_value:'OpenAI'}}})")
-    page.wait_for_timeout(20)
     check(page.locator('#rssHighlightKeywordCount').inner_text()=='2','Highlight add updates manager count without reload')
     check(page.locator('#rssHighlightKeywordList').get_by_text('OpenAI').count()==1,'Highlight add renders returned keyword safely')
 
     page.locator('.rss-highlight-keyword-delete[data-keyword-id="7"]').click()
-    page.wait_for_timeout(20)
     req=page.evaluate('window.__requests[3].options')
     check(req['data']['action']=='feed.keyword.delete' and req['data']['keyword_id']==7,'Highlight delete uses feed.keyword.delete with keyword id')
-    check('user_id' not in req['data'],'Settings mutations never send a client user id')
+    check(page.evaluate("window.__requests.every(r => !('user_id' in r.options.data))"),'Settings mutations never send a client user id')
     page.evaluate("window.__requests[3].resolve({ok:true,data:{keyword_id:7}})")
-    page.wait_for_timeout(20)
     check(page.locator('#rssHighlightKeywordCount').inner_text()=='1','Highlight delete updates manager count')
     check(page.locator('#rssHighlightKeywordList').get_by_text('PHP').count()==0,'Highlight delete removes only deleted keyword')
+    check(not errors, 'Settings runs without browser errors' + (': ' + '; '.join(errors) if errors else ''))
 
     browser.close()
 
 if failures:
     raise SystemExit(1)
-print(f'All {19} V1.13-C Settings Browser checks passed.')
+print(f'All {checks} V1.13-C Settings Browser checks passed.')

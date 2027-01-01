@@ -54,8 +54,8 @@
         return {available:true,code:null};
     }
     let packOperation=null;
-    async function packStatus(install=false){
-        if(hidden())return 'page-hidden';
+    async function packStatus(install=false,signal){
+        if(hidden(signal))return 'page-hidden';
         if(active||packOperation)return 'busy';
         const supported=localCapability();
         if(!supported.available)return supported.code;
@@ -65,7 +65,7 @@
         const options=()=>({langs:['ja-JP'],processLocally:true});
         let timer;
         const native=Promise.resolve().then(async()=>{
-            if(hidden()||active)return 'page-hidden';
+            if(hidden(signal)||active)return 'page-hidden';
             if(install){
                 if(await Recognition.install(options())!==true)return 'local-install-failed';
                 if(hidden())return 'page-hidden';
@@ -79,8 +79,8 @@
         try{return await Promise.race([native,timeout]);}
         finally{window.clearTimeout(timer);}
     }
-    function hidden() {
-        return pageSuspended || document.hidden === true;
+    function hidden(signal) {
+        return pageSuspended || (signal ? !audio?.allowed?.(signal) : document.hidden === true);
     }
     function clock() {
         return window.performance && typeof window.performance.now === 'function'
@@ -128,7 +128,7 @@
     }
     function eventAllowed(s) {
         if (active !== s) return false;
-        if (hidden() && !s.discarded) discard(s,'cancelled','page-hidden');
+        if (hidden(s.signal) && !s.discarded) discard(s,'cancelled','page-hidden');
         if (active === s && !s.discarded && audio.nativeSpeechBusy()) discard(s,'cancelled','native-busy');
         if (active !== s || !checkDeadline(s)) return false;
         return active === s;
@@ -149,9 +149,35 @@
         audio.update(s.lease,next);
         notify(s,'onState',state());
     }
+    // Each final result is a separate segment. Never combine or re-rank its alternatives.
+    function diagnosticCandidates(result,first){
+        const rows=[];
+        for(let i=0;i<3;i++){
+            let text=first,confidence=null;
+            if(i){
+                try{
+                    if(!(i<result.length))break;
+                    const value=result[i]?.transcript;
+                    text=typeof value==='string'?value.trim():'';
+                }catch(ignore){continue;}
+                if(!text)continue;
+            }
+            try{
+                const value=result[i].confidence;
+                if(Number.isFinite(value)&&value>=0&&value<=1)confidence=value;
+            }catch(ignore){/* Optional metadata must not interrupt recognition. */}
+            rows.push({rank:i+1,text,confidence});
+        }
+        return rows;
+    }
     function report(s,outcome,code,transcript) {
         if (s.reported) return;
         s.reported=true;
+        const segments=s.segments;
+        s.segments=null;
+        if(segments&&outcome==='success'&&!s.hasInterim&&!s.awaitingResult){
+            notify(s,'onSkynetAlternatives',{transcript,segments:segments.filter(Boolean)});
+        }
         notify(s,'onComplete',{sessionId:s.id, mode:s.mode, outcome, code:code || null,
             message:code ? (errors[code] || '音声認識を開始または継続できませんでした。') : '',
             transcript,autoEligible:outcome==='success'&&s.silenceMs>0&&!s.hasInterim&&!s.awaitingResult});
@@ -174,6 +200,7 @@
         s.outcome = outcome;
         s.code = code;
         s.final = [];
+        s.segments=null;
         stopWatch(s);
         transition(s,'STOPPING');
         if (active !== s) return true;
@@ -185,7 +212,8 @@
     function start(options) {
         const opts = options || {};
         if (active) return {ok:false, code:active.state === 'BLOCKED' ? 'stop-timeout' : 'busy'};
-        if (hidden()) return {ok:false, code:'page-hidden'};
+        const signal=opts.mode==='command'?opts.standbySignal:undefined;
+        if (hidden(signal)) return {ok:false, code:'page-hidden'};
         const supported = capability();
         if (!supported.available) return {ok:false, code:supported.code};
         const mode = opts.mode === undefined ? 'command' : opts.mode;
@@ -199,8 +227,9 @@
             if(packOperation)return {ok:false,code:'busy'};
         }
         if (!audio) return {ok:false, code:'audio-unavailable'};
-        const claim=audio.acquire('recognition');
+        const claim=audio.acquire('recognition',signal);
         if (!claim.ok) return claim;
+        const diagnose=opts.mode==='command'&&typeof opts.onAudioStart==='function'&&typeof opts.onSkynetAlternatives==='function';
         let rec;
         try {
             const Recognition = constructor();
@@ -214,15 +243,41 @@
             rec.continuous = mode === 'dictation' && opts.continuous !== false;
             rec.interimResults = true;
             rec.maxAlternatives = 1;
+            if(diagnose){
+                try{rec.maxAlternatives=3;}catch(ignore){/* Keep the single-result default. */}
+            }
         } catch (ignore) { audio.release(claim.lease); return {ok:false, code:'start-failed'}; }
-        const s = {id:++sequence, mode, rec, lease:claim.lease, state:'STARTING', invoked:false,
+        const s = {id:++sequence, mode, rec, signal, lease:claim.lease, state:'STARTING', invoked:false,
             discarded:false, reported:false, outcome:null, code:null, final:[], timer:null, deadline:null,
             silenceMs,silenceTimer:null,hasInterim:false,awaitingResult:false,heardSpeech:false,speechBaseline:'',
             callbacks:{onState:opts.onState,onInterim:opts.onInterim,onComplete:opts.onComplete}};
+        if(diagnose){
+            s.segments=[];
+            s.callbacks.onSkynetAlternatives=opts.onSkynetAlternatives;
+        }
+        // Only requested by a wake question. Capture and service start can
+        // arrive in either order. Never signal readiness on a timer alone.
+        let captured=false;
+        function reportCapture(){
+            if(!captured||active!==s||s.discarded||s.state!=='LISTENING'||s.heardSpeech||s.hasInterim)return;
+            notify(s,'onAudioStart',{sessionId:s.id});
+            s.callbacks.onAudioStart=null;
+        }
+        if(mode==='command'&&typeof opts.onAudioStart==='function'){
+            s.callbacks.onAudioStart=opts.onAudioStart;
+            const capture=()=>{
+                if(captured||!s.invoked||!eventAllowed(s)||s.discarded)return;
+                captured=true;
+                reportCapture();
+            };
+            // A missing optional event must not strand the recognition lease.
+            try{rec.onaudiostart=capture;}catch(ignore){}
+        }
         rec.onstart = function () {
             if (!eventAllowed(s) || s.discarded || s.state !== 'STARTING') return;
             watch(s,limits[s.mode],function () { discard(s,'error','recognition-timeout'); });
             transition(s,'LISTENING');
+            reportCapture();
         };
         // Speech boundary events, not PCM sampling or a second microphone.
         // Native onend may arrive before the configurable grace timer.
@@ -247,8 +302,10 @@
             for (let i=0; i<event.results.length; i++) {
                 const r=event.results[i];
                 const t=String(r[0]?.transcript || '').trim();
-                if (r.isFinal) s.final[i]=t;
-                else if (t) partial.push(t);
+                if (r.isFinal) {
+                    s.final[i]=t;
+                    if(s.segments)s.segments[i]=t?diagnosticCandidates(r,t):null;
+                } else if (t) partial.push(t);
             }
             s.hasInterim=partial.length>0;
             if(s.final.some(Boolean)||partial.length)s.heardSpeech=true;
@@ -270,19 +327,23 @@
         active=s;
         watch(s,limits.start,function () { discard(s,'error','start-timeout'); });
         notify(s,'onState',state());
-        // A consumer may cancel synchronously while STARTING is reported.
-        if (active !== s || s.discarded || !eventAllowed(s)) return {ok:true, sessionId:s.id};
-        if(recognitionMode==='local'){
-            try{if(rec.processLocally!==true)throw Error('local unavailable');}
-            catch(ignore){complete(s,'error','local-unsupported');return {ok:true,sessionId:s.id};}
-        }
-        s.invoked=true;
-        try { rec.start(); }
-        catch (ignore) {
-            // A synchronous start failure has no accepted recognition session.
-            if (active === s && s.state === 'STARTING' && !s.discarded) complete(s,'error','start-failed');
-            else if (active === s && !s.discarded) discard(s,'error','start-failed');
-        }
+        const invoke=()=>{
+            // A consumer may cancel synchronously while STARTING is reported.
+            if (active !== s || s.discarded || !eventAllowed(s)) return;
+            if(recognitionMode==='local'){
+                try{if(rec.processLocally!==true)throw Error('local unavailable');}
+                catch(ignore){complete(s,'error','local-unsupported');return;}
+            }
+            s.invoked=true;
+            try { rec.start(); }
+            catch (ignore) {
+                // A synchronous start failure has no accepted recognition session.
+                if (active === s && s.state === 'STARTING' && !s.discarded) complete(s,'error','start-failed');
+                else if (active === s && !s.discarded) discard(s,'error','start-failed');
+            }
+        };
+        if(audio.whenReady)audio.whenReady(claim.lease,invoke,()=>complete(s,'error','start-failed'));
+        else invoke();
         return {ok:true, sessionId:s.id};
     }
     function stop(sessionId) {
@@ -302,8 +363,8 @@
     function suspend() {
         if (active && !active.discarded) discard(active,'cancelled','page-hidden');
     }
-    document.addEventListener('visibilitychange',function () { if (hidden()) suspend(); });
+    document.addEventListener('visibilitychange',function () { if (hidden(active?.signal)) suspend(); });
     window.addEventListener('pagehide',function () { pageSuspended=true; suspend(); });
     window.addEventListener('pageshow',function () { pageSuspended=false; });
-    window.IGuguruVoiceEngine = Object.freeze({capability,localCapability,checkLocal:()=>packStatus(false),installLocal:()=>packStatus(true),state,start,stop,abort});
+    window.IGuguruVoiceEngine = Object.freeze({standbyReady:!!audio?.whenReady,capability,localCapability,checkLocal:signal=>packStatus(false,signal),installLocal:()=>packStatus(true),state,start,stop,abort});
 })(window, document);

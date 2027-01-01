@@ -107,6 +107,9 @@ try {
     $railFetch=static function($provider,$kind) use (&$railCalls,&$railPhase): array {
         $railCalls++;
         if ($railPhase==='failed' && $kind==='rail_status') { return ['ok'=>false,'status'=>503]; }
+        if ($provider==='hiroden_tram' && $railPhase==='cleared') {
+            return ['ok'=>true,'body'=>'<p class="unkou-normal">2026/12/3 12:00<br>現在お知らせする情報はありません。</p>'];
+        }
         $body=match ([$provider,$kind]) {
             ['jr_west','rail_master']=>'{"lines":{"kure":{"name":"呉線","range":"三原～広島"}}}',
             ['jr_west','rail_status']=>$railPhase==='cleared' ? '{"lines":{},"express":{}}'
@@ -145,12 +148,20 @@ try {
     rt_check($railCalls===5 && ($clear['routes'][0]['rail_report']['status']??null)==='not_listed'
         && $clear['routes'][0]['status']==='unknown' && !isset($clear['routes'][2]['rail_report'])
         && $clear['voice']['routes'][0]['status']==='unknown','successful replacement removes incident and exposes literal absence only');
+    rt_check($clear['routes'][1]['rail_report']['status']==='not_listed'
+        && $clear['routes'][1]['rail_report']['scope']==='all_trams' && $clear['voice']['routes'][1]['status']==='unknown',
+        'Hiroden dated no-notice publication replaces unknown without changing voice');
     $railPhase='failed'; $now+=900;
     $failed=$railCall(7,$railReq,true)['body']['data'];
     rt_check($railCalls===7 && !isset($failed['routes'][0]['rail_report'])
         && $failed['routes'][0]['status']==='unknown','refresh failure does not preserve an absence claim');
-    $railCall(7,$railReq+['force'=>'1'],true);
+    $limited=$railCall(7,$railReq+['force'=>'1'],true)['body']['data'];
     rt_check($railCalls===7,'failed refresh honors shared retry gate');
+    rt_check(!isset($failed['routes'][1]['rail_report']) && !isset($limited['routes'][1]['rail_report'])
+        && !isset($limited['providers'][0]['sources']['rail_status']['failure_kind'])
+        && $limited['providers'][1]['cache']['rail_status']['state']==='backoff'
+        && $limited['providers'][1]['sources']['rail_status']['failure_kind']==='fetch',
+        'shared gate removes old tram publication and limits failure detail to the tram');
     // Other current regression scripts include this file as a fixture.
     // Only the dedicated activation test process may change constants.
     if (defined('TRAFFIC_TEST_ACTIVATION') && in_array(TRAFFIC_TEST_ACTIVATION,['jr_west','hiroden_tram'],true)) {

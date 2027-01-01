@@ -42,6 +42,10 @@ function traffic_rail_status_snapshot(string $provider, array $selections, array
     };
     $source = ['state'=>$state,'observed_at'=>$age !== null ? $stamp : null,
         'age_seconds'=>$age,'parse_complete'=>false];
+    if ($provider === 'hiroden_tram' && $failure
+        && in_array($cacheEntry['failure_kind'] ?? null,['fetch','parse'],true)) {
+        $source['failure_kind'] = $cacheEntry['failure_kind'];
+    }
     $rows = [];
     $priority = ['suspended','partial_cancellation','reduced_service','cancellation_reported',
         'delayed','modified_service','change_reported','notice'];
@@ -116,6 +120,7 @@ function traffic_rail_candidate_snapshot(string $provider, array $selections, ar
             }
         } catch (RuntimeException | InvalidArgumentException) {
             $cacheEntry['state'] = 'cache_error';
+            if ($provider === 'hiroden_tram') { $cacheEntry['failure_kind'] = 'parse'; }
         }
     }
     $snapshot = traffic_rail_status_snapshot($provider,$selections,$cacheEntry,$now);
@@ -127,14 +132,22 @@ function traffic_rail_candidate_snapshot(string $provider, array $selections, ar
             && ($report['mapping_verified'] ?? false) === true) {
             $label = 'not_listed';
         }
+        if ($provider === 'hiroden_tram' && ($report['publication_state'] ?? null) === 'not_listed'
+            && ($report['publication_scope'] ?? null) === 'all_trams') {
+            $label = 'not_listed';
+        }
         if (($provider === 'jr_west' && ($report['mapping_verified'] ?? false) === true
                 && in_array($label,['partial_cancellation','cancellation_reported','delayed','suspended','not_listed','recovery_reported'],true))
-            || ($provider === 'hiroden_tram' && ($report['scope_verified'] ?? false) === true && $label === 'delayed'
+            || ($provider === 'hiroden_tram' && ($report['scope_verified'] ?? false) === true
+                && in_array($label,['delayed','not_listed'],true)
                 && is_int($stamp) && $stamp > 0 && $stamp <= $cached)) {
             $route['rail_report'] = ['status'=>$label,'retrieved_at'=>$cached,
                 'bulletin_updated_at'=>$stamp,'current_verified'=>false];
             if ($provider === 'hiroden_tram') {
                 $route['rail_report']['scope'] = $report['publication_scope'];
+                if ($label === 'not_listed' && ($report['publication_basis'] ?? null) === 'bus_only') {
+                    $route['rail_report']['basis'] = 'bus_only';
+                }
             }
         }
     }

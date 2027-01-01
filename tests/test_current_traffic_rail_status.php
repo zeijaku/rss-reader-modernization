@@ -106,4 +106,49 @@ foreach (['運転再開','遅延解消','運行再開'] as $label) {
         && $s['routes'][0]['status']==='unknown'
         && traffic_voice_snapshot($s)['routes'][0]['status']==='unknown','explicit recovery label remains publication only '.$label);
 }
+$clear=['state'=>'hit','cached_at'=>$now,'body'=>'<p class="unkou-normal">2026/12/6 18:00<br>現在お知らせする情報はありません。</p>'];
+$s=traffic_rail_candidate_snapshot('hiroden_tram',$both,$clear,$now+900);
+$v=traffic_voice_snapshot($s);
+foreach ($s['routes'] as $index=>$row) {
+    rail_status_check($row['rail_report']===['status'=>'not_listed','retrieved_at'=>$now,
+        'bulletin_updated_at'=>$now-3600,'current_verified'=>false,'scope'=>'all_trams']
+        && $row['status']==='unknown' && $v['routes'][$index]['status']==='unknown',
+        'explicit no-notice is publication only '.$row['route_id']);
+}
+foreach (['refresh_failed'=>'fetch','backoff'=>'parse'] as $state=>$kind) {
+    $failed=array_replace($clear,['state'=>$state,'failure_kind'=>$kind,'retry_at'=>$now+900]);
+    $s=traffic_rail_candidate_snapshot('hiroden_tram',$both,$failed,$now);
+    rail_status_check(array_column($s['routes'],'rail_report')===[] && $s['providers'][0]['sources']['rail_status']['failure_kind']===$kind
+        && $s['providers'][0]['cache']['rail_status']['retry_at']===$now+900,'failure reason without historical clearance '.$state);
+}
+$s=traffic_rail_candidate_snapshot('hiroden_tram',$both,$clear,$now+901);
+rail_status_check(array_column($s['routes'],'rail_report')===[],'no clearance after retrieval expiry');
+$mixed=array_replace($clear,['body'=>$clear['body'].$part['body']]);
+$s=traffic_rail_candidate_snapshot('hiroden_tram',$both,$mixed,$now);
+rail_status_check(!isset($s['routes'][0]['rail_report']) && $s['routes'][1]['rail_report']['status']==='delayed',
+    'section delay wins and cannot clear the other route');
+$bus='<table><tr><th>遅延バス運行案内</th></tr><tr><td>路線番号</td><td>2</td></tr></table>';
+traffic_rail_validate_candidate_body('html',$bus);
+$s=traffic_rail_candidate_snapshot('hiroden_tram',$both,array_replace($clear,['body'=>$bus]),$now);
+rail_status_check(array_column($s['routes'],'rail_report')===[],'isolated bus heading leaves both tram routes unknown');
+$busPage = require __DIR__.'/fixtures/traffic_hiroden_bus.php';
+$busEntry = array_replace($clear,['body'=>$busPage]);
+$s = traffic_rail_candidate_snapshot('hiroden_tram',$both,$busEntry,$now);
+$v = traffic_voice_snapshot($s);
+foreach ($s['routes'] as $i=>$row) {
+    rail_status_check($row['rail_report']===['status'=>'not_listed','retrieved_at'=>$now,
+        'bulletin_updated_at'=>$now-57*60,'current_verified'=>false,'scope'=>'all_trams','basis'=>'bus_only']
+        && $row['status']==='unknown' && $v['routes'][$i]['status']==='unknown',
+        'verified bus-only publication stays distinct from current service '.$row['route_id']);
+}
+foreach (['backoff','refresh_failed','cache_error','busy'] as $state) {
+    $s = traffic_rail_candidate_snapshot('hiroden_tram',$both,array_replace($busEntry,['state'=>$state]),$now);
+    rail_status_check(!array_column($s['routes'],'rail_report'),'bus-only history suppressed during '.$state);
+}
+$s = traffic_rail_candidate_snapshot('hiroden_tram',$both,$busEntry,$now+901);
+rail_status_check(!array_column($s['routes'],'rail_report'),'bus-only history expires');
+$busEntry['body'] = str_replace('<!-- DENSHA LIST ENDED -->',$part['body'].'<!-- DENSHA LIST ENDED -->',$busPage);
+$s = traffic_rail_candidate_snapshot('hiroden_tram',$both,$busEntry,$now);
+rail_status_check(!isset($s['routes'][0]['rail_report']) && $s['routes'][1]['rail_report']['status']==='delayed',
+    'bus notices never suppress an explicit tram delay or clear another route');
 echo "PASS: rail status and voice projection (synthetic only)\n";

@@ -229,6 +229,65 @@ const snapshot={widget_id:1,evaluated_at:now,providers:[
                 && $('.traffic-route[data-route-index="1"]').text().includes('掲載から24時間以上経過')
                 && $('.traffic-route[data-route-index="0"] a').length===1),'24h transition to grey elapsed, original detail retained');
             assert.equal(await page.evaluate(()=>calls.length),ageBaseline,'age transition needs no extra fetch');
+            // The same cached no-notice report must disappear on failure or expiry.
+            await page.clock.runFor(30100);
+            await page.evaluate(()=>{
+                const d=structuredClone($('.traffic-card').data('traffic-snapshot').data);
+                d.routes.slice(0,2).forEach(r=>Object.assign(r.rail_report,{
+                    status:'not_listed',scope:'all_trams',bulletin_updated_at:d.evaluated_at-1800
+                }));
+                window.tramReply=(kind,scope='all_trams',age=1800,basis)=>{
+                    const snapshot=structuredClone(d),p=snapshot.providers[0];
+                    if(basis){snapshot.routes.slice(0,2).forEach(r=>{r.rail_report.basis=basis;});}
+                    if(kind){
+                        p.sources.rail_status={state:'fetch_failed',failure_kind:kind};
+                        Object.assign(p.cache.rail_status,{state:'backoff',retry_at:d.evaluated_at+900});
+                    }
+                    snapshot.routes[0].rail_report.scope=scope;
+                    snapshot.routes[1].rail_report.bulletin_updated_at=d.evaluated_at-age;
+                    refresh();reply(snapshot);
+                };
+                tramReply();
+            });
+            assert.ok(await page.evaluate(()=>$('.traffic-route .text-bg-success').length===2
+                && $('.monitor-overview').text()==='取得報告：未確認 1路線 / 異常報告なし 2路線'
+                && $('.traffic-route[data-route-index="0"]').text().includes('現在お知らせする情報はありません。')
+                && !$('.traffic-route').text().includes('公式JSON')),'dated tram publication on both routes');
+            await page.clock.runFor(30100);
+            await page.evaluate(()=>tramReply(null,'all_trams',1800,'bus_only'));
+            assert.ok(await page.evaluate(()=>$('.traffic-route .text-bg-success').length===2
+                && $('.traffic-route[data-route-index="0"]').text().includes('バスの案内のみ')
+                && $('.traffic-route[data-route-index="1"]').text().includes('バスの最新掲載')
+                && !$('.traffic-route').text().includes('現在お知らせ')
+                && $('.traffic-route[data-route-index="2"] .badge').text()==='判定不明'),
+                'verified bus-only page clears only tram publications, without claiming a blank page');
+            await page.evaluate(()=>{$('.traffic-card').data('traffic-snapshot').started.wall-=902000;$(document).trigger('visibilitychange');});
+            assert.ok(await page.evaluate(()=>!$('.traffic-route').text().includes('異常報告なし')
+                && $('.traffic-route').text().includes('掲載情報の取得期限切れ')),'no-notice expires');
+            await page.clock.runFor(30100);
+            await page.evaluate(()=>tramReply(null,'section',86400));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="0"] .badge').text()==='判定不明'
+                && $('.traffic-route[data-route-index="1"] .badge').text()==='情報経過'
+                && !$('.traffic-route[data-route-index="1"]').text().includes('現在お知らせ')
+                && !$('.monitor-overview').text().includes('異常報告なし')),'scope and age guards');
+            await page.clock.runFor(30100);
+            await page.evaluate(()=>tramReply(null,'section',86400,'bus_only'));
+            assert.ok(await page.evaluate(()=>$('.traffic-route[data-route-index="0"] .badge').text()==='判定不明'
+                && $('.traffic-route[data-route-index="1"] .badge').text()==='情報経過'
+                && !$('.traffic-card-body').text().includes('異常報告なし')),'old or incomplete bus-only reports never clear a line');
+            for(const [kind,label] of [['parse','解析エラー'],['fetch','取得エラー']]){
+                await page.clock.runFor(30100);
+                await page.evaluate(kind=>tramReply(kind),kind);
+                assert.ok(await page.evaluate(label=>$('.traffic-route[data-route-index="0"] .badge').text()===label
+                    && $('.traffic-route[data-route-index="1"] .badge').text()===label
+                    && $('.traffic-route[data-route-index="2"] .badge').text()==='判定不明'
+                    && $('.traffic-source-health').text().includes('再取得制限中')
+                    && $('.traffic-source-health').text().includes('再取得可能：')
+                    && $('.traffic-source-health').text().includes(label)
+                    && !$('.traffic-card-body').text().includes('異常報告なし'),label),kind+' retained through backoff');
+            }
+            console.log('PASS: Traffic '+width+'px Hiroden no-notice, expiry, parse and transport errors');
+            console.log('PASS: Traffic '+width+'px verified bus-only publication and expiry');
             console.log('PASS: Traffic '+width+'px distinct elapsed aggregate and automatic 24h boundary');
             console.log('PASS: Traffic rail '+width+'px separate freshness and retrieval timestamp');
             console.log('PASS: Traffic refresh '+width+'px 120s cadence, 30s manual gate, expiry, hidden pause, resume and cancellation races');
